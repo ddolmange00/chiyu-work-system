@@ -1,0 +1,21 @@
+{
+  "name": "@chiyu/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file=../../.env.demo --env-file-if-exists=../../.runtime/secrets.env --import tsx src/server.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@chiyu/contracts": "workspace:*",
+    "@chiyu/domain": "workspace:*",
+    "@chiyu/security": "workspace:*",
+    "fastify": "5.12.1",
+    "pg": "8.23.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "4.4.3"
+  },
+  "devDependencies": { "@types/node": "24.13.3", "@types/pg": "8.23.1", "tsx": "4.20.6" }
+}

@@ -1,0 +1,43 @@
+# 민감정보와 원본 데이터는 저장소에 커밋하지 않음
+data/raw/
+data/private/
+sources/private/
+deliverables/개인별/
+운영/vault/
+운영/data/precedents/
+
+# 앱 빌드 부산물 — npm install 로 언제든 다시 만들어짐
+node_modules/
+운영/배포/win-unpacked/
+운영/배포/builder-debug.yml
+운영/배포/*.7z
+운영/배포/백업/
+운영/data/_nps_raw.csv
+
+# 새 시제품의 재생성 가능한 산출물
+product/node_modules/
+product/**/dist/
+product/**/dist-main/
+product/**/dist-renderer/
+product/**/release/
+product/test-results/
+product/playwright-report/
+product/artifacts/
+product/.runtime/
+product/backups/
+
+
+# 로컬 임시 파일
+tmp/
+*.tmp
+~$*
+.env
+*.key
+*.pem
+
+# 설치본·배포 압축본은 빌드로 다시 만들 수 있어 저장소에 넣지 않음
+deliverables/**/*.exe
+deliverables/**/*.zip
+운영/배포/*.exe
+운영/배포/*.zip
+이러닝 수강/*.zip

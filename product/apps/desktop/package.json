@@ -1,0 +1,37 @@
+{
+  "name": "@chiyu/desktop",
+  "version": "0.6.2-local",
+  "description": "개인 컴퓨터에서 고객문의·사건·일정·아카이브를 관리하는 치유 업무 시스템",
+  "author": "치유 노무사사무소",
+  "private": true,
+  "packageManager": "pnpm@11.20.0",
+  "type": "commonjs",
+  "main": "dist-main/main/index.js",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 43110",
+    "dev:web": "vite",
+    "typecheck": "tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "build": "tsc -p tsconfig.electron.json && vite build",
+    "start": "electron .",
+    "package:dir": "electron-builder --win --x64 --dir",
+    "package:windows": "electron-builder --win --x64"
+  },
+  "dependencies": {
+    "@chiyu/contracts": "workspace:*",
+    "@chiyu/domain": "workspace:*",
+    "libsodium-wrappers-sumo": "0.8.4",
+    "lucide-react": "1.33.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@types/libsodium-wrappers-sumo": "0.7.8",
+    "@vitejs/plugin-react": "6.1.0",
+    "electron": "43.4.1",
+    "electron-builder": "26.15.3",
+    "vite": "8.2.2"
+  }
+}

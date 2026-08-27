@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chiyu.local/schemas/form-definition/1",
+  "title": "Chiyu Versioned Form Definition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_id", "version", "kind", "title", "status", "fields"],
+  "properties": {
+    "schema_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{2,127}$"},
+    "version": {"type": "integer", "minimum": 1},
+    "kind": {
+      "enum": [
+        "inquiry_intake",
+        "case_update",
+        "decision_outcome",
+        "payment",
+        "document_receipt",
+        "follow_up",
+        "archive_review",
+        "lesson_review"
+      ]
+    },
+    "title": {"type": "string", "minLength": 1, "maxLength": 120},
+    "description": {"type": "string", "maxLength": 1000},
+    "status": {"enum": ["draft", "published", "retired"]},
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/field"}
+    }
+  },
+  "$defs": {
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "field_key",
+        "label",
+        "type",
+        "required_at",
+        "sensitivity_tier",
+        "legal_tags",
+        "analysis_allowed",
+        "llm_allowed",
+        "retention_policy",
+        "validation"
+      ],
+      "properties": {
+        "field_key": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{2,127}$"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 120},
+        "help_text": {"type": "string", "maxLength": 500},
+        "type": {"enum": ["short_text", "long_text", "integer", "money", "date", "datetime", "boolean", "code", "multi_code", "file"]},
+        "required_at": {"enum": ["never", "draft_save", "intake_complete", "case_close", "review"]},
+        "sensitivity_tier": {"enum": ["A", "B1", "B2", "C"]},
+        "legal_tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["personal_data", "sensitive_data", "unique_identifier", "location_data", "public_data"]}
+        },
+        "analysis_allowed": {"type": "boolean"},
+        "llm_allowed": {"type": "boolean"},
+        "retention_policy": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{2,63}$"},
+        "validation": {"type": "object"},
+        "display": {"type": "object"}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"sensitivity_tier": {"enum": ["B1", "B2"]}}, "required": ["sensitivity_tier"]},
+          "then": {"properties": {"llm_allowed": {"const": false}}}
+        },
+        {
+          "if": {"properties": {"legal_tags": {"type": "array", "contains": {"enum": ["sensitive_data", "unique_identifier", "location_data"]}}}, "required": ["legal_tags"]},
+          "then": {"properties": {"llm_allowed": {"const": false}}}
+        }
+      ]
+    }
+  }
+}

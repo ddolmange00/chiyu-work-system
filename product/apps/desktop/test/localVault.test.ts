@@ -1,0 +1,134 @@
+import { randomBytes } from 'node:crypto';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it } from 'vitest';
+import { openLocalVault, type LocalVault } from '../src/main/localVault.js';
+
+const temporaryRoots: string[] = [];
+
+function createPublicArchive(filename: string): void {
+  const db = new DatabaseSync(filename);
+  db.exec(`
+    CREATE TABLE archive_item(
+      archive_id TEXT PRIMARY KEY, source_layer TEXT, source_type TEXT, source_site TEXT, source_id TEXT UNIQUE,
+      title TEXT, summary TEXT, disease_id TEXT, disease_name TEXT, disease_name_ko TEXT, disease_type TEXT,
+      disease_group TEXT, claimant_name_status TEXT, body_part TEXT, outcome TEXT, reason_codes_json TEXT,
+      reviewed INTEGER, source_url TEXT, case_no TEXT, decided_on TEXT, court TEXT, benefit_type TEXT, license TEXT,
+      collected_at TEXT, occupation TEXT, tenure_band TEXT, tenure_text TEXT, tenure_months INTEGER,
+      tenure_month_values_json TEXT, watch TEXT, why_win TEXT, why_lose TEXT, decision_order TEXT,
+      decision_reason TEXT, legal_citations_json TEXT, content_status TEXT, card_type TEXT, procedure_stage TEXT,
+      document_sections_json TEXT, work_profile_json TEXT, extraction_warnings_json TEXT, structure_version TEXT,
+      fetch_status TEXT, source_http_status INTEGER, payload_json TEXT
+    );
+    CREATE VIRTUAL TABLE archive_fts USING fts5(title,summary,decision_reason,decision_order,occupation,body_part,disease_name,tokenize='unicode61');
+  `);
+  db.prepare(`INSERT INTO archive_item VALUES(${Array.from({ length: 45 }, () => '?').join(',')})`).run(
+    'public:test:1', 'public', 'comwel_jilbyung_web', 'comwel_disease', 'comwel_jilbyung_web:test:1',
+    '어깨 질병판정', '용접공의 어깨 부담업무 판단', 'msk', '회전근개파열', '회전근개파열', '근골격계',
+    '근골격계', 'redacted_by_official_source', '어깨', '인정', '["WORK_LOAD"]', 0,
+    'https://example.com/decision', '테스트-1', '2025-01-02', '질병판정위원회', '요양', 'unrestricted',
+    '2025-01-03', '용접공', '10–19년', '12년', 144, '[144]', null, null, null, '인정',
+    '반복적인 어깨 부담업무와 상병의 관련성을 인정한다.', '["산업재해보상보험법 제37조"]', 'source_extracted',
+    null, 'jilbyung', '[{"heading":"인정 사실","text":"원고는 용접공으로 12년 동안 근무하며 반복적으로 어깨 부담업무를 하였다."}]',
+    '{"occupationEvidence":[{"heading":"인정 사실","quote":"원고는 용접공으로 12년 동안 근무하였다."}],"tenureEvidence":[{"heading":"인정 사실","quote":"원고는 용접공으로 12년 동안 근무하였다."}],"tenureCandidates":[{"text":"12년","months":144,"searchMonths":[144],"searchEligible":true,"evidence":[{"heading":"인정 사실","quote":"원고는 용접공으로 12년 동안 근무하였다."}]}]}',
+    '[]', 'source-parse-v15', 'ok', 200, '{}'
+  );
+  db.exec(`INSERT INTO archive_fts(rowid,title,summary,decision_reason,decision_order,occupation,body_part,disease_name)
+    SELECT rowid,title,summary,decision_reason,decision_order,occupation,body_part,disease_name FROM archive_item`);
+  db.close();
+}
+
+afterEach(async () => {
+  for (const root of temporaryRoots.splice(0)) await rm(root, { recursive: true, force: true });
+});
+
+describe('localVault core workflow', () => {
+  it('persists inquiry, case, calendar and office archive without plaintext PII', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const documents = path.join(root, 'documents'); const publicArchive = path.join(root, 'public.sqlite3'); const key = randomBytes(32);
+    createPublicArchive(publicArchive);
+    const createVault = () => openLocalVault({ userData: path.join(root, 'user-data'), documents, publicArchive, keyProvider: { loadOrCreateKey: async () => Buffer.from(key) } });
+    let vault: LocalVault = await createVault();
+
+    const inquiry = await vault.request('createInquiry', { idempotencyKey: 'inquiry-1', body: { displayName: '로컬테스트고객', phone: '010-9876-5432', source: '소개', occupationHint: '용접공', diseaseHint: 'msk', consultationNote: '양측 어깨 통증 상담' } }) as { inquiryId: string };
+    const replay = await vault.request('createInquiry', { idempotencyKey: 'inquiry-1', body: { displayName: '다른이름', phone: '010-1111-2222', source: '온라인' } }) as { inquiryId: string };
+    expect(replay.inquiryId).toBe(inquiry.inquiryId);
+    const inquiries = await vault.request('inquiries') as { items: Array<Record<string, unknown>> };
+    expect(inquiries.items).toHaveLength(1);
+    expect(inquiries.items[0]).toMatchObject({ display_name: '로컬테스트고객', phone_display: '010-9876-5432' });
+
+    await vault.request('setInquiryStatus', { id: inquiry.inquiryId, body: { status: 'engagement_review' } });
+    const conversionBody = { contractConfirmed: true, privacyNoticeConfirmed: true, sensitiveDataBasisConfirmed: true, legalName: '로컬테스트고객', phone: '010-9876-5432', ageBand: '50대', occupation: '용접공', workplace: '테스트사업장', caseTitle: '어깨 초기 검토', diseaseId: 'msk', caseFacts: { bodyPart: '양측 어깨', workPeriod: '12년', incidentOutline: '반복 용접 작업' } };
+    const rollbackProbe = new DatabaseSync(vault.status().databasePath);
+    rollbackProbe.exec("CREATE TRIGGER test_case_rollback BEFORE INSERT ON case_record BEGIN SELECT RAISE(ABORT,'forced rollback'); END");
+    await expect(vault.request('convertInquiry', { id: inquiry.inquiryId, idempotencyKey: 'convert-rollback', body: conversionBody })).rejects.toThrow('forced rollback');
+    expect(Number(rollbackProbe.prepare('SELECT count(*) AS total FROM customer').get().total)).toBe(0);
+    expect(Number(rollbackProbe.prepare('SELECT count(*) AS total FROM case_record').get().total)).toBe(0);
+    expect(rollbackProbe.prepare('SELECT converted_case_id FROM inquiry WHERE inquiry_id=?').get(inquiry.inquiryId)?.converted_case_id).toBeNull();
+    expect(Number(rollbackProbe.prepare("SELECT count(*) AS total FROM idempotency WHERE operation='convertInquiry' AND request_key='convert-rollback'").get().total)).toBe(0);
+    rollbackProbe.exec('DROP TRIGGER test_case_rollback');
+    rollbackProbe.close();
+
+    const converted = await vault.request('convertInquiry', { id: inquiry.inquiryId, idempotencyKey: 'convert-1', body: conversionBody }) as { customerId: string; caseId: string };
+    const dueAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
+    await vault.request('updateCase', { id: converted.caseId, body: { legalName: '로컬테스트고객', phone: '010-9876-5432', ageBand: '50대', occupation: '용접공', workplace: '테스트사업장', title: '어깨 사건', diseaseId: 'msk', stage: '접수 준비', nextAction: '신청서 준비', dueAt, caseFacts: { bodyPart: '양측 어깨', workPeriod: '12년', incidentOutline: '반복 용접 작업' } } });
+    const cases = await vault.request('cases') as { items: Array<Record<string, unknown>> };
+    expect(cases.items[0]).toMatchObject({ case_id: converted.caseId, display_name: '로컬테스트고객', next_action: '신청서 준비' });
+
+    await vault.request('saveFormSubmission', { id: converted.caseId, idempotencyKey: 'form-1', body: { schemaId: 'local.case.progress', schemaVersion: 1, values: { 'case.progressMemo': '신청서 준비 중', 'archive.outcome': '인정', 'archive.summary': '12년 용접 작업의 양측 어깨 부담 사건', 'archive.whyWin': '반복 작업과 충분한 직력', 'archive.watch': '작업 자세와 반복 횟수 확인', 'archive.reasonCodes': 'WORK_LOAD,CAUSATION' } } });
+    const archive = await vault.request('archive', { dataset: 'all', q: '어깨', limit: 40 }) as { total: number; datasets: { public: number; office: number }; items: Array<Record<string, unknown>> };
+    expect(archive.total).toBe(2);
+    expect(archive.datasets).toMatchObject({ public: 1, office: 1 });
+    const tenureArchive = await vault.request('archive', { dataset: 'all', q: '12년', limit: 40 }) as { total: number; search: { tenure: { minMonths: number; maxMonths: number } }; items: Array<Record<string, unknown>> };
+    expect(tenureArchive.total).toBe(2);
+    expect(tenureArchive.search.tenure).toMatchObject({ minMonths: 144, maxMonths: 155 });
+    expect(tenureArchive.items.every((item) => item.tenure_band === '10–19년' && (item.tenure_month_values as number[]).includes(144))).toBe(true);
+    const publicTenureItem = tenureArchive.items.find((item) => item.source_layer === 'public');
+    expect(publicTenureItem?.search_evidence).toContainEqual({ kind: 'tenure', heading: '인정 사실', quote: '원고는 용접공으로 12년 동안 근무하였다.' });
+    const occupationArchive = await vault.request('archive', { dataset: 'public', q: '용접공', limit: 40 }) as { items: Array<Record<string, unknown>> };
+    expect(occupationArchive.items[0]?.search_evidence).toContainEqual({ kind: 'occupation', heading: '인정 사실', quote: '원고는 용접공으로 12년 동안 근무하였다.' });
+    const publicExport = await vault.request('exportData', { scope: 'archive', dataset: 'public', q: '어깨' }) as { base64: string };
+    const publicExportCsv = Buffer.from(publicExport.base64, 'base64').toString('utf8');
+    expect(publicExportCsv).toContain('"질병·상병","재해유형","산재 부위","직종","근무기간"');
+    expect(publicExportCsv).toContain('"회전근개파열","근골격계","어깨","용접공","12년"');
+
+    const event = await vault.request('createCalendarEvent', { idempotencyKey: 'calendar-1', body: { title: '진단서 확인', memo: '원본 수령', startsAt: dueAt, priority: 'high', caseId: converted.caseId } }) as { eventId: string };
+    const calendar = await vault.request('calendar', { from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date(Date.now() + 3 * 86_400_000).toISOString() }) as { items: Array<Record<string, unknown>> };
+    expect(calendar.items.some((item) => item.event_id === event.eventId && item.title === '진단서 확인')).toBe(true);
+    await vault.request('cancelCalendarEvent', { id: event.eventId });
+
+    const backup = await vault.backup();
+    expect(backup.size).toBeGreaterThan(0);
+    const status = vault.status(); const databaseBytes = await readFile(status.databasePath);
+    expect(databaseBytes.includes(Buffer.from('로컬테스트고객'))).toBe(false);
+    expect(databaseBytes.includes(Buffer.from('010-9876-5432'))).toBe(false);
+    vault.close();
+
+    const legacyProbe = new DatabaseSync(status.databasePath);
+    legacyProbe.exec("UPDATE local_meta SET value='1' WHERE key='schema_version'; UPDATE office_archive SET tenure_band=NULL,tenure_months=NULL,tenure_month_values_json='[]',work_profile_json='{}'");
+    legacyProbe.close();
+
+    vault = await createVault();
+    const reopened = await vault.request('cases') as { items: Array<Record<string, unknown>> };
+    expect(reopened.items).toHaveLength(1);
+    expect(reopened.items[0]?.display_name).toBe('로컬테스트고객');
+    expect(vault.status().officeArchiveCount).toBe(1);
+    const migratedArchive = await vault.request('archive', { dataset: 'office', q: '12년', limit: 10 }) as { total: number; items: Array<Record<string, unknown>> };
+    expect(migratedArchive.total).toBe(1);
+    expect(migratedArchive.items[0]).toMatchObject({ tenure_text: '12년', tenure_band: '10–19년', tenure_months: 144 });
+    vault.close();
+  });
+
+  it('normalizes a manually created archive card before tenure filtering', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+    await vault.request('createArchiveCard', { idempotencyKey: 'manual-card-1', body: { title: '광업소 장기 직력', summary: '광업소 업무의 비식별 판단 카드', tenureText: '21년', tenureBand: '1년 미만' } });
+    const result = await vault.request('archive', { dataset: 'office', q: '21년', limit: 10 }) as { total: number; items: Array<Record<string, unknown>> };
+    expect(result.total).toBe(1);
+    expect(result.items[0]).toMatchObject({ tenure_text: '21년', tenure_band: '20년 이상', tenure_months: 252, tenure_month_values: [252] });
+    vault.close();
+  });
+});

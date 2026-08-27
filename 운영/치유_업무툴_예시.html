@@ -1,0 +1,1604 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>노동법률사무소 치유 · 업무 툴 예시 화면</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{
+  --ground:#f3f5f3;
+  --surface:#ffffff;
+  --surface-2:#f7f8f7;
+  --surface-3:#eef1ee;
+  --ink:#16201c;
+  --ink-2:#3e4a44;
+  --ink-3:#6a776f;
+  --line:#dde3de;
+  --line-2:#c8d0ca;
+  --accent:#154c3a;
+  --accent-2:#1c6449;
+  --accent-ink:#ffffff;
+  --accent-wash:#e7f1eb;
+  --accent-line:#c3d8cc;
+  --brass:#8a6a2a;
+  --brass-wash:#f6f0e2;
+  --brass-line:#e4d6b0;
+  --critical:#9b2d22;
+  --critical-wash:#fbecc9;
+  --critical-tint:#f8eeeb;
+  --warning:#7d4e0e;
+  --warning-wash:#faf0dd;
+  --ok:#1c6844;
+  --ok-wash:#e8f4ed;
+  --info:#1c527a;
+  --info-wash:#eaf2f8;
+  --r:10px; --r-sm:6px; --r-pill:999px;
+  --rail:228px; --bar:52px;
+  --shadow:0 10px 28px -12px rgba(15,32,25,.16);
+  --z-sticky:20; --z-drop:40; --z-modal-bg:150; --z-modal:160; --z-toast:200; --z-tip:210;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--ground);color:var(--ink);
+  font-family:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  font-size:14px;line-height:1.55;letter-spacing:-.01em;
+  -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;
+}
+h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.025em;text-wrap:balance}
+p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body.masked .person b, body.masked table.tbl td:nth-child(2), body.masked .ticket b, body.masked .action .n, body.masked .n{
+  filter:blur(5px);user-select:none;
+}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--line-2);background:var(--surface);font-size:13px;font-weight:550}
+.btn:hover{background:var(--surface-3)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn-primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
+.btn-ghost{background:transparent;border-color:transparent}
+.btn-ghost:hover{background:var(--surface-3)}
+.btn-sm{height:28px;padding:0 8px;font-size:12px}
+.btn-lg{height:40px;padding:0 16px;font-size:14px}
+.btn-block{width:100%}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.card-t{font-size:13.5px;font-weight:650}
+.card-s{font-size:12px;color:var(--ink-3);font-weight:450;margin-top:2px}
+.card-b{padding:16px}
+
+.badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:var(--r-pill);font-size:11.5px;font-weight:600;background:var(--surface-3);color:var(--ink-2);white-space:nowrap}
+.badge-ok{background:var(--ok-wash);color:var(--ok)}
+.badge-warn{background:var(--warning-wash);color:var(--warning)}
+.badge-crit{background:var(--critical-tint);color:var(--critical)}
+.badge-info{background:var(--info-wash);color:var(--info)}
+.badge-brass{background:var(--brass-wash);color:var(--brass)}
+.badge-brand{background:var(--accent-wash);color:var(--accent)}
+
+.label{display:block;font-size:12px;font-weight:550;color:var(--ink-2);margin-bottom:6px}
+.label .req{color:var(--critical);margin-left:2px}
+.input,.select,.textarea{width:100%;height:36px;padding:0 10px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface)}
+.textarea{height:auto;min-height:76px;padding:8px 10px;resize:vertical}
+.input:focus,.select:focus,.textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
+.input::placeholder,.textarea::placeholder{color:var(--ink-3)}
+.field{margin-bottom:14px}
+.field-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hint{font-size:12px;color:var(--ink-3);margin-top:5px;line-height:1.5}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{height:34px;padding:0 12px;border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--surface);font-size:13px;color:var(--ink-2)}
+.chip:hover,.chip.on{border-color:var(--accent);background:var(--accent-wash);color:var(--accent);font-weight:600}
+
+table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+table.tbl th{text-align:left;font-size:11px;font-weight:600;color:var(--ink-3);padding:8px 12px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+table.tbl td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.tbl tbody tr:hover{background:var(--surface-2)}
+table.tbl tbody tr.sel{background:var(--accent-wash)}
+table.tbl tbody tr[data-go]{cursor:pointer}
+.num{font-variant-numeric:tabular-nums}
+
+.sidebar{position:fixed;inset:0 auto 0 0;width:var(--rail);background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:var(--z-sticky)}
+.brand{display:flex;align-items:center;gap:10px;height:var(--bar);padding:0 14px;border-bottom:1px solid var(--line)}
+.mark{width:28px;height:28px;border-radius:7px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:750;letter-spacing:-.04em}
+.brand-name{font-size:13px;font-weight:700;line-height:1.2}
+.brand-sub{font-size:11px;color:var(--ink-3);margin-top:1px}
+.nav{flex:1;overflow:auto;padding:8px 8px 4px}
+.nav-g{margin-bottom:10px}
+.nav-l{font-size:10.5px;font-weight:650;color:var(--ink-3);letter-spacing:.04em;padding:0 8px 6px}
+.nav-i{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;background:transparent;border-radius:var(--r-sm);font-size:13px;color:var(--ink-2);text-align:left}
+.nav-i:hover{background:var(--surface-3);color:var(--ink)}
+.nav-i.on{background:var(--accent-wash);color:var(--accent);font-weight:650}
+.nav-i svg{width:15px;height:15px;opacity:.75;flex:none}
+.nav-i.on svg{opacity:1}
+.cnt{margin-left:auto;font-size:11px;font-weight:700;background:var(--critical);color:#fff;border-radius:99px;padding:1px 6px}
+.nav-foot{padding:8px 12px;border-top:1px solid var(--line);font-size:11px;color:var(--ink-3);line-height:1.45}
+
+.header{position:fixed;top:0;left:var(--rail);right:0;height:var(--bar);z-index:var(--z-sticky);background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px}
+.search{position:relative;flex:1;max-width:420px}
+.search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--ink-3)}
+.search input{padding-left:32px;background:var(--surface-2);height:34px}
+.kbd{font-size:10px;color:var(--ink-3);border:1px solid var(--line);border-radius:4px;padding:1px 5px;position:absolute;right:8px;top:50%;transform:translateY(-50%)}
+.sample-flag{font-size:11.5px;color:var(--brass);background:var(--brass-wash);border:1px solid var(--brass-line);border-radius:var(--r-pill);padding:3px 10px;font-weight:600;white-space:nowrap}
+
+.main{margin-left:var(--rail);padding:calc(var(--bar) + 20px) 20px 72px;max-width:1480px}
+.view{display:none}
+.view.on{display:block}
+.page-h{margin-bottom:18px;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.page-t{font-size:20px;font-weight:650;letter-spacing:-.03em}
+.page-d{font-size:13px;color:var(--ink-3);margin-top:4px;max-width:72ch;line-height:1.6}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1;min-width:0}
+.muted{color:var(--ink-3)}
+.xs{font-size:11.5px;line-height:1.5}
+.small{font-size:13px}
+.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.action{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);text-align:left;width:100%}
+.action:hover{border-color:var(--line-2);background:var(--surface-2)}
+.action .n{font-size:26px;font-weight:650;letter-spacing:-.04em;line-height:1.05}
+.action .k{font-size:12.5px;font-weight:600}
+.action.crit{background:var(--critical-tint);border-color:#efd2cc}
+.action.warn{background:var(--warning-wash);border-color:var(--brass-line)}
+.action.info{background:var(--info-wash);border-color:#c9dcea}
+.action.ok{background:var(--ok-wash);border-color:var(--accent-line)}
+
+.bar{height:8px;background:var(--surface-3);border-radius:99px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.heat{display:grid;grid-template-columns:72px repeat(5,1fr);gap:4px;align-items:center;font-size:11.5px}
+.heat b{font-weight:550;color:var(--ink-2)}
+.cell{height:28px;border-radius:4px;display:grid;place-items:center;font-weight:650;font-size:11px}
+
+.split{display:grid;grid-template-columns:300px 1fr;gap:14px;min-height:620px}
+.list{overflow:auto;max-height:calc(100vh - 180px)}
+.person{display:block;width:100%;text-align:left;padding:12px 14px;border:0;border-bottom:1px solid var(--line);background:transparent}
+.person:hover{background:var(--surface-2)}
+.person.on{background:var(--accent-wash)}
+.tl{position:relative;padding-left:18px}
+.tl::before{content:"";position:absolute;left:4px;top:6px;bottom:6px;width:1.5px;background:var(--line)}
+.tl-i{position:relative;padding:0 0 16px 8px}
+.tl-i::before{content:"";position:absolute;left:-16px;top:6px;width:9px;height:9px;border-radius:99px;background:var(--accent);border:2px solid var(--surface)}
+.tl-i.done::before{background:var(--ok)}
+.tl-i.wait::before{background:var(--brass)}
+.tl-i.bad::before{background:var(--critical)}
+
+.kanban{display:grid;grid-template-columns:repeat(6,minmax(180px,1fr));gap:10px;overflow-x:auto;padding-bottom:8px}
+.col{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r);min-height:420px;display:flex;flex-direction:column}
+.col-h{padding:10px 12px;font-size:12.5px;font-weight:650;display:flex;justify-content:space-between}
+.ticket{margin:0 8px 8px;padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:8px;text-align:left}
+.ticket:hover{border-color:var(--accent-line)}
+
+.flow{display:flex;flex-direction:column;align-items:center;gap:0;padding:8px 0 24px}
+.fbox{min-width:280px;max-width:420px;text-align:center;padding:12px 18px;border-radius:8px;font-weight:650;font-size:14px}
+.fbox.gold{background:#b8923a;color:#fff}
+.fbox.brown{background:#4d4338;color:#fff}
+.fbox.plain{background:var(--surface);border:1px solid var(--line-2);color:var(--ink)}
+.farr{width:1.5px;height:18px;background:#c4b48a}
+.frow{display:flex;gap:40px;align-items:flex-start;justify-content:center;flex-wrap:wrap;width:100%}
+.fcol{display:flex;flex-direction:column;align-items:center}
+.flab{font-size:12px;color:var(--ink-3);margin:6px 0}
+
+.tile{display:flex;flex-direction:column;gap:4px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);text-align:left}
+.tile:hover,.tile.on{border-color:var(--accent);background:var(--accent-wash)}
+.tile .tn{font-size:15px;font-weight:650}
+.tile .tm{font-size:12px;color:var(--ink-3)}
+
+.map{height:380px;border:1px solid var(--line);border-radius:var(--r);background:
+  radial-gradient(circle at 30% 40%, #d7e6dc 0 18%, transparent 19%),
+  radial-gradient(circle at 48% 36%, #cfe0d6 0 8%, transparent 9%),
+  radial-gradient(circle at 62% 52%, #d7e6dc 0 14%, transparent 15%),
+  linear-gradient(180deg,#e8eee9,#dfe7e2);position:relative;overflow:hidden}
+.pin{position:absolute;width:10px;height:10px;border-radius:99px;background:var(--accent);border:2px solid #fff;transform:translate(-50%,-50%)}
+.pin.off{background:var(--brass)}
+.pin.hot{background:var(--critical);width:12px;height:12px}
+
+.ai-log{display:flex;flex-direction:column;gap:12px;max-height:520px;overflow:auto;padding:4px}
+.bubble{max-width:78%;padding:10px 12px;border-radius:12px;font-size:13.5px;line-height:1.6}
+.bubble.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.bubble.bot{align-self:flex-start;background:var(--surface-2);border:1px solid var(--line);border-bottom-left-radius:4px}
+
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:var(--z-toast);background:var(--ink);color:#fff;padding:9px 14px;border-radius:99px;font-size:13px;display:none}
+.toast.on{display:block}
+.cond{display:grid;grid-template-columns:28px 1fr 88px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.cond:last-child{border-bottom:0}
+.mark-pass,.mark-fail,.mark-unk{width:22px;height:22px;border-radius:99px;display:grid;place-items:center;font-size:11px;font-weight:700}
+.mark-pass{background:var(--ok-wash);color:var(--ok)}
+.mark-fail{background:var(--critical-tint);color:var(--critical)}
+.mark-unk{background:var(--surface-3);color:var(--ink-3)}
+.promptbox{background:#1b2420;color:#d7e4db;border-radius:var(--r);padding:14px 16px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.65;white-space:pre-wrap}
+.layer{display:grid;grid-template-columns:1fr 16px 1fr 16px 1fr;gap:8px;align-items:center}
+.layer .box{padding:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);min-height:120px}
+.arrow{color:var(--ink-3);text-align:center;font-size:18px}
+.drop{border:1.5px dashed var(--line-2);border-radius:var(--r);padding:28px 20px;text-align:center;background:var(--surface-2);cursor:pointer}
+.drop:hover,.drop.on{border-color:var(--accent);background:var(--accent-wash)}
+.drop b{display:block;font-size:14px;margin-bottom:4px}
+.excerpt{max-height:220px;overflow:auto;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;font-size:12.5px;line-height:1.65;white-space:pre-wrap}
+
+@media(max-width:1180px){
+  .grid-4{grid-template-columns:1fr 1fr}
+  .grid-3,.split{grid-template-columns:1fr}
+  .kanban{grid-template-columns:repeat(3,minmax(200px,1fr))}
+}
+@media(max-width:860px){
+  .sidebar{display:none}
+  .header,.main{left:0;margin-left:0}
+  .grid-4,.grid-2,.field-2{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="mark">치유</div>
+    <div>
+      <div class="brand-name">노동법률사무소 치유</div>
+      <div class="brand-sub">산재·직업병 업무 툴</div>
+    </div>
+  </div>
+  <nav class="nav" id="nav"></nav>
+  <div class="nav-foot">예시 화면입니다. 저장·서버 연결은 되어 있지 않습니다. 숫자는 샘플입니다.</div>
+</aside>
+
+<header class="header">
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input class="input" placeholder="이름 · 상병 · 사건번호 · 메모" id="q" autocomplete="off">
+    <span class="kbd">Ctrl K</span>
+  </div>
+  <span class="sample-flag">예시 디자인 · 기능 미연결</span>
+  <div class="grow"></div>
+  <button class="btn btn-ghost" type="button" id="maskBtn">가리기</button>
+  <button class="btn btn-primary" type="button" data-go="intake">문의 접수</button>
+</header>
+
+<main class="main" id="main">
+
+<!-- ========== 오늘 ========== -->
+<section class="view on" data-view="today">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">오늘 할 일</h1>
+      <p class="page-d">숫자를 보는 화면이 아니라, 지금 손을 대야 하는 건을 집어 줍니다. 회신·기한·특진 일정이 여기로 모입니다.</p>
+    </div>
+    <div class="xs muted">오늘 평균 최초 회신 14분 · 최장 2시간 06분</div>
+  </div>
+  <div class="grid-4" style="margin-bottom:16px">
+    <button class="action crit" data-go="intake">
+      <span class="k">회신 안 한 문의</span>
+      <span class="n">3</span>
+      <span class="xs">최장 2시간 06분 · 전화 우선</span>
+    </button>
+    <button class="action warn" data-go="board">
+      <span class="k">특진·질판위 일정</span>
+      <span class="n">4</span>
+      <span class="xs">내일 인천병원 특진 2건</span>
+    </button>
+    <button class="action info" data-go="pipeline">
+      <span class="k">심사청구 기한</span>
+      <span class="n">2</span>
+      <span class="xs">안 날 +90일 · D-12 / D-28</span>
+    </button>
+    <button class="action ok" data-go="clients">
+      <span class="k">2주 무진전</span>
+      <span class="n">5</span>
+      <span class="xs">요양 종결 후 장해 검토 포함</span>
+    </button>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-h"><div><div class="card-t">지금 처리</div><div class="card-s">누르면 해당 고객 화면으로 갑니다</div></div></div>
+      <table class="tbl">
+        <thead><tr><th>경과</th><th>고객</th><th>사건</th><th>다음</th></tr></thead>
+        <tbody>
+          <tr data-go="clients"><td><span class="badge badge-crit">2시간</span></td><td>박○○</td><td>소음성 난청 · 제조</td><td>부재중 회신</td></tr>
+          <tr data-go="clients"><td><span class="badge badge-crit">48분</span></td><td>정○○</td><td>회전근개 · 요양보호</td><td>상담 예약 확정</td></tr>
+          <tr data-go="clients"><td><span class="badge badge-warn">D-12</span></td><td>한○○</td><td>불승인 심사청구</td><td>청구서 초안</td></tr>
+          <tr data-go="board"><td><span class="badge badge-brass">내일 10:00</span></td><td>이○○</td><td>난청 특진 · 인천병원</td><td>진찰요구서 확인</td></tr>
+          <tr data-go="board"><td><span class="badge badge-info">질판위</span></td><td>최○○</td><td>진폐 최초</td><td>자료 보완 회신</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><div class="card-t">이번 달 목표</div><span class="badge badge-brand">수임 8 / 12</span></div>
+        <div class="card-b">
+          <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="small">수임 건수</span><span class="small">8 / 12</span></div>
+          <div class="bar" style="margin-bottom:14px"><i style="width:67%"></i></div>
+          <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="small">실입금</span><span class="small">₩18,400,000 / ₩24,000,000</span></div>
+          <div class="bar"><i style="width:77%"></i></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">최근 활동</div></div>
+        <div class="card-b stack" style="gap:10px">
+          <div class="xs"><b>10:14</b> · 김○○ 요양 승인 통지 기록</div>
+          <div class="xs"><b>09:41</b> · 현수막 구로사거리 후보 담음 · OFF-GURO-03</div>
+          <div class="xs"><b>09:12</b> · 난청 블로그 글감 3건 발행 대기</div>
+          <div class="xs"><b>어제</b> · 엑셀 로우데이터 47건 가져오기 완료(예시)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 문의 접수 ========== -->
+<section class="view" data-view="intake">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">문의 접수</h1>
+      <p class="page-d">전화 받으면서 한 손으로 누릅니다. 필수는 6칸. 이 입력이 고객·보드·광고·승인률의 재료가 됩니다.</p>
+    </div>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <div class="card-h"><div class="card-t">새 문의</div><span class="badge badge-brand">30초 목표</span></div>
+      <div class="card-b">
+        <div class="field">
+          <label class="label">어디서 보고 연락하셨어요?<span class="req">*</span></label>
+          <div class="chips" data-chips>
+            <button class="chip" type="button">네이버 블로그</button>
+            <button class="chip on" type="button">소개</button>
+            <button class="chip" type="button">파워링크</button>
+            <button class="chip" type="button">플레이스</button>
+            <button class="chip" type="button">현수막</button>
+            <button class="chip" type="button">직접</button>
+          </div>
+        </div>
+        <div class="field-2">
+          <div class="field"><label class="label">이름<span class="req">*</span></label><input class="input" value="조○○"></div>
+          <div class="field"><label class="label">연락처<span class="req">*</span></label><input class="input" value="010-****-4821"></div>
+        </div>
+        <div class="card" style="background:var(--warning-wash);border-color:var(--brass-line);margin-bottom:14px">
+          <div class="card-b" style="padding:12px 14px">
+            <div class="small" style="color:var(--warning);font-weight:650">이 번호로 2026-05-12 상담 이력이 있습니다</div>
+            <div class="xs muted" style="margin-top:4px">조○○ · 조리원 · 근골격계(손목) · 요양 승인 6/30</div>
+            <div class="row" style="margin-top:8px">
+              <button class="btn btn-sm btn-primary" type="button">기존 고객으로 이어서</button>
+              <button class="btn btn-sm" type="button">다른 사람</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">직종<span class="req">*</span></label>
+          <div class="chips" data-chips>
+            <button class="chip" type="button">건설 일용</button>
+            <button class="chip" type="button">제조</button>
+            <button class="chip on" type="button">조리</button>
+            <button class="chip" type="button">요양보호</button>
+            <button class="chip" type="button">청소</button>
+            <button class="chip" type="button">배달·운수</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">상병군<span class="req">*</span></label>
+          <div class="chips" data-chips>
+            <button class="chip on" type="button">근골격계</button>
+            <button class="chip" type="button">소음성 난청</button>
+            <button class="chip" type="button">진폐·COPD</button>
+            <button class="chip" type="button">직업성 암</button>
+            <button class="chip" type="button">뇌·심혈관</button>
+            <button class="chip" type="button">사고</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">상황<span class="req">*</span></label>
+          <div class="chips" data-chips>
+            <button class="chip" type="button">재직 중</button>
+            <button class="chip on" type="button">퇴직 후</button>
+            <button class="chip" type="button">유족</button>
+            <button class="chip" type="button">불승인(심사청구)</button>
+            <button class="chip" type="button">추가상병·재요양</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">부위 · 상세 (선택)</label>
+          <div class="chips" data-chips>
+            <button class="chip" type="button">허리</button>
+            <button class="chip on" type="button">손목</button>
+            <button class="chip" type="button">어깨</button>
+            <button class="chip" type="button">무릎</button>
+            <button class="chip" type="button">귀</button>
+            <button class="chip" type="button">호흡기</button>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" type="button" id="saveDemo">접수 저장 (예시)</button>
+        <p class="hint">주민등록번호는 받지 않습니다. 동일인은 연락처로 판별합니다.</p>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><div><div class="card-t">오늘 접수</div><div class="card-s">저장하면 바로 쌓입니다</div></div></div>
+        <table class="tbl">
+          <tbody>
+            <tr><td>09:12</td><td>박○○</td><td>난청 · 소개</td><td><span class="badge">상담</span></td></tr>
+            <tr><td>10:03</td><td>정○○</td><td>근골 · 블로그</td><td><span class="badge badge-warn">미회신</span></td></tr>
+            <tr><td>11:40</td><td>오○○</td><td>사고 · 파워링크</td><td><span class="badge badge-ok">예약</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">이번 달 채널</div></div>
+        <div class="card-b stack" style="gap:10px">
+          <div><div class="row" style="justify-content:space-between"><span class="xs">소개</span><span class="xs">14</span></div><div class="bar"><i style="width:70%"></i></div></div>
+          <div><div class="row" style="justify-content:space-between"><span class="xs">네이버 블로그</span><span class="xs">9</span></div><div class="bar"><i style="width:45%"></i></div></div>
+          <div><div class="row" style="justify-content:space-between"><span class="xs">파워링크</span><span class="xs">6</span></div><div class="bar"><i style="width:30%"></i></div></div>
+          <div><div class="row" style="justify-content:space-between"><span class="xs">현수막</span><span class="xs">2</span></div><div class="bar"><i style="width:10%"></i></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 고객·사건 ========== -->
+<section class="view" data-view="clients">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">고객 · 사건</h1>
+      <p class="page-d">사람 한 명 아래 사건이 여러 개입니다. 요양 → 장해 → 재요양으로 이어지는 수임을 한 줄에서 봅니다.</p>
+    </div>
+    <input class="input" style="max-width:240px" placeholder="고객 검색">
+  </div>
+  <div class="split">
+    <div class="card list">
+      <button class="person on" type="button">
+        <div class="row" style="justify-content:space-between"><b>이○○</b><span class="badge badge-brass">특진중</span></div>
+        <div class="xs muted">제조 22년 · 소음성 난청 · 인천</div>
+      </button>
+      <button class="person" type="button">
+        <div class="row" style="justify-content:space-between"><b>김○○</b><span class="badge badge-ok">요양승인</span></div>
+        <div class="xs muted">요양보호 · 회전근개 · 구로</div>
+      </button>
+      <button class="person" type="button">
+        <div class="row" style="justify-content:space-between"><b>한○○</b><span class="badge badge-crit">불승인</span></div>
+        <div class="xs muted">조리 · 손목 · 심사청구 D-12</div>
+      </button>
+      <button class="person" type="button">
+        <div class="row" style="justify-content:space-between"><b>최○○</b><span class="badge badge-info">질판위</span></div>
+        <div class="xs muted">조선 · 진폐 최초 · 경남</div>
+      </button>
+      <button class="person" type="button">
+        <div class="row" style="justify-content:space-between"><b>정○○</b><span class="badge">약정완료</span></div>
+        <div class="xs muted">청소 · 허리 · 접수 전</div>
+      </button>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h">
+          <div>
+            <div class="card-t">이○○ · N-024</div>
+            <div class="card-s">소음성 난청 · 퇴직 후 · 소개 · 경인지역본부 난청TF</div>
+          </div>
+          <div class="row">
+            <span class="badge badge-brass">특진중</span>
+            <button class="btn btn-sm" type="button">상태 안내 문구</button>
+          </div>
+        </div>
+        <div class="card-b">
+          <div class="grid-3" style="margin-bottom:16px">
+            <div><div class="xs muted">초진병원</div><div class="small">인천성모병원</div></div>
+            <div><div class="xs muted">특진병원</div><div class="small">근로복지공단 인천병원</div></div>
+            <div><div class="xs muted">약정 / 접수</div><div class="small">26.06.02 / 26.06.11</div></div>
+          </div>
+          <div class="tl">
+            <div class="tl-i done"><div class="small"><b>상담 · 약정</b> · 06.02</div><div class="xs muted">소개 유입. 청력 검사지 수령.</div></div>
+            <div class="tl-i done"><div class="small"><b>산재 신청 접수</b> · 06.11</div><div class="xs muted">요양급여 신청. 공단 사건조사 시작.</div></div>
+            <div class="tl-i wait"><div class="small"><b>특진</b> · 08.20 10:00</div><div class="xs muted">인천병원. 진찰요구서 발송됨. 내일.</div></div>
+            <div class="tl-i"><div class="small muted"><b>전문조사 · 질판위</b></div><div class="xs muted">특진 결과 후 배정. 아직 아님.</div></div>
+            <div class="tl-i"><div class="small muted"><b>판정 통보</b></div><div class="xs muted">승인 시 요양·휴업, 불승인 시 90일 심사청구.</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-h"><div class="card-t">수임 · 입금</div></div>
+          <div class="card-b">
+            <div class="row" style="justify-content:space-between"><span class="small">계약</span><b>₩1,800,000</b></div>
+            <div class="row" style="justify-content:space-between;margin-top:6px"><span class="small">착수금 06.03</span><span>₩600,000</span></div>
+            <div class="row" style="justify-content:space-between;margin-top:6px"><span class="small muted">잔금 미수</span><span style="color:var(--warning)">₩1,200,000</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><div class="card-t">후속 기회</div></div>
+          <div class="card-b">
+            <div class="small">요양 승인 후 <b>장해급여</b> 검토일 미정</div>
+            <div class="xs muted" style="margin-top:6px">같은 사업장 동료 소개 0건. 승인되면 소개 요청 타이밍.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 사건 보드 ========== -->
+<section class="view" data-view="board">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">사건 보드</h1>
+      <p class="page-d">사무소 엑셀의 진행경과를 그대로 칸으로 옮긴 화면입니다. 약정 → 접수 → 특진 → 질판위 → 결정.</p>
+    </div>
+    <div class="chips">
+      <button class="chip on" type="button">전체</button>
+      <button class="chip" type="button">난청</button>
+      <button class="chip" type="button">근골격계</button>
+      <button class="chip" type="button">진폐·COPD</button>
+      <button class="chip" type="button">직업성 암</button>
+    </div>
+  </div>
+  <div class="kanban">
+    <div class="col">
+      <div class="col-h">약정완료 <span class="badge">10</span></div>
+      <button class="ticket" type="button" data-go="clients"><b>정○○</b><div class="xs muted">근골 · 허리 · 청소</div></button>
+      <button class="ticket" type="button"><b>오○○</b><div class="xs muted">사고 · 건설</div></button>
+    </div>
+    <div class="col">
+      <div class="col-h">접수완료 <span class="badge">8</span></div>
+      <button class="ticket" type="button"><b>윤○○</b><div class="xs muted">난청 · 제조 · 서울남부</div></button>
+      <button class="ticket" type="button"><b>장○○</b><div class="xs muted">근골 · 어깨 · 요양보호</div></button>
+    </div>
+    <div class="col">
+      <div class="col-h">특진중 <span class="badge badge-brass">12</span></div>
+      <button class="ticket" type="button" data-go="clients"><b>이○○</b><div class="xs muted">난청 · 인천병원 · 내일</div></button>
+      <button class="ticket" type="button"><b>박○○</b><div class="xs muted">난청 · 창원병원</div></button>
+      <button class="ticket" type="button"><b>조○○</b><div class="xs muted">근골 · 녹색병원</div></button>
+    </div>
+    <div class="col">
+      <div class="col-h">질판위 <span class="badge badge-info">7</span></div>
+      <button class="ticket" type="button"><b>최○○</b><div class="xs muted">진폐 최초 · 경남</div></button>
+      <button class="ticket" type="button"><b>김○○</b><div class="xs muted">직업성 암 · 대기</div></button>
+    </div>
+    <div class="col">
+      <div class="col-h">승인 <span class="badge badge-ok">9</span></div>
+      <button class="ticket" type="button"><b>김○○</b><div class="xs muted">요양승인 · 장해 검토</div></button>
+      <button class="ticket" type="button"><b>송○○</b><div class="xs muted">일부승인 · 휴업</div></button>
+    </div>
+    <div class="col">
+      <div class="col-h">불승인·보류 <span class="badge badge-crit">4</span></div>
+      <button class="ticket" type="button" data-go="pipeline"><b>한○○</b><div class="xs muted">수치미달 · 심사 D-12</div></button>
+      <button class="ticket" type="button"><b>배○○</b><div class="xs muted">직력불충족 · 보류</div></button>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 처리과정 ========== -->
+<section class="view" data-view="pipeline">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">산재 처리과정</h1>
+      <p class="page-d">노무사님이 주신 공단 절차와, 사무소가 실제로 굴리는 특진·질판위 칸을 한 화면에 겹칩니다. 건을 올리면 지금 어디인지 보입니다.</p>
+    </div>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <div class="card-h"><div class="card-t">법률 절차</div><span class="badge badge-brass">공단 기준</span></div>
+      <div class="card-b">
+        <div class="flow">
+          <div class="fbox gold">산업재해 신청</div>
+          <div class="farr"></div>
+          <div class="fbox gold">근로복지공단 사건조사</div>
+          <div class="farr"></div>
+          <div class="frow">
+            <div class="fcol">
+              <div class="flab">업무상 사고</div>
+              <div class="fbox brown">판정결과 통보</div>
+            </div>
+            <div class="fcol" style="min-width:280px">
+              <div class="flab">업무상 질병</div>
+              <div class="fbox brown">업무상질병판정위원회</div>
+              <div class="farr"></div>
+              <div class="fbox plain">판정결과 통보</div>
+              <div class="flab">불복 시 90일 이내</div>
+              <div class="fbox plain">공단 심사청구 또는<br>산재재심사위원회 재심사청구</div>
+              <div class="flab">불복 시 90일 이내</div>
+              <div class="fbox plain">행정소송</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><div class="card-t">지금 이 절차에 있는 건</div></div>
+        <table class="tbl">
+          <thead><tr><th>단계</th><th>건</th><th>임박</th></tr></thead>
+          <tbody>
+            <tr><td>공단 조사</td><td>8</td><td>—</td></tr>
+            <tr><td>질판위</td><td>7</td><td>자료 보완 2</td></tr>
+            <tr><td>판정 통보 대기</td><td>3</td><td>—</td></tr>
+            <tr><td>심사청구 가능</td><td>2</td><td>D-12, D-28</td></tr>
+            <tr><td>재심사·소송</td><td>0</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">한○○ · 심사청구 시계</div><span class="badge badge-crit">D-12</span></div>
+        <div class="card-b">
+          <div class="small">불승인 있음을 안 날 <b>2026-05-28</b> → 심사청구 마감 <b>2026-08-26</b></div>
+          <div class="bar" style="margin:10px 0"><i style="width:87%;background:var(--critical)"></i></div>
+          <div class="xs muted">산재보험법 제103조 ③ · 90일. 기한을 놓치면 고객 구제와 수임이 함께 사라집니다.</div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn btn-primary btn-sm" type="button">청구서 초안</button>
+            <button class="btn btn-sm" type="button" data-go="archive">유사 불승인 14건</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 아카이브 ========== -->
+<section class="view" data-view="archive">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">사무소 아카이브</h1>
+      <p class="page-d">숫자는 결과일 뿐입니다. 자산은 어떤 인정요건을 통과·탈락했는지입니다. 행을 누르면 조건이 열립니다.</p>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-b">
+      <div class="row" style="gap:10px">
+        <div class="search grow" style="max-width:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="input" placeholder="상병 · 직종 · 키워드  예: 소음성 난청, 회전근개, 요양보호사" style="padding-left:32px">
+        </div>
+        <button class="btn btn-primary" type="button">검색</button>
+      </div>
+      <p class="hint">공단 사이트와 같은 키워드 검색입니다. 결과는 우리 사건만 나옵니다.</p>
+    </div>
+  </div>
+  <div class="grid-2" style="margin-bottom:14px">
+    <div>
+      <div class="xs muted" style="margin-bottom:8px">급여 유형 (심사례 분류)</div>
+      <div class="grid-4">
+        <button class="tile on" type="button"><span class="tn">요양</span><span class="tm">최초 · 재요양 · 추가</span></button>
+        <button class="tile" type="button"><span class="tn">휴업</span><span class="tm">요양 중 임금</span></button>
+        <button class="tile" type="button"><span class="tn">장해</span><span class="tm">종결 후 수임</span></button>
+        <button class="tile" type="button"><span class="tn">유족</span><span class="tm">사망 · 뇌심</span></button>
+      </div>
+    </div>
+    <div>
+      <div class="xs muted" style="margin-bottom:8px">질병 유형 (로우데이터 분류)</div>
+      <div class="grid-4">
+        <button class="tile" type="button"><span class="tn">난청</span><span class="tm">승인 17/21</span></button>
+        <button class="tile on" type="button"><span class="tn">근골격계</span><span class="tm">승인 9/14</span></button>
+        <button class="tile" type="button"><span class="tn">진폐·COPD</span><span class="tm">승인 5/7</span></button>
+        <button class="tile" type="button"><span class="tn">직업성 암</span><span class="tm">표본 3</span></button>
+      </div>
+    </div>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <div class="card-h"><div class="card-t">검색 결과 · 근골격계 × 요양</div><span class="badge">14건</span></div>
+      <table class="tbl">
+        <thead><tr><th>번호</th><th>상병 · 부위</th><th>직종</th><th>결과</th></tr></thead>
+        <tbody>
+          <tr class="sel" data-go="casedetail"><td>G-018</td><td>회전근개 · 어깨</td><td>요양보호</td><td><span class="badge badge-ok">승인</span></td></tr>
+          <tr data-go="casedetail"><td>G-021</td><td>손목터널 · 손목</td><td>조리</td><td><span class="badge badge-crit">불승인</span></td></tr>
+          <tr data-go="casedetail"><td>G-009</td><td>요추간판 · 허리</td><td>건설</td><td><span class="badge badge-ok">일부승인</span></td></tr>
+          <tr data-go="casedetail"><td>G-014</td><td>무릎연골 · 무릎</td><td>청소</td><td><span class="badge badge-warn">보류</span></td></tr>
+          <tr data-go="casedetail"><td>G-004</td><td>경추 · 목</td><td>제조</td><td><span class="badge badge-ok">승인</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><div class="card-t">이 칸의 승인률</div></div>
+        <div class="card-b">
+          <div class="n" style="font-size:42px;font-weight:650;letter-spacing:-.04em;line-height:1">64%</div>
+          <div class="small muted" style="margin-top:4px">14건 중 승인 9 · 불승인 4 · 보류 1</div>
+          <div class="bar" style="margin:12px 0 16px"><i style="width:64%"></i></div>
+          <div class="small">요양보호 × 어깨는 <b>5건 중 4건 승인</b>. 탈락 1건의 코드는 신체부담 부족.</div>
+          <div class="xs muted" style="margin-top:8px">공단 공개 사례와 섞지 않습니다. 치유가 맡은 건의 요건 코드만 셉니다.</div>
+          <button class="btn btn-sm" type="button" data-go="casedetail" style="margin-top:10px">G-018 요건 보기</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">불승인 사유 (근골)</div></div>
+        <div class="card-b stack" style="gap:8px">
+          <div class="small">직력 불충족 · 2</div>
+          <div class="small">신체부담 정도 부족 · 1</div>
+          <div class="small">상병 미인지 · 1</div>
+          <div class="xs muted">로우데이터 비고란의 사유 다섯 가지를 그대로 둡니다.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 공단 사례 ========== -->
+<section class="view" data-view="comwel">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">공단 사례</h1>
+      <p class="page-d">근로복지공단이 공개한 심사결정서·질병판정서를 같은 검색창에서 엽니다. 우리 아카이브와 나란히 대조합니다.</p>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">심사결정서</div>
+          <div class="card-s">simsacase.comwel.or.kr · 요양·휴업·장해·유족·진료비</div>
+        </div>
+        <a class="btn btn-sm" href="https://simsacase.comwel.or.kr/" target="_blank" rel="noopener">사이트 열기</a>
+      </div>
+      <div class="card-b">
+        <input class="input" placeholder="뇌경색, 고혈압 …" style="margin-bottom:12px">
+        <div class="chips" style="margin-bottom:14px">
+          <button class="chip on" type="button">최초요양</button>
+          <button class="chip" type="button">재요양</button>
+          <button class="chip" type="button">추가상병</button>
+          <button class="chip" type="button">장해</button>
+          <button class="chip" type="button">휴업</button>
+          <button class="chip" type="button">유족</button>
+        </div>
+        <table class="tbl">
+          <thead><tr><th>사건</th><th>요지</th><th>결과</th></tr></thead>
+          <tbody>
+            <tr><td>심사 예시</td><td>소음성 난청 · 제조 20년</td><td>취소(인정)</td></tr>
+            <tr><td>심사 예시</td><td>회전근개 · 요양보호</td><td>기각</td></tr>
+            <tr><td>심사 예시</td><td>뇌경색 · 운전</td><td>일부인정</td></tr>
+          </tbody>
+        </table>
+        <p class="hint">목록은 화면 구성입니다. 실제 목록은 <code>node 수집기.mjs precedents</code> 가 <code>운영/data/precedents/</code> 에 쌓습니다.</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">업무상질병판정서</div>
+          <div class="card-s">jilbyungcase.comwel.or.kr · 질병 × 신체 부위</div>
+        </div>
+        <a class="btn btn-sm" href="https://jilbyungcase.comwel.or.kr/" target="_blank" rel="noopener">사이트 열기</a>
+      </div>
+      <div class="card-b">
+        <div class="xs muted" style="margin-bottom:8px">질병</div>
+        <div class="chips" style="margin-bottom:12px">
+          <button class="chip on" type="button">근골격계(척추)</button>
+          <button class="chip" type="button">근골격계(그 외)</button>
+          <button class="chip" type="button">난청</button>
+          <button class="chip" type="button">뇌혈관</button>
+          <button class="chip" type="button">심장</button>
+          <button class="chip" type="button">석면폐</button>
+        </div>
+        <div class="xs muted" style="margin-bottom:8px">부위</div>
+        <div class="chips" style="margin-bottom:14px">
+          <button class="chip" type="button">허리</button>
+          <button class="chip on" type="button">어깨</button>
+          <button class="chip" type="button">손·손가락</button>
+          <button class="chip" type="button">목</button>
+          <button class="chip" type="button">귀</button>
+          <button class="chip" type="button">호흡기관</button>
+          <button class="chip" type="button">두부</button>
+        </div>
+        <div class="small">근골격계 × 어깨 공개 판정 예시 목록이 여기 붙습니다. 상담 전 “공단은 이렇게 봤다 / 우리는 이렇게 됐다”를 한 화면에서 말합니다.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 광고 성과 ========== -->
+<section class="view" data-view="adperf">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">광고 성과</h1>
+      <p class="page-d">문의가 쌓인 뒤에 의미가 생깁니다. 광고비는 수기, 문의·수임은 접수 화면에서 자동.</p>
+    </div>
+  </div>
+  <div class="grid-3" style="margin-bottom:14px">
+    <div class="card"><div class="card-b"><div class="xs muted">이번 달 광고비</div><div style="font-size:24px;font-weight:650;margin-top:4px">₩1,240,000</div></div></div>
+    <div class="card"><div class="card-b"><div class="xs muted">문의 / 수임</div><div style="font-size:24px;font-weight:650;margin-top:4px">31 / 8</div></div></div>
+    <div class="card"><div class="card-b"><div class="xs muted">수임 1건당 광고비</div><div style="font-size:24px;font-weight:650;margin-top:4px">₩155,000</div></div></div>
+  </div>
+  <div class="card">
+    <table class="tbl">
+      <thead><tr><th>채널</th><th>비용</th><th>문의</th><th>수임</th><th>문의당</th><th>수임당</th></tr></thead>
+      <tbody>
+        <tr><td>파워링크</td><td>₩820,000</td><td>6</td><td>1</td><td>₩136,667</td><td>₩820,000</td></tr>
+        <tr><td>블로그(시간)</td><td>—</td><td>9</td><td>3</td><td>—</td><td>—</td></tr>
+        <tr><td>소개</td><td>₩0</td><td>14</td><td>4</td><td>₩0</td><td>₩0</td></tr>
+        <tr><td>현수막 구로</td><td>₩120,000</td><td>2</td><td>0</td><td>₩60,000</td><td>계산 불가</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ========== 지도 ========== -->
+<section class="view" data-view="ads">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">광고 배치 지도</h1>
+      <p class="page-d">산재 발생 지도가 아니라, 현수막을 걸 자리입니다. 게시대 핀 → 후보 담기 → 캠페인 코드 → 문의 집계.</p>
+    </div>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="map">
+      <div class="pin hot" style="left:42%;top:38%" title="구로디지털"></div>
+      <div class="pin" style="left:44%;top:41%"></div>
+      <div class="pin" style="left:40%;top:36%"></div>
+      <div class="pin off" style="left:48%;top:33%"></div>
+      <div class="pin" style="left:58%;top:46%"></div>
+      <div style="position:absolute;left:16px;bottom:12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:11.5px">구로디 1·3km · 게시대 164곳</div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">구로디지털단지역 사거리 게시대</div><span class="badge">3면</span></div>
+      <div class="card-b stack" style="gap:8px">
+        <div class="small">15일 부착 <b>₩120,000</b> · 500×70</div>
+        <div class="small">반경 1km 제조·건설 종사자 약 30,500명</div>
+        <div class="small">반경 2km 산재 지정 의료기관 2곳</div>
+        <div class="small">신청 구로구 도시관리공단</div>
+        <button class="btn btn-primary" type="button">이 자리 후보로 담기 · OFF-GURO-03</button>
+        <p class="hint">담으면 문의 접수의 유입 경로에 코드가 생깁니다. 걸고 나서 효과가 있었는지 답할 수 있게 됩니다.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 콘텐츠 ========== -->
+<section class="view" data-view="content">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">콘텐츠 · 뉴스</h1>
+      <p class="page-d">뉴스를 읽는 화면이 아니라, 글감 → 발행 → 캠페인 코드 → 문의로 이어지는 큐입니다.</p>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-h"><div class="card-t">글감 대기</div><span class="badge">6</span></div>
+      <table class="tbl">
+        <tbody>
+          <tr><td>요양보호사 어깨 산재, 퇴직 후에도</td><td><span class="badge">검색어 갭</span></td></tr>
+          <tr><td>소음성 난청 특진 전에 준비할 서류</td><td><span class="badge badge-info">뉴스</span></td></tr>
+          <tr><td>불승인 90일, 심사청구를 놓치면</td><td><span class="badge badge-brand">제도</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">고객이 썼는데 글이 없는 검색어</div></div>
+      <div class="card-b chips">
+        <span class="chip">요양보호사 산재 불승인</span>
+        <span class="chip">조리원 손목 산재</span>
+        <span class="chip">난청 특진 병원</span>
+        <span class="chip">진폐 최초 요양</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 고객 유형 ========== -->
+<section class="view" data-view="segments">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">고객 유형</h1>
+      <p class="page-d">직종 × 상병 × 상황. “요양보호가 많다”가 아니라 “요양보호 퇴직 후 문의는 많은데 수임이 안 된다”를 봅니다.</p>
+    </div>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <div class="card-h"><div class="card-t">직종 × 상황 건수</div></div>
+      <div class="card-b">
+        <div class="heat">
+          <b></b><b>재직</b><b>퇴직</b><b>유족</b><b>불승인</b><b>재요양</b>
+          <b>요양보호</b>
+          <span class="cell" style="background:#cfe3d6">3</span>
+          <span class="cell" style="background:#7eaa90;color:#fff">8</span>
+          <span class="cell" style="background:#eef1ee">0</span>
+          <span class="cell" style="background:#e7cfc9">2</span>
+          <span class="cell" style="background:#eef1ee">1</span>
+          <b>제조</b>
+          <span class="cell" style="background:#9fbeab">5</span>
+          <span class="cell" style="background:#7eaa90;color:#fff">7</span>
+          <span class="cell" style="background:#eef1ee">0</span>
+          <span class="cell" style="background:#eef1ee">1</span>
+          <span class="cell" style="background:#eef1ee">0</span>
+          <b>건설</b>
+          <span class="cell" style="background:#cfe3d6">4</span>
+          <span class="cell" style="background:#eef1ee">2</span>
+          <span class="cell" style="background:#eef1ee">1</span>
+          <span class="cell" style="background:#eef1ee">0</span>
+          <span class="cell" style="background:#eef1ee">0</span>
+          <b>조리</b>
+          <span class="cell" style="background:#eef1ee">1</span>
+          <span class="cell" style="background:#cfe3d6">4</span>
+          <span class="cell" style="background:#eef1ee">0</span>
+          <span class="cell" style="background:#e7cfc9">2</span>
+          <span class="cell" style="background:#eef1ee">0</span>
+        </div>
+        <p class="hint">색이 진한 칸이 문의가 많은 곳. 붉은 기는 문의 대비 수임이 약한 칸.</p>
+        <div style="margin-top:18px">
+          <div class="small" style="margin-bottom:8px"><b>근골 불승인, 어떤 요건에서 갈렸나</b></div>
+          <div class="stack" style="gap:8px">
+            <div><div class="row" style="justify-content:space-between"><span class="xs">신체부담 정도 (MSK_LOAD)</span><span class="xs">4</span></div><div class="bar"><i style="width:80%;background:var(--critical)"></i></div></div>
+            <div><div class="row" style="justify-content:space-between"><span class="xs">퇴행성 배제 (MSK_DEGEN)</span><span class="xs">3</span></div><div class="bar"><i style="width:60%;background:var(--critical)"></i></div></div>
+            <div><div class="row" style="justify-content:space-between"><span class="xs">직력 (MSK_TENURE)</span><span class="xs">2</span></div><div class="bar"><i style="width:40%;background:var(--warning)"></i></div></div>
+            <div><div class="row" style="justify-content:space-between"><span class="xs">대상 직종 (MSK_JOB)</span><span class="xs">1</span></div><div class="bar"><i style="width:20%"></i></div></div>
+          </div>
+          <p class="hint">문의 유형 그래프와 따로, 아카이브 자산 그래프는 이 막대입니다.</p>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">퍼널 · 이번 달</div></div>
+      <div class="card-b stack" style="gap:10px">
+        <div><div class="row" style="justify-content:space-between"><span>문의</span><b>31</b></div><div class="bar"><i style="width:100%"></i></div></div>
+        <div><div class="row" style="justify-content:space-between"><span>유효 상담</span><b>22</b></div><div class="bar"><i style="width:71%"></i></div></div>
+        <div><div class="row" style="justify-content:space-between"><span>수임</span><b>8</b></div><div class="bar"><i style="width:26%"></i></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 산재 현황 ========== -->
+<section class="view" data-view="sanjae">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">산재 현황</h1>
+      <p class="page-d">공개 통계입니다. 예측·실시간이 아닙니다. 어느 지역·업종 콘텐츠를 넓힐지 보는 보조 화면입니다.</p>
+    </div>
+  </div>
+  <div class="grid-3">
+    <div class="card"><div class="card-b"><div class="xs muted">전국 사고사망 (최근 공표)</div><div style="font-size:22px;font-weight:650;margin-top:6px">공개 통계 연결</div><div class="xs muted" style="margin-top:6px">수집기가 받아 둔 연도·관서 자료</div></div></div>
+    <div class="card"><div class="card-b"><div class="xs muted">구로 종사자 규모</div><div class="small" style="margin-top:8px">사업지원 26,866 · 보건복지 21,385 · 제조 16,601 · 건설 13,912</div></div></div>
+    <div class="card"><div class="card-b"><div class="xs muted">질병 산재 평균 처리</div><div style="font-size:22px;font-weight:650;margin-top:6px">227.7일</div><div class="xs muted" style="margin-top:6px">2024 공식통계 · 고객 안심 안내 기준</div></div></div>
+  </div>
+</section>
+
+<!-- ========== 매출 ========== -->
+<section class="view" data-view="revenue">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">매출 · 성장</h1>
+      <p class="page-d">계약금액과 실입금을 분리합니다. 착수금·잔금·환불이 한 칸에 섞이면 그래프가 거짓이 됩니다.</p>
+    </div>
+  </div>
+  <div class="grid-3" style="margin-bottom:14px">
+    <div class="card"><div class="card-b"><div class="xs muted">이번 달 계약</div><div style="font-size:22px;font-weight:650;margin-top:4px">₩14,200,000</div></div></div>
+    <div class="card"><div class="card-b"><div class="xs muted">실입금</div><div style="font-size:22px;font-weight:650;margin-top:4px">₩18,400,000</div></div></div>
+    <div class="card"><div class="card-b"><div class="xs muted">미수</div><div style="font-size:22px;font-weight:650;margin-top:4px;color:var(--warning)">₩6,100,000</div></div></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">월별 입금 (샘플)</div></div>
+    <div class="card-b" style="display:flex;align-items:flex-end;gap:10px;height:160px">
+      <div style="flex:1;background:var(--accent-wash);height:40%;border-radius:4px 4px 0 0"></div>
+      <div style="flex:1;background:var(--accent-line);height:55%;border-radius:4px 4px 0 0"></div>
+      <div style="flex:1;background:var(--accent);height:72%;border-radius:4px 4px 0 0"></div>
+      <div style="flex:1;background:var(--accent-2);height:88%;border-radius:4px 4px 0 0"></div>
+      <div style="flex:1;background:var(--accent);height:64%;border-radius:4px 4px 0 0"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== AI ========== -->
+<section class="view" data-view="ai">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">AI · 질문</h1>
+      <p class="page-d">운영 통계와 아카이브 집계에만 답합니다. 실명·경위는 보내지 않습니다. 개별 사건 판단은 노무사님 몫입니다.</p>
+    </div>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <div class="card-h"><div class="card-t">질문</div>
+        <div class="chips">
+          <button class="chip on" type="button">자유 질문</button>
+          <button class="chip" type="button">주간 브리핑</button>
+          <button class="chip" type="button">문구 점검</button>
+        </div>
+      </div>
+      <div class="card-b">
+        <div class="ai-log" id="aiLog">
+          <div class="bubble me">요양보호사 어깨 불승인, 심사청구할 때 우리 아카이브에 비슷한 게 있나?</div>
+          <div class="bubble bot">집계만 봤습니다. 실명은 없습니다.<br><br>요양보호 × 어깨 × 요양 5건 중 승인 4, 불승인 1. 불승인 1건의 사유 태그는 「신체부담 정도 부족」입니다.<br><br>심사청구 시계에 올라 있는 한○○ 건은 안 날 기준 D-12입니다. 기한 계산은 규칙이 한 것이고, 청구 승패 예측은 하지 않습니다.<br><br>공단 질병판정서에서 근골격계 × 어깨를 같이 열어 보시겠습니까?</div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <input class="input grow" id="aiIn" placeholder="집계·기한·글감만 묻습니다">
+          <button class="btn btn-primary" type="button" id="aiSend">묻기</button>
+        </div>
+        <p class="hint">전송 전에 “이 내용이 나갑니다” 미리보기가 붙는 자리입니다. 로컬 모델이면 나가지 않습니다.</p>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><div class="card-t">바로 묻는 질문</div></div>
+        <div class="card-b stack" style="gap:8px">
+          <button class="btn" style="justify-content:flex-start" type="button" data-q="이번 주 미회신과 심사 기한만 요약해 줘">이번 주 미회신 · 심사 기한</button>
+          <button class="btn" style="justify-content:flex-start" type="button" data-q="난청 승인률이 근골보다 높은 이유가 데이터에 보이나">난청 vs 근골 승인률</button>
+          <button class="btn" style="justify-content:flex-start" type="button" data-q="현수막 12만원 쓰려면 수임 몇 건이어야 본전인가">현수막 본전 계산</button>
+          <button class="btn" style="justify-content:flex-start" type="button" data-q="블로그 제목에 승인 보장 표현이 있는지 점검해 줘">문구 점검</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">메모</div></div>
+        <div class="card-b">
+          <textarea class="textarea" placeholder="오늘 상담에서 남길 말">인천병원 난청 담당 내선은 설정에만 두고, 고객 화면에는 넣지 않음.</textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 결정문 읽기 ========== -->
+<section class="view" data-view="readcase">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">결정문 읽기</h1>
+      <p class="page-d">PDF·워드를 이 컴퓨터에서만 읽습니다. 칸으로 옮기는 작업이지, 이 건의 승패를 맞히는 기능이 아닙니다.</p>
+    </div>
+    <span class="badge badge-ok">파일은 나가지 않음</span>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><div class="card-t">파일</div><span class="xs muted">pdf · docx · txt</span></div>
+        <div class="card-b">
+          <div class="drop" id="dropZone" role="button" tabindex="0">
+            <b>결정서·판정서·재결문을 놓으세요</b>
+            <span class="xs muted">클릭해서 고르거나 끌어다 놓기. 한글(hwp)은 워드로 저장한 뒤.</span>
+            <div style="margin-top:12px"><button class="btn btn-sm" type="button" id="sampleDec">예시 재결문 글 넣기</button></div>
+          </div>
+          <input type="file" id="caseFile" accept=".pdf,.docx,.txt,.text" hidden>
+          <div class="xs muted" id="fileName" style="margin-top:10px">아직 없음</div>
+          <p class="hint" style="margin-top:10px">진단서·특진 소견처럼 고객 실명이 있는 파일도 여기서 글자만 뽑습니다. 이름·전화·주민번호 모양은 화면에 올리기 전에 가립니다. 클라우드 모델로는 보내지 않습니다.</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">뽑은 글 (앞부분)</div></div>
+        <div class="card-b">
+          <div class="excerpt" id="caseExcerpt">파일을 넣으면 여기에 글자가 뜹니다.</div>
+        </div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h">
+          <div class="card-t">칸으로 옮긴 결과</div>
+          <span class="badge" id="caseKind">대기</span>
+        </div>
+        <div class="card-b" id="caseFields">
+          <div class="xs muted">아직 분석하지 않았습니다.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">인정요건 추정 (근골·난청 키워드)</div></div>
+        <div class="card-b" id="caseConds">
+          <p class="hint">상병 군이 보이면 사무소 코드로 빈칸을 만듭니다. 빈칸은 사람이 채웁니다. AI가 통과·탈락을 찍지 않습니다.</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">다음에 하는 일</div></div>
+        <div class="card-b stack" style="gap:8px">
+          <button class="btn" type="button" id="toArchive">아카이브 초안만 만들기 (예시)</button>
+          <button class="btn" type="button" data-go="archive">유사 요건 아카이브</button>
+          <button class="btn" type="button" data-go="comwel">공단 사례와 대조</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 사건 요건 ========== -->
+<section class="view" data-view="casedetail">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">인정요건 · G-021</h1>
+      <p class="page-d">왜 불승인인지가 한 화면에 있습니다. 결과는 라벨이고, 저장되는 것은 아래 다섯 코드입니다.</p>
+    </div>
+    <button class="btn" type="button" data-go="archive">아카이브로</button>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">조리원 · 손목터널 · 퇴직 후 · 요양</div>
+          <div class="card-s">소개 유입 · 질판위 심의 후 불승인 · 샘플 건</div>
+        </div>
+        <span class="badge badge-crit">불승인</span>
+      </div>
+      <div class="card-b">
+        <div class="cond"><span class="mark-pass">✓</span><div><b>직력</b><div class="xs muted">MSK_TENURE · 해당 작업 8년</div></div><span class="badge badge-ok">통과</span></div>
+        <div class="cond"><span class="mark-pass">✓</span><div><b>상병 인지</b><div class="xs muted">MSK_AWARE · 신청 전 진료 있음</div></div><span class="badge badge-ok">통과</span></div>
+        <div class="cond"><span class="mark-pass">✓</span><div><b>대상 직종</b><div class="xs muted">MSK_JOB · 조리 · 반복 손목 작업</div></div><span class="badge badge-ok">통과</span></div>
+        <div class="cond"><span class="mark-fail">×</span><div><b>신체부담 정도</b><div class="xs muted">MSK_LOAD · 빈도·중량이 상병과 불일치로 봄</div></div><span class="badge badge-crit">탈락</span></div>
+        <div class="cond"><span class="mark-fail">×</span><div><b>퇴행성 배제</b><div class="xs muted">MSK_DEGEN · 연령성 변화로 설명된다고 봄</div></div><span class="badge badge-crit">탈락</span></div>
+        <p class="hint">엑셀 근골 시트 안내문 다섯 가지를 코드로 고정한 것입니다. 서술만 있으면 나중에 집계가 안 됩니다.</p>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h"><div class="card-t">같은 코드로 불승인된 최근 건</div></div>
+        <table class="tbl">
+          <tbody>
+            <tr data-go="archive"><td>G-014</td><td>무릎 · 청소</td><td class="xs">MSK_LOAD</td></tr>
+            <tr><td>G-008</td><td>손목 · 조리</td><td class="xs">MSK_LOAD · MSK_DEGEN</td></tr>
+            <tr><td>G-003</td><td>어깨 · 요양보호</td><td class="xs">MSK_TENURE</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <div class="card-h"><div class="card-t">LLM이 받는 한 줄</div><span class="badge">분석층</span></div>
+        <div class="card-b">
+          <div class="promptbox">{
+  "disease_sheet": "근골격계",
+  "body_part": "손목",
+  "occupation": "조리",
+  "decision": "불승인",
+  "conditions": [
+    {"code":"MSK_LOAD","result":"fail"},
+    {"code":"MSK_DEGEN","result":"fail"}
+  ]
+}</div>
+          <p class="hint">이름·전화·경위는 이 칸에 없습니다. 로컬 LLM도 이 JSON만 읽습니다.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 글 작업실 ========== -->
+<section class="view" data-view="blog">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">글 작업실</h1>
+      <p class="page-d">뉴스·검색어 갭을 넣으면 초안, 작성 프롬프트, 이미지 프롬프트를 만듭니다. 게시는 사람이 합니다. 승인 보장 문구는 여기서 걸러집니다.</p>
+    </div>
+  </div>
+  <div class="grid-2" style="align-items:start">
+    <div class="card">
+      <div class="card-h"><div class="card-t">재료</div></div>
+      <div class="card-b">
+        <div class="field">
+          <label class="label">글감</label>
+          <div class="chips" data-chips id="blogSrc">
+            <button class="chip on" type="button" data-v="gap">검색어 갭</button>
+            <button class="chip" type="button" data-v="news">산재 뉴스</button>
+            <button class="chip" type="button" data-v="case">아카이브 집계</button>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label">키워드</label>
+          <input class="input" id="blogKw" value="요양보호사 어깨 산재 불승인">
+        </div>
+        <div class="field">
+          <label class="label">쓸 때 넣을 집계 (실명 없음)</label>
+          <div class="small muted">요양보호 × 어깨 · 요양 5건 중 승인 4 · 불승인 1 (신체부담 부족)</div>
+        </div>
+        <button class="btn btn-primary btn-lg btn-block" type="button" id="blogMake">초안 · 프롬프트 만들기</button>
+        <p class="hint">캠페인 코드 BLOG-MSK-04 가 붙습니다. 문의 접수 유입에 이 코드가 생기면 글의 성과가 셉니다.</p>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="card-h">
+          <div class="card-t">결과</div>
+          <div class="chips" data-chips id="blogTab">
+            <button class="chip on" type="button" data-tab="draft">블로그 초안</button>
+            <button class="chip" type="button" data-tab="prompt">작성 프롬프트</button>
+            <button class="chip" type="button" data-tab="img">이미지 프롬프트</button>
+          </div>
+        </div>
+        <div class="card-b" id="blogOut">
+          <div class="small"><b>제목 후보</b></div>
+          <div class="small" style="margin:8px 0 14px">요양보호사 어깨, 퇴직 후에도 산재 신청이 되는 경우</div>
+          <div class="small"><b>초안 (검수 전)</b></div>
+          <p class="small" style="margin-top:8px;line-height:1.7">요양보호 업무를 오래 한 뒤 어깨가 남아 퇴직한 문의가 있습니다. 우리 아카이브에서 요양보호·어깨·요양은 표본 5건 중 4건이 승인 쪽으로 갔습니다. 불승인 1건은 신체부담 정도로 갈렸습니다. <span style="color:var(--critical)">「승인됩니다」「100%」는 쓰지 않았습니다.</span> 신청 기한과 특진 준비 서류만 안내하고, 상담 전화로 닫습니다.</p>
+          <p class="hint">문구 점검: 보장·무조건·100% 없음. 최종 게시는 사무소 확인.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 엑셀 ========== -->
+<section class="view" data-view="export">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">엑셀 내보내기</h1>
+      <p class="page-d">지금 쓰는 로우데이터 탭 양식 그대로 파일이 나옵니다. 분석용 CSV는 이름·전화·주소 열이 처음부터 없습니다.</p>
+    </div>
+    <button class="btn btn-primary" type="button" id="dlDemo">치유_사건원장.xlsx 만들기 (예시)</button>
+  </div>
+  <div class="chips" style="margin-bottom:14px" data-chips>
+    <button class="chip on" type="button">전체</button>
+    <button class="chip" type="button">난청</button>
+    <button class="chip" type="button">근골격계</button>
+    <button class="chip" type="button">진폐최초</button>
+    <button class="chip" type="button">COPD</button>
+    <button class="chip" type="button">직업성 암</button>
+    <button class="chip" type="button">기타</button>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">근골격계 시트 미리보기</div><span class="badge">엑셀 열 그대로</span></div>
+    <div style="overflow:auto">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>연번</th><th>성명</th><th>영업경로</th><th>진행상황</th><th>부위</th><th>직종</th><th>직력</th>
+            <th>불승인사유</th><th>처분결과</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>G-1</td><td>이○○</td><td>소개</td><td>장해승인</td><td>어깨</td><td>보온공</td><td>18</td><td>—</td><td>승인</td></tr>
+          <tr><td>G-2</td><td>오○○</td><td>소개</td><td>불승인</td><td>무릎</td><td>내장목공</td><td>12</td><td>MSK_LOAD, MSK_DEGEN</td><td>불승인</td></tr>
+          <tr><td>G-3</td><td>박○○</td><td>소개</td><td>접수대기</td><td>무릎</td><td>청소원</td><td></td><td></td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card-b">
+      <div class="small">난청 시트에는 기도·골도·어음·ABR·임피던스·A/Ad/As/C 열이 붙습니다. 진폐는 병형·급수·위로금.</div>
+      <div class="xs muted" style="margin-top:6px">분석층 CSV 검사: 이름 0 · 연락처 0 · 주소 0 이 아니면 내려받기를 막습니다.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 저장 ========== -->
+<section class="view" data-view="store">
+  <div class="page-h">
+    <div>
+      <h1 class="page-t">저장 · 공유</h1>
+      <p class="page-d">상병·청력·직력은 건강 민감정보입니다. 실명이 클라우드·외부 LLM으로 나가면 되돌리기 어렵습니다. 그래서 금고는 PC에 두고, 직원 공유는 암호문만 움직입니다.</p>
+    </div>
+  </div>
+  <div class="layer" style="margin-bottom:18px">
+    <div class="box">
+      <div class="xs muted">1. 운영층</div>
+      <div class="small" style="margin-top:6px"><b>이 PC 암호화 금고</b></div>
+      <div class="xs muted" style="margin-top:6px">실명 · 연락처 · 요건 근거. 비밀번호로 AES. 파일만 복사하면 안 열림.</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="box">
+      <div class="xs muted">2. 직원 공유</div>
+      <div class="small" style="margin-top:6px"><b>암호문 백업만</b></div>
+      <div class="xs muted" style="margin-top:6px">사무소 NAS 또는 Syncthing. 비밀번호는 파일과 같이 안 둠.</div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="box">
+      <div class="xs muted">3. LLM</div>
+      <div class="small" style="margin-top:6px"><b>분석층 JSONL</b></div>
+      <div class="xs muted" style="margin-top:6px">이름 없는 요건 코드만. 로컬 모델 기본. 클라우드면 미리보기 후 전송.</div>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-h"><div class="card-t">지금 권하는 순서</div></div>
+      <div class="card-b stack" style="gap:10px">
+        <div class="small">1. 사무소 업무 PC 1대에 금고. 개인 노트북 복사 금지.</div>
+        <div class="small">2. 주 1회 암호화 백업을 NAS에. 엑셀 원본을 클라우드에 올리지 않음.</div>
+        <div class="small">3. 직원이 늘면 같은 암호문 파일을 동기화. 평문 DB 서버는 나중에.</div>
+        <div class="small">4. 국내 리전 클라우드는 「암호문 통째」만. API로 실명을 열어 주지 않음.</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">하지 않는 것</div></div>
+      <div class="card-b stack" style="gap:10px">
+        <div class="small">구글드라이브·해외 기본 클라우드에 사건 엑셀</div>
+        <div class="small">ChatGPT 등에 상병·경위 원문 붙여넣기</div>
+        <div class="small">주민번호를 도구 칸에 만들기</div>
+        <div class="small">분석 내보내기에 실명이 1건이라도 있으면 저장</div>
+      </div>
+    </div>
+  </div>
+  <p class="hint" style="margin-top:12px">개인정보보호법 제23조 민감정보(건강) · 제29조 안전조치. 국외 이전은 별도 규정. 클라우드 LLM 기본값은 해외라서 사건 원문과 맞지 않습니다.</p>
+</section>
+
+</main>
+
+<div class="toast" id="toast">예시 화면입니다. 저장되지 않습니다.</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://unpkg.com/mammoth@1.8.0/mammoth.browser.min.js"></script>
+<script>
+const NAV=[
+  {g:'운영', items:[
+    {id:'today', l:'오늘 할 일', n:9},
+    {id:'intake', l:'문의 접수'},
+    {id:'clients', l:'고객 · 사건'},
+    {id:'board', l:'사건 보드'}
+  ]},
+  {g:'사건', items:[
+    {id:'pipeline', l:'산재 처리과정'},
+    {id:'archive', l:'사무소 아카이브'},
+    {id:'comwel', l:'공단 사례'}
+  ]},
+  {g:'마케팅', items:[
+    {id:'adperf', l:'광고 성과'},
+    {id:'ads', l:'광고 배치 지도'},
+    {id:'content', l:'콘텐츠 · 뉴스'},
+    {id:'blog', l:'글 작업실'}
+  ]},
+  {g:'분석', items:[
+    {id:'segments', l:'고객 유형'},
+    {id:'sanjae', l:'산재 현황'},
+    {id:'revenue', l:'매출 · 성장'}
+  ]},
+  {g:'도구', items:[
+    {id:'ai', l:'AI · 질문'},
+    {id:'readcase', l:'결정문 읽기'},
+    {id:'export', l:'엑셀 내보내기'},
+    {id:'store', l:'저장 · 공유'}
+  ]}
+];
+
+const I={
+  today:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  intake:'<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h5"/>',
+  clients:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  board:'<rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/>',
+  pipeline:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="M10 6.5h4.5V14"/>',
+  archive:'<path d="M4 19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7H4v12z"/><path d="M4 7V5a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v2"/>',
+  comwel:'<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
+  adperf:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  ads:'<path d="M12 21s7-7.2 7-11a7 7 0 1 0-14 0c0 3.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.2"/>',
+  content:'<path d="M4 22h16V2H8l-4 4v16z"/><path d="M8 2v4H4M8 13h8M8 17h5"/>',
+  segments:'<path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/>',
+  sanjae:'<path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="9"/>',
+  revenue:'<path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  ai:'<rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4M8 16h.01M12 16h.01M16 16h.01"/>',
+  blog:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>',
+  export:'<path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h6"/>',
+  store:'<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  readcase:'<path d="M14 3h7v7"/><path d="M4 14V4h8l4 4v6"/><path d="M4 20h10"/><path d="M4 16h7"/>',
+  casedetail:'<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>'
+};
+function svg(k){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[k]||I.today}</svg>`}
+
+function renderNav(cur){
+  document.getElementById('nav').innerHTML=NAV.map(g=>`
+    <div class="nav-g">
+      <div class="nav-l">${g.g}</div>
+      ${g.items.map(it=>`
+        <button class="nav-i ${it.id===cur?'on':''}" data-go="${it.id}" type="button">
+          ${svg(it.id)}<span>${it.l}</span>
+          ${it.n?`<span class="cnt">${it.n}</span>`:''}
+        </button>`).join('')}
+    </div>`).join('');
+}
+function go(id){
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.dataset.view===id));
+  renderNav(id);
+  history.replaceState(null,'','#'+id);
+  window.scrollTo({top:0});
+}
+renderNav('today');
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-go]');
+  if(b){e.preventDefault();go(b.dataset.go);}
+  const c=e.target.closest('[data-chips] .chip');
+  if(c){
+    c.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+    c.classList.add('on');
+  }
+  const t=e.target.closest('.tile');
+  if(t && t.parentElement.classList.contains('grid-4')){
+    t.parentElement.querySelectorAll('.tile').forEach(x=>x.classList.remove('on'));
+    t.classList.add('on');
+  }
+});
+(function bootHash(){
+  const id=(location.hash||'').slice(1);
+  if(id && document.querySelector(`[data-view="${id}"]`)) go(id);
+})();
+
+document.getElementById('saveDemo').onclick=()=>{
+  const t=document.getElementById('toast');t.textContent='예시라 저장되지 않습니다. 구성만 보시면 됩니다.';t.classList.add('on');
+  setTimeout(()=>t.classList.remove('on'),2200);
+};
+document.getElementById('maskBtn').onclick=()=>{
+  document.body.classList.toggle('masked');
+  const t=document.getElementById('toast');
+  t.textContent=document.body.classList.contains('masked')?'이름·숫자를 가렸습니다.':'가리기를 해제했습니다.';
+  t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1600);
+};
+
+const replies={
+  '이번 주 미회신과 심사 기한만 요약해 줘':'미회신 3건(최장 2시간 06분). 심사청구 시계 2건(D-12, D-28). 특진 내일 인천병원 2건. 개별 이름은 집계에서 뺐습니다.',
+  '난청 승인률이 근골보다 높은 이유가 데이터에 보이나':'표본 예시입니다. 난청 17/21(81%), 근골 9/14(64%). 근골 불승인은 직력·신체부담 태그가 많습니다. 인과는 단정하지 않습니다.',
+  '현수막 12만원 쓰려면 수임 몇 건이어야 본전인가':'평균 수임료 샘플 180만원이면 1건이면 본전입니다. 현재 구로 게시대 문의 2·수임 0이라 아직 회수되지 않았습니다.',
+  '블로그 제목에 승인 보장 표현이 있는지 점검해 줘':'대기 글감 3개에서 「보장」「100%」「무조건」은 없습니다. 「퇴직 후에도」는 가능 표현으로 통과. 최종 게시는 사무소 검토가 게이트입니다.'
+};
+function ask(q){
+  const log=document.getElementById('aiLog');
+  log.insertAdjacentHTML('beforeend', `<div class="bubble me"></div>`);
+  log.lastChild.textContent=q;
+  const a=replies[q]||'집계 스냅샷만 읽을 수 있습니다. 이 질문은 예시 응답이 없습니다. 기한·채널·승인 건수처럼 칸이 있는 것을 물어 주세요.';
+  log.insertAdjacentHTML('beforeend', `<div class="bubble bot"></div>`);
+  log.lastChild.textContent=a;
+  log.scrollTop=log.scrollHeight;
+}
+document.getElementById('aiSend').onclick=()=>{
+  const i=document.getElementById('aiIn'); if(!i.value.trim())return; ask(i.value.trim()); i.value='';
+};
+document.addEventListener('click',e=>{
+  const q=e.target.closest('[data-q]'); if(q){go('ai'); setTimeout(()=>ask(q.dataset.q),50);}
+});
+document.getElementById('aiIn').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('aiSend').click();});
+
+if(window.pdfjsLib){
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+function maskPII(s){
+  return String(s||'')
+    .replace(/\d{6}-?\d{7}/g,'[주민번호제외]')
+    .replace(/01[016789]-?\d{3,4}-?\d{4}/g,'[전화제외]')
+    .replace(/(청구인|재해근로자|신청인)\s*[:：]?\s*[가-힣]{2,4}/g,'$1 [이름제외]');
+}
+function guessKind(t){
+  if(/주문|재심사청구|기각한다|취소한다|각하/.test(t)) return '결정·재결';
+  if(/질병판정|질판위|업무상질병/.test(t)) return '질병판정서';
+  if(/청력|기도|골도|어음명료/.test(t)) return '청력 검사';
+  if(/진단명|소견|상병/.test(t)) return '진단·소견';
+  return '문서';
+}
+function pick(t, re){const m=t.match(re);return m?m[1].replace(/\s+/g,' ').trim():'';}
+function readResult(t){
+  if(/일부취소|일부인정/.test(t)) return '일부취소';
+  if(/각하/.test(t)) return '각하';
+  if(/취하/.test(t)) return '취하';
+  if(/기각/.test(t)) return '기각';
+  if(/취소한다|인용/.test(t)) return '취소';
+  if(/불승인/.test(t)) return '불승인';
+  if(/승인/.test(t)) return '승인';
+  return '미확인';
+}
+function readBenefit(t){
+  if(/유족/.test(t)) return '유족';
+  if(/휴업/.test(t)) return '휴업';
+  if(/장해/.test(t)) return '장해';
+  if(/재요양/.test(t)) return '재요양';
+  if(/추가상병/.test(t)) return '추가상병';
+  if(/요양/.test(t)) return '요양';
+  return '미확인';
+}
+function readDisease(t){
+  if(/난청|청력/.test(t)) return '소음성 난청';
+  if(/근골격|회전근|디스크|손목터널|요추|경추|무릎|어깨/.test(t)) return '근골격계';
+  if(/진폐|석면|COPD|만성폐쇄/.test(t)) return '진폐·폐질환';
+  if(/뇌경색|뇌출혈|심근|과로/.test(t)) return '뇌·심혈관';
+  if(/암|백혈병|중피종/.test(t)) return '직업성 암';
+  if(/출퇴근/.test(t)) return '출퇴근재해';
+  return '미확인';
+}
+function condRow(code,label,state){
+  const mark=state==='언급'?'mark-unk':state==='통과추정'?'mark-pass':'mark-unk';
+  const badge=state==='언급'?'badge':'badge-info';
+  const icon=state==='언급'?'·':'?';
+  return `<div class="cond"><span class="${mark}">${icon}</span><div><b>${label}</b><div class="xs muted">${code} · 문서에 단서가 있어 칸만 열었습니다</div></div><span class="badge ${badge}">${state}</span></div>`;
+}
+function interpretCase(raw){
+  const t=maskPII(raw);
+  const kind=guessKind(t);
+  const result=readResult(t);
+  const benefit=readBenefit(t);
+  const disease=readDisease(t);
+  const caseNo=pick(t,/(20\d{2}[-–]\d{2,5}\s*호?)/)||pick(t,/((?:20\d{2})\s*[가-힣]{1,3}\d+)/)||'';
+  const date=pick(t,/((?:20\d{2})[.\-년]\s*\d{1,2}[.\-월]\s*\d{1,2})/)||'';
+  const issue=pick(t,/쟁점\s*[:：]?\s*([^\n]{12,160})/)||'';
+  const fields=[
+    ['문서 종류', kind],
+    ['사건번호', caseNo||'문서에서 못 찾음'],
+    ['일자', date||'문서에서 못 찾음'],
+    ['급여 유형', benefit],
+    ['상병 군', disease],
+    ['결과 표시', result],
+    ['쟁점 한 줄', issue||(t.slice(0,120)+'…')]
+  ];
+  document.getElementById('caseKind').textContent=kind;
+  document.getElementById('caseFields').innerHTML=fields.map(([k,v])=>`<div class="small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="xs muted">${k}</span><div>${v}</div></div>`).join('');
+  let conds='';
+  if(disease==='근골격계'){
+    conds=['MSK_TENURE|직력','MSK_AWARE|상병 인지','MSK_JOB|대상 직종','MSK_LOAD|신체부담 정도','MSK_DEGEN|퇴행성 배제']
+      .map(s=>{const [c,l]=s.split('|');return condRow(c,l,'언급');}).join('');
+  }else if(disease==='소음성 난청'){
+    conds=['HL_AIR|기도','HL_BONE|골도','HL_SPEECH|어음','HL_ABR|ABR']
+      .map(s=>{const [c,l]=s.split('|');return condRow(c,l,'언급');}).join('');
+  }else{
+    conds='<p class="hint">상병 군이 분명하지 않습니다. 사람이 시트를 고르면 그때 코드를 엽니다.</p>';
+  }
+  document.getElementById('caseConds').innerHTML=conds+'<p class="hint" style="margin-top:10px">통과·탈락은 비워 둡니다. 노무사님이 체크합니다. 이 화면은 검색·입력 시간을 줄이기 위한 것입니다.</p>';
+  document.getElementById('caseExcerpt').textContent=t.slice(0,2400)||'(글자 없음)';
+}
+async function textFromFile(file){
+  const name=file.name.toLowerCase();
+  if(name.endsWith('.txt')||name.endsWith('.text')) return file.text();
+  if(name.endsWith('.docx')){
+    if(!window.mammoth) throw new Error('워드 읽기 도구를 불러오지 못했습니다');
+    const buf=await file.arrayBuffer();
+    const r=await mammoth.extractRawText({arrayBuffer:buf});
+    return r.value||'';
+  }
+  if(name.endsWith('.pdf')){
+    if(!window.pdfjsLib) throw new Error('PDF 읽기 도구를 불러오지 못했습니다');
+    const buf=await file.arrayBuffer();
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+    let out='';
+    for(let i=1;i<=pdf.numPages;i++){
+      const page=await pdf.getPage(i);
+      const content=await page.getTextContent();
+      out+=content.items.map(it=>it.str).join(' ')+'\n';
+    }
+    return out;
+  }
+  throw new Error('pdf, docx, txt 만 엽니다. 한글 파일은 워드로 저장해 주세요.');
+}
+async function ingestFile(file){
+  document.getElementById('fileName').textContent=file.name+' · '+(Math.round(file.size/1024)||1)+'KB';
+  try{
+    const raw=await textFromFile(file);
+    interpretCase(raw);
+    const t=document.getElementById('toast');
+    t.textContent='이 컴퓨터에서 글자를 뽑았습니다. 서버로 보내지 않았습니다.';
+    t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2200);
+  }catch(err){
+    document.getElementById('caseExcerpt').textContent=String(err.message||err);
+    const t=document.getElementById('toast');
+    t.textContent=String(err.message||err);
+    t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2600);
+  }
+}
+(function bindRead(){
+  const zone=document.getElementById('dropZone');
+  const input=document.getElementById('caseFile');
+  if(!zone||!input)return;
+  zone.addEventListener('click',()=>input.click());
+  zone.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();input.click();}});
+  input.addEventListener('change',()=>{if(input.files[0])ingestFile(input.files[0]);});
+  zone.addEventListener('dragover',e=>{e.preventDefault();zone.classList.add('on');});
+  zone.addEventListener('dragleave',()=>zone.classList.remove('on'));
+  zone.addEventListener('drop',e=>{
+    e.preventDefault();zone.classList.remove('on');
+    const f=e.dataTransfer.files[0]; if(f)ingestFile(f);
+  });
+  document.getElementById('toArchive').addEventListener('click',()=>{
+    const t=document.getElementById('toast');
+    t.textContent='예시라 금고에 쓰지 않습니다. 칸 모양만 확인하시면 됩니다.';
+    t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2200);
+  });
+  document.getElementById('sampleDec').addEventListener('click',e=>{
+    e.stopPropagation();
+    interpretCase(`주문 청구인의 재심사청구를 기각한다.
+사건 2022재결 제1840호 요양불승인처분취소
+의결일자 2022. 6. 14.
+사건번호 2022-1840호
+쟁점 조리원으로 8년간 반복 손목 작업을 한 뒤 손목터널증후군이 발생하였으나, 신체부담 정도와 연령성 퇴행성 변화가 다투어졌다.
+이유 청구인은 사업장에서 조리 업무에 종사하였다. 상병은 인지되고 진료 기록이 있다. 다만 작업 빈도·중량이 해당 상병을 일으키기에 부족하고 연령에 따른 변화가 주된 원인으로 보인다는 취지이다.`);
+    document.getElementById('fileName').textContent='예시 재결문 (실파일 아님 · 가명)';
+  });
+})();
+
+const blog = {
+  draft: `<div class="small"><b>제목 후보</b></div>
+<div class="small" style="margin:8px 0 14px">요양보호사 어깨, 퇴직 후에도 산재 신청이 되는 경우</div>
+<div class="small"><b>초안 (검수 전)</b></div>
+<p class="small" style="margin-top:8px;line-height:1.7">요양보호 업무를 오래 한 뒤 어깨가 남아 퇴직한 문의가 있습니다. 우리 아카이브에서 요양보호·어깨·요양은 표본 5건 중 4건이 승인 쪽으로 갔습니다. 불승인 1건은 신체부담 정도로 갈렸습니다. <span style="color:var(--critical)">「승인됩니다」「100%」는 쓰지 않았습니다.</span> 신청 기한과 특진 준비 서류만 안내하고, 상담 전화로 닫습니다.</p>
+<p class="hint">문구 점검: 보장·무조건·100% 없음. 최종 게시는 사무소 확인. 코드 BLOG-MSK-04</p>`,
+  prompt: `<div class="promptbox">역할: 산재·직업병 전문 노무사 사무소 블로그 초고 작성자.
+금지: 승인 보장, 성공률 단정, 100%, 무조건, 실명, 특정 사건 경위.
+재료: 키워드 「요양보호사 어깨 산재 불승인」.
+집계(실명 없음): 요양보호×어깨×요양 5건 중 승인 4, 불승인 1(사유코드 MSK_LOAD).
+요청: 제목 3개, 본문 800자, 마지막에 전화 CTA.
+어조: 사실, 짧음, 공포 조장 없음.</div>
+<p class="hint">이 칸을 복사해 로컬 모델이나 검수된 작성 도구에 넣습니다. 사건 원문은 넣지 않습니다.</p>`,
+  img: `<div class="promptbox">Editorial photograph, quiet Korean workplace, caregiver helping an elderly person stand, natural window light, no text, no logo, no medical chart, respectful documentary style, muted green-gray palette, 4:3.</div>
+<p class="hint">글자·로고·차트는 이미지에 넣지 않습니다. 생성 후 사람 얼굴이 특정되면 버립니다.</p>`
+};
+document.getElementById('blogMake').onclick=()=>{
+  document.getElementById('blogOut').innerHTML=blog.draft;
+  const t=document.getElementById('toast');t.textContent='예시 초안입니다. 게시는 직접 합니다.';t.classList.add('on');setTimeout(()=>t.classList.remove('on'),1800);
+};
+document.getElementById('blogTab').addEventListener('click',e=>{
+  const b=e.target.closest('[data-tab]'); if(!b)return;
+  document.getElementById('blogOut').innerHTML=blog[b.dataset.tab];
+});
+document.getElementById('dlDemo').onclick=()=>{
+  const t=document.getElementById('toast');t.textContent='예시 화면이라 파일은 안 만들어집니다. 열 구성만 보시면 됩니다.';t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2200);
+};
+</script>
+</body>
+</html>

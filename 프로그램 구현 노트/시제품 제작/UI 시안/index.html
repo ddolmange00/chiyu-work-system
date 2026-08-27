@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>치유 업무 시스템 · 화면 시안</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="prototype-banner">
+    <span>화면 검토용 시안</span>
+    <strong>가명 예시 데이터 · 서버 저장 안 됨</strong>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">치</div>
+        <div><strong>치유 업무 시스템</strong><small>산재 사건 업무 아카이브</small></div>
+      </div>
+
+      <button class="mobile-close" id="mobileClose" aria-label="메뉴 닫기">×</button>
+
+      <nav id="mainNav" aria-label="주 메뉴">
+        <p class="nav-label">업무 운영</p>
+        <button class="nav-item active" data-view="home"><span>⌂</span>오늘 업무</button>
+        <button class="nav-item" data-view="consultations"><span>＋</span>문의·상담 <em>7</em></button>
+        <button class="nav-item" data-view="cases"><span>▤</span>착수 고객·사건 <em>12</em></button>
+        <button class="nav-item" data-view="deadlines"><span>◷</span>기한·일정 <em class="warn">5</em></button>
+
+        <p class="nav-label">마케팅</p>
+        <button class="nav-item" data-view="marketing"><span>◉</span>마케팅 현황</button>
+        <button class="nav-item" data-view="keyword-ads"><span>⌕</span>마케팅 키워드 분석 <i>연결 예정</i></button>
+        <button class="nav-item" data-view="banners"><span>⌖</span>현수막·지역광고</button>
+        <button class="nav-item" data-view="news"><span>▰</span>산재 뉴스·글감 <em>6</em></button>
+
+        <p class="nav-label">아카이브</p>
+        <button class="nav-item" data-view="archive"><span>▦</span>통합 아카이브 검색</button>
+        <button class="nav-item" data-view="archive-analysis"><span>◇</span>아카이브 데이터 분석</button>
+
+        <p class="nav-label">경영 분석</p>
+        <button class="nav-item" data-view="analytics-leads"><span>⌁</span>문의·고객 유입</button>
+        <button class="nav-item" data-view="analytics-revenue"><span>₩</span>매출·수납</button>
+        <button class="nav-item" data-view="analytics-cases"><span>◫</span>사건 진행·처분</button>
+
+        <div class="operator-nav" data-operator-only>
+          <p class="nav-label">운영자</p>
+          <button class="nav-item" data-view="security"><span>◎</span>계정·기기 <em class="warn">2</em></button>
+          <button class="nav-item" data-view="forms"><span>◫</span>양식 편집</button>
+          <button class="nav-item" data-view="system"><span>⚙</span>서버·백업</button>
+        </div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="sync-dot"></div>
+        <div><strong>자체 서버 연결됨</strong><small>VPN · 12초 전 동기화</small></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="menu-button" id="menuButton" aria-label="메뉴 열기">☰</button>
+        <div class="context">
+          <span class="network-badge"><i></i>외부 접속 · VPN</span>
+          <span class="privacy-badge">마스킹 모드</span>
+        </div>
+        <div class="top-actions">
+          <button class="icon-button" id="notifications" aria-label="알림">●<span>3</span></button>
+          <label class="role-switch">
+            <span>화면 역할</span>
+            <select id="roleSelect">
+              <option value="operator">사무소 운영자</option>
+              <option value="staff">일반 사용자</option>
+            </select>
+          </label>
+          <button class="profile-button"><span id="avatar">김</span><b id="profileName">김치유 대표</b></button>
+        </div>
+      </header>
+
+      <div class="content">
+        <section class="view active" id="view-home">
+          <div class="page-head">
+            <div><p class="eyebrow">2026년 8월 20일 목요일</p><h1>오늘 먼저 처리할 일</h1><p>숫자보다 지금 행동해야 할 사건을 위에 모았습니다.</p></div>
+            <button class="primary" data-go="inquiry">+ 새 문의 접수</button>
+          </div>
+
+          <div class="metric-grid">
+            <article class="metric coral"><span>오늘 문의</span><strong>7</strong><small>어제보다 2건 많음</small></article>
+            <article class="metric navy"><span>오늘 기한</span><strong>5</strong><small>긴급 2건 · 확인 3건</small></article>
+            <article class="metric mint"><span>진행 사건</span><strong>38</strong><small>이번 주 신규 4건</small></article>
+            <article class="metric gold"><span>미수금</span><strong>3건</strong><small>총 4,320,000원</small></article>
+          </div>
+
+          <div class="dashboard-grid">
+            <article class="panel action-panel">
+              <div class="panel-head"><div><h2>긴급 작업함</h2><p>기한과 미회신을 기준으로 자동 정렬</p></div><button class="text-button" data-go="deadlines">전체 보기 →</button></div>
+              <div class="action-list" id="urgentList"></div>
+            </article>
+
+            <article class="panel briefing">
+              <div class="panel-head"><div><h2>아침 브리핑</h2><p>검수된 데이터와 업무 규칙으로 생성</p></div><span class="safe-chip">C층 + 마스킹 A층</span></div>
+              <div class="brief-card"><span>01</span><p><strong>오늘 불복기한 1건</strong>박○현 사건은 오후 5시 전 서류 확인이 필요합니다.</p></div>
+              <div class="brief-card"><span>02</span><p><strong>3일 이상 미회신 4건</strong>그중 신규 문의 2건은 담당자가 아직 없습니다.</p></div>
+              <div class="brief-card"><span>03</span><p><strong>이번 달 문의 전환 상승</strong>소개 경로의 사건 착수율이 지난달보다 8%p 높습니다.</p></div>
+              <button class="outline full" data-go="analytics-leads">문의·고객 유입 보기</button>
+            </article>
+          </div>
+
+          <article class="panel recent-panel">
+            <div class="panel-head"><div><h2>최근 사건</h2><p>내 담당 사건과 운영자 확인 필요 사건</p></div><button class="filter-button">진행중 ▾</button></div>
+            <div class="table-wrap"><table><thead><tr><th>고객·사건</th><th>구분</th><th>단계</th><th>담당</th><th>다음 행동</th><th></th></tr></thead><tbody id="recentCases"></tbody></table></div>
+          </article>
+        </section>
+
+        <section class="view" id="view-consultations">
+          <div class="page-head"><div><p class="eyebrow">업무 운영 / 문의·상담</p><h1>문의자와 상담 진행</h1><p>상담만 받은 문의자와 정식 착수 고객을 분리합니다.</p></div><button class="primary" data-go="inquiry">+ 새 문의 받기</button></div>
+          <div class="metric-grid"><article class="metric navy"><span>새 문의</span><strong>7</strong><small>담당 미배정 2건</small></article><article class="metric mint"><span>상담 예정</span><strong>5</strong><small>오늘 3 · 내일 2</small></article><article class="metric coral"><span>착수 검토</span><strong>3</strong><small>계약 안내 필요</small></article><article class="metric gold"><span>미착수·종료</span><strong>9</strong><small>이번 달 · 사유 기록</small></article></div>
+          <article class="panel stage-guide"><div><span class="guide-step active">1</span><b>문의 접수</b><small>최소정보</small></div><i>→</i><div><span class="guide-step">2</span><b>상담 진행</b><small>사실 확인</small></div><i>→</i><div><span class="guide-step">3</span><b>착수 검토</b><small>계약·동의</small></div><i>→</i><div><span class="guide-step">4</span><b>고객·사건 생성</b><small>상세정보 입력</small></div></article>
+          <article class="panel toolbar-panel"><div class="search-box">⌕ <input placeholder="문의자 표시 이름, 연락처 끝 4자리 검색"></div><div class="filter-row"><button class="filter-button active">전체 24</button><button class="filter-button">새 문의 7</button><button class="filter-button">상담 예정 5</button><button class="filter-button">착수 검토 3</button><button class="filter-button">미착수 9</button></div></article>
+          <article class="panel"><div class="panel-head"><div><h2>상담 진행함</h2><p>착수 확정 전에는 고객·사건 목록에 나타나지 않습니다.</p></div><span class="safe-chip">문의자 최소정보</span></div><div class="table-wrap"><table><thead><tr><th>문의자</th><th>문의 유형</th><th>유입 경로</th><th>상담 단계</th><th>다음 행동</th><th>담당</th><th></th></tr></thead><tbody id="consultationRows"></tbody></table></div></article>
+        </section>
+
+        <section class="view" id="view-inquiry">
+          <div class="page-head"><div><button class="back-link" data-go="consultations">← 문의·상담 목록</button><p class="eyebrow">업무 운영 / 문의 접수</p><h1>새 문의 받기</h1><p>상담 연락에 필요한 최소정보만 받고 아직 고객·사건은 만들지 않습니다.</p></div><span class="draft-status">● 저장 안 됨</span></div>
+          <div class="privacy-stage-banner"><b>문의 단계에서 받지 않는 정보</b><span>주민등록번호 · 상세 주소 · 진단서 원문 · 계좌 · 신분증</span></div>
+          <div class="form-layout">
+            <form class="panel intake-form" id="intakeForm">
+              <div class="step-title"><span>1</span><div><h2>30초 기본 접수</h2><p>표시 이름·연락처·유입 경로만</p></div></div>
+              <div class="field-grid two">
+                <label><span>문의자 표시 이름 *</span><input name="name" placeholder="예: 이○○ 또는 이치유" required></label>
+                <label><span>연락처 *</span><input name="phone" placeholder="010-0000-0000" required></label>
+              </div>
+              <label><span>문의 경로 *</span><div class="choice-row"><button type="button" class="choice active">전화</button><button type="button" class="choice">방문</button><button type="button" class="choice">웹</button><button type="button" class="choice">소개</button><button type="button" class="choice">기타</button></div></label>
+              <hr>
+              <div class="step-title"><span>2</span><div><h2>상담 개요</h2><p>초기 상담에 필요한 범위만</p></div></div>
+              <label><span>재해 유형</span><div class="choice-row accident-choices"><button type="button" class="choice active">사고</button><button type="button" class="choice">근골격계</button><button type="button" class="choice">직업성 질병</button><button type="button" class="choice">출퇴근</button></div></label>
+              <div class="field-grid two">
+                <label><span>발생일</span><input type="date" value="2026-08-18"></label>
+                <label><span>다친 부위</span><select><option>어깨</option><option>허리</option><option>무릎</option><option>손목</option><option>기타</option></select></label>
+              </div>
+              <label><span>문의 요약</span><textarea maxlength="200" placeholder="실명·주민번호·진단서 원문을 제외하고 다음 행동에 필요한 사실만 적습니다."></textarea><small class="hint">민감정보 감지 시 저장 전에 알려드립니다. 최대 200자.</small></label>
+              <div class="field-grid two">
+                <label><span>담당자</span><select><option>나에게 배정</option><option>최하늘 팀장</option><option>미배정</option></select></label>
+                <label><span>다음 연락</span><input type="datetime-local" value="2026-08-21T10:00"></label>
+              </div>
+              <div class="form-actions"><button type="button" class="outline" id="saveDraft">초안 저장</button><button type="submit" class="primary">문의·상담함에 저장</button></div>
+            </form>
+            <aside class="side-stack">
+              <article class="panel compact"><h3>중복 고객 확인</h3><div class="empty-state"><span>⌕</span><p>연락처를 입력하면 기존 고객 후보가 여기에 표시됩니다.</p></div></article>
+              <article class="panel compact"><h3>이 양식의 데이터 경계</h3><ul class="policy-list"><li><b>A</b>이름·연락처·진행상태</li><li><b>B1</b>주민번호·상세 주소는 별도 입력</li><li><b>B2</b>진단서·경위 원문은 현재 화면에서 받지 않음</li><li><b>C</b>검수된 비식별 카드만 LLM 사용</li></ul></article>
+            </aside>
+          </div>
+        </section>
+
+        <section class="view" id="view-engagement-onboarding">
+          <div class="page-head"><div><button class="back-link" data-go="consultations">← 문의·상담 목록</button><p class="eyebrow">업무 운영 / 착수 전환</p><h1>상담 문의자를 착수 고객으로 전환</h1><p>계약·처리근거를 확인한 뒤 고객과 첫 사건을 생성합니다.</p></div><span class="draft-status">문의 I-260820-07</span></div>
+          <div class="onboarding-steps"><div class="done"><span>✓</span><b>상담 확인</b></div><i></i><div class="active"><span>2</span><b>계약·동의</b></div><i></i><div><span>3</span><b>고객 기본정보</b></div><i></i><div><span>4</span><b>민감정보·서류</b></div><i></i><div><span>5</span><b>사건 생성</b></div></div>
+          <div class="onboarding-layout"><aside class="panel"><h3>상담 요약</h3><div class="consult-summary"><span>문의자</span><b>이○○ · 010-****-7314</b><span>문의 유형</span><b>어깨 근골격계</b><span>상담 결과</span><b>착수 검토</b><span>담당</span><b>김치유</b></div><hr><div class="data-stage"><span>A · 문의 단계</span><p>표시 이름, 연락처, 유입 경로, 상담 개요만 저장돼 있습니다.</p></div></aside><article class="panel onboarding-form"><div class="panel-head"><div><h2>2. 계약·개인정보 처리 확인</h2><p>확인 전에는 상세 개인정보 입력칸을 열지 않습니다.</p></div><span class="stage coral">현재 단계</span></div><div class="agreement-list"><label><input type="checkbox" checked><span><b>정식 착수 의사 확인</b><small>상담 기록 2026.08.20 14:30</small></span></label><label><input type="checkbox"><span><b>계약 체결 또는 체결 과정 기록</b><small>계약일·담당자·계약 상태</small></span></label><label><input type="checkbox"><span><b>개인정보 처리 안내 확인</b><small>목적·항목·보유기간·권리 안내</small></span></label><label><input type="checkbox"><span><b>민감정보·고유식별정보 별도 처리근거 확인</b><small>필요한 항목만 해당 단계에서 수집</small></span></label></div><div class="locked-data-preview"><div class="lock-symbol">▣</div><div><b>확인 후 열리는 고객 입력 탭</b><p>법적 이름·생년월일·주소·직장 정보 / B1 제한정보 / B2 진단서·경위·첨부 / 첫 사건과 담당자</p></div></div><div class="form-actions"><button class="outline" data-go="consultations">나중에 계속</button><button class="primary" id="engagementConfirm">확인 후 고객 입력 열기</button></div></article></div>
+          <article class="panel conversion-rule"><b>데이터 생성 규칙</b><span>이 단계가 끝나야 `customer`와 첫 `case`가 한 번만 생성됩니다. 원래 문의 기록은 출처로 연결하고 삭제하지 않습니다.</span></article>
+        </section>
+
+        <section class="view" id="view-cases">
+          <div class="page-head"><div><p class="eyebrow">업무 운영 / 착수 고객·사건</p><h1>정식 착수 고객과 사건</h1><p>착수 전환을 마친 고객만 보이며, 고객 한 명 아래 여러 사건을 관리합니다.</p></div><button class="primary" data-go="consultations">문의·상담함 보기</button></div>
+          <article class="panel toolbar-panel"><div class="search-box">⌕ <input placeholder="이름, 연락처 끝 4자리, 사건번호 검색"></div><div class="filter-row"><button class="filter-button active">진행중 38</button><button class="filter-button">기한 임박 5</button><button class="filter-button">미배정 2</button><button class="filter-button">종결 124</button></div></article>
+          <div class="case-board" id="caseBoard"></div>
+        </section>
+
+        <section class="view" id="view-customer-detail">
+          <div class="page-head customer-heading"><div><button class="back-link" data-go="cases">← 고객·사건 목록</button><p class="eyebrow">고객 / 사건 상세</p><h1>박○현 고객</h1><p>외부 VPN 접속으로 식별정보를 마스킹했습니다.</p></div><div class="head-buttons"><button class="outline demo-action">연락 기록</button><button class="primary demo-action">+ 사건 이벤트</button></div></div>
+          <div class="customer-summary panel"><div class="customer-avatar">박</div><div><b>박○현</b><span>고객번호 C-260081 · 연락처 010-****-4821</span></div><div class="summary-stat"><span>진행 사건</span><b>2건</b></div><div class="summary-stat"><span>담당</span><b>김치유</b></div><div class="summary-stat"><span>다음 기한</span><b class="coral-text">오늘 17:00</b></div></div>
+          <div class="customer-detail-grid"><div class="customer-main"><article class="panel"><div class="panel-head"><div><h2>현재 사건</h2><p>CY-260814 · 어깨 근골격계 · 불복 준비</p></div><span class="stage coral">기한 임박</span></div><div class="case-tabs"><button class="active">사건 개요</button><button>진행 기록</button><button>자료</button><button>수납</button></div><div class="fact-grid large"><div><span>직종</span><b>조립 공정</b></div><div><span>근무기간</span><b>8년 4개월</b></div><div><span>상병·부위</span><b>회전근개 · 우측 어깨</b></div><div><span>주요 작업</span><b>상지 반복·중량물</b></div><div><span>현재 단계</span><b>심사청구 준비</b></div><div><span>다음 행동</span><b>작업 영상·노출시간 보강</b></div></div></article><article class="panel"><div class="panel-head"><div><h2>놓치면 안 되는 포인트</h2><p>재해유형 규칙과 유사사례에서 공통으로 확인된 항목</p></div><span class="safe-chip">근거 5개 연결</span></div><div class="checkpoint-list"><label><input type="checkbox" checked><span><b>업무 동작과 어깨 사용각도</b><small>작업 영상 확보 · 완료</small></span></label><label><input type="checkbox"><span><b>하루 반복횟수와 노출시간</b><small>현재 진술만 있음 · 수치 보강 필요</small></span></label><label><input type="checkbox"><span><b>과거 치료력과 증상 악화 시점</b><small>진료기록 연결 필요</small></span></label><label><input type="checkbox" checked><span><b>공정 변경 전후 비교</b><small>근무표 확보 · 완료</small></span></label></div></article></div><aside class="customer-insights"><article class="panel"><div class="panel-head"><div><h2>유사 과거사례</h2><p>공공데이터 + 검수된 자체 아카이브</p></div><button class="text-button" data-go="archive">12건 전체 →</button></div><div class="match-basis"><span>어깨</span><span>상지 반복</span><span>5년 이상</span><span>조립업</span></div><div class="sample-warning">개별 고객의 승인 확률이 아니라 조건이 비슷한 과거 표본의 결과 분포입니다.</div><div class="distribution"><div><span>자체 사례 <b>4건</b></span><i><em style="width:75%"></em></i><small>인정 3 · 불인정 1</small></div><div><span>공공 사례 <b>8건</b></span><i><em style="width:50%"></em></i><small>인정·취소 4 · 불인정·기각 4</small></div></div><div id="relatedCases" class="related-cases"></div></article><article class="panel direction-card"><div class="panel-head"><div><h2>권장 검토 방향</h2><p>예측이 아닌 자료 보강 순서</p></div></div><ol><li><b>업무부담 수치화</b><span>반복횟수·작업각도·하루 노출시간</span></li><li><b>의학적 연결 확인</b><span>증상 발생시점과 영상·진료기록 연결</span></li><li><b>불복 쟁점 정리</b><span>기존 불승인 이유와 보강자료를 1:1 대응</span></li></ol><button class="outline full demo-action">근거 사례와 체크리스트 열기</button></article></aside></div>
+        </section>
+
+        <section class="view" id="view-deadlines">
+          <div class="page-head"><div><p class="eyebrow">운영 / 기한·할 일</p><h1>기한과 작업함</h1><p>사건 이벤트에서 자동 생성된 일과 직접 등록한 일을 함께 봅니다.</p></div><button class="outline">+ 직접 할 일</button></div>
+          <div class="kanban">
+            <div class="kanban-col"><h3>오늘 <span>5</span></h3><div id="todayTasks"></div></div>
+            <div class="kanban-col"><h3>이번 주 <span>8</span></h3><div class="task-card"><b>특진 일정 확인</b><p>장○우 · 어깨 근골격계</p><small>8월 22일</small></div><div class="task-card"><b>사업주 확인서 재요청</b><p>한○민 · 업무상 사고</p><small>8월 23일</small></div></div>
+            <div class="kanban-col"><h3>회신 대기 <span>4</span></h3><div class="task-card waiting"><b>병원 의무기록 회신</b><p>서○연 · 4일째 대기</p><small>마지막 연락 8월 16일</small></div><div class="task-card waiting"><b>근무표 수령</b><p>이○석 · 3일째 대기</p><small>마지막 연락 8월 17일</small></div></div>
+          </div>
+        </section>
+
+        <section class="view" id="view-marketing">
+          <div class="page-head"><div><p class="eyebrow">마케팅 / 한눈에 보기</p><h1>오늘의 마케팅 현황</h1><p>광고비, 문의 유입, 현수막 일정, 새 뉴스 글감을 행동 단위로 모았습니다.</p></div><button class="primary" data-go="news">새 뉴스 6건 보기</button></div>
+          <div class="metric-grid"><article class="metric navy"><span>검색광고 문의</span><strong>18</strong><small>이번 달 · 착수 6건</small></article><article class="metric coral"><span>광고비</span><strong>126만</strong><small>월 예산의 63%</small></article><article class="metric mint"><span>현수막 운영</span><strong>7곳</strong><small>이번 주 교체 2곳</small></article><article class="metric gold"><span>새 글감</span><strong>6건</strong><small>뉴스 4 · 판례 2</small></article></div>
+          <div class="dashboard-grid marketing-overview"><article class="panel"><div class="panel-head"><div><h2>오늘 확인할 마케팅 작업</h2><p>비용·마감·새 자료 순서로 정렬</p></div></div><div class="marketing-task"><span class="task-symbol search">⌕</span><div><b>고비용 키워드 3개 입찰가 확인</b><p>산재 노무사 · 산재 상담 · 업무상 재해</p></div><button class="text-button" data-go="keyword-ads">열기 →</button></div><div class="marketing-task"><span class="task-symbol pin">⌖</span><div><b>구로디지털단지역 현수막 교체</b><p>게시 종료 D-2 · 새 소재 검토 필요</p></div><button class="text-button" data-go="banners">열기 →</button></div><div class="marketing-task"><span class="task-symbol news">▰</span><div><b>등록 키워드 뉴스 6건 도착</b><p>산재보험 3 · 출퇴근재해 2 · 근골격계 1</p></div><button class="text-button" data-go="news">열기 →</button></div></article><article class="panel"><div class="panel-head"><div><h2>문의 유입 흐름</h2><p>최근 30일 · 가명 예시</p></div><button class="text-button" data-go="analytics-leads">상세 →</button></div><div class="source-bars"><div><span>네이버 검색광고 <b>18건</b></span><i><em style="width:78%"></em></i></div><div><span>소개 <b>15건</b></span><i><em style="width:65%"></em></i></div><div><span>현수막·지역광고 <b>8건</b></span><i><em style="width:35%"></em></i></div><div><span>블로그 자연유입 <b>7건</b></span><i><em style="width:30%"></em></i></div></div><p class="privacy-note">광고 성과는 문의 경로 집계이며 개별 고객 정보는 표시하지 않습니다.</p></article></div>
+          <article class="panel"><div class="panel-head"><div><h2>뉴스에서 발견한 콘텐츠 후보</h2><p>자동 게시하지 않고 검토함에만 저장합니다.</p></div><button class="outline small" data-go="news">글감 검토함</button></div><div class="idea-strip"><div><span>출퇴근 재해</span><b>퇴근 후 우회 경로도 산재가 될까?</b><small>뉴스 2건 · 판례 1건 연결</small></div><div><span>근골격계</span><b>어깨 질환에서 작업 영상을 준비하는 법</b><small>뉴스 1건 · lesson 3건 연결</small></div><div><span>제도 변경</span><b>산재보험 적용 확대 핵심만 정리</b><small>고용노동부 자료 연결</small></div></div></article>
+        </section>
+
+        <section class="view" id="view-keyword-ads">
+          <div class="page-head"><div><p class="eyebrow">마케팅 / 팀 모듈 연결</p><h1>마케팅 키워드 분석</h1><p>팀원이 만드는 분석 결과에 검색광고 비용·문의·뉴스 후보를 연결할 화면입니다.</p></div><div class="head-buttons"><span class="draft-status">분석 모듈 연결 예정</span><button class="primary demo-action">+ 후보 등록</button></div></div>
+          <div class="metric-grid"><article class="metric navy"><span>운영 키워드</span><strong>42</strong><small>활성 35 · 중지 7</small></article><article class="metric coral"><span>이번 달 광고비</span><strong>126만</strong><small>전월 같은 기간 +8%</small></article><article class="metric mint"><span>광고 문의</span><strong>18</strong><small>문의당 비용 70,000원</small></article><article class="metric gold"><span>검토 후보</span><strong>9</strong><small>뉴스·상담에서 발견</small></article></div>
+          <article class="panel toolbar-panel"><div class="search-box">⌕ <input placeholder="광고 키워드 검색"></div><div class="filter-row"><button class="filter-button active">전체 42</button><button class="filter-button">비용 급증 3</button><button class="filter-button">문의 발생 11</button><button class="filter-button">후보 9</button></div></article>
+          <article class="panel"><div class="panel-head"><div><h2>키워드 분석 연결 영역</h2><p>팀 모듈 결과 + 광고 플랫폼 + 자체 문의 유입을 같은 키워드 ID로 연결</p></div><span class="draft-status">예시 데이터</span></div><div class="keyword-module-slot"><div><span>팀 모듈 입력</span><b>후보어 · 검색량 · 연관어 · 추세</b></div><i>＋</i><div><span>광고 데이터</span><b>노출 · 클릭 · 비용</b></div><i>＋</i><div><span>자체 데이터</span><b>문의 · 상담 · 사건 착수</b></div></div><div class="table-wrap"><table><thead><tr><th>키워드</th><th>분류</th><th>노출</th><th>클릭</th><th>광고비</th><th>문의</th><th>판단</th><th></th></tr></thead><tbody id="adKeywordRows"></tbody></table></div></article>
+          <div class="panel insight-panel"><div><span class="insight-icon">!</span><div><b>검색량이 아니라 실제 문의 연결을 우선 확인합니다.</b><p>광고 플랫폼 수치와 자체 문의의 유입 경로가 모두 있을 때만 문의당 비용을 계산합니다.</p></div></div><button class="outline small" data-go="news">뉴스 키워드 후보 보기</button></div>
+        </section>
+
+        <section class="view" id="view-banners">
+          <div class="page-head"><div><p class="eyebrow">마케팅 / 오프라인 광고</p><h1>현수막·지역광고 위치</h1><p>게시 위치, 기간, 비용, 문의 연결을 지도와 일정에서 함께 확인합니다.</p></div><button class="primary demo-action">+ 위치 등록</button></div>
+          <div class="location-layout"><article class="panel map-panel"><div class="map-toolbar"><div><h2>운영 위치 지도</h2><p>정확 좌표가 아닌 화면 예시</p></div><div class="chip-row"><button class="chip active">운영중 7</button><button class="chip">후보 4</button></div></div><div class="mock-map"><span class="road r1"></span><span class="road r2"></span><span class="road r3"></span><button class="map-pin active" style="left:28%;top:34%">1</button><button class="map-pin" style="left:57%;top:25%">2</button><button class="map-pin" style="left:68%;top:61%">3</button><button class="map-pin candidate" style="left:39%;top:69%">+</button><div class="map-label" style="left:12%;top:12%">구로디지털단지</div><div class="map-label" style="left:58%;top:78%">가산디지털단지</div></div></article><aside class="panel location-list"><div class="panel-head"><div><h2>위치별 일정</h2><p>교체 임박순</p></div></div><button class="location-item active"><b>구로디지털단지역 3번 출구</b><span>종료 D-2 · 월 18만원</span><small>문의 연결 3건</small></button><button class="location-item"><b>가산디지털단지역 교차로</b><span>종료 D-8 · 월 22만원</span><small>문의 연결 2건</small></button><button class="location-item"><b>독산사거리 게시대</b><span>종료 D-15 · 월 14만원</span><small>문의 연결 0건</small></button><button class="location-item candidate"><b>영등포시장역 후보</b><span>현장 확인 필요</span><small>후보 위치</small></button></aside></div>
+          <article class="panel"><div class="panel-head"><div><h2>소재와 게시 이력</h2><p>같은 위치에서도 문구·기간별 성과를 분리합니다.</p></div><button class="outline small demo-action">소재 비교</button></div><div class="creative-row"><div class="creative-thumb coral-creative"><b>퇴근길 사고,<br>산재일 수 있습니다</b><span>소재 A</span></div><div><h3>구로디지털단지역 3번 출구</h3><p>2026.07.22–08.22 · 전화 문의 연결 3건</p><div class="chip-row"><span class="stage">출퇴근 재해</span><span class="stage">직장인</span></div></div></div></article>
+        </section>
+
+        <section class="view" id="view-news">
+          <div class="page-head"><div><p class="eyebrow">마케팅 / 뉴스 모니터</p><h1>산재 뉴스와 콘텐츠 글감</h1><p>등록한 뉴스사와 키워드의 새 기사만 모아 보고 글감·광고 키워드 후보로 보냅니다.</p></div><button class="primary" id="openNewsSettings">뉴스사·키워드 설정</button></div>
+          <div class="news-layout"><aside class="panel monitor-panel"><h3>내 모니터</h3><div class="monitor-section"><span>등록 뉴스사</span><div class="tag-cloud"><button>고용노동부</button><button>근로복지공단</button><button>연합뉴스</button><button>매일노동뉴스</button><button>+ 추가</button></div></div><div class="monitor-section"><span>등록 키워드</span><div class="tag-cloud keywords"><button>산재보험</button><button>출퇴근재해</button><button>근골격계</button><button>중대재해</button><button>업무상질병</button><button>+ 추가</button></div></div><hr><h3>글감 검토함 <em>4</em></h3><div class="saved-idea"><b>출퇴근 경로 판단</b><small>기사 2 · 판례 1</small></div><div class="saved-idea"><b>산재보험 적용 확대</b><small>기사 3 · 공식자료 1</small></div><button class="outline full">글감 전체 보기</button></aside><div><article class="panel news-toolbar"><div class="search-box">⌕ <input id="newsSearch" placeholder="수집한 뉴스 제목·키워드 검색"></div><div class="filter-row"><button class="filter-button active">새 뉴스 6</button><button class="filter-button">전체</button><button class="filter-button">공식기관</button><button class="filter-button">저장한 글감</button></div></article><div id="newsResults"></div></div></div>
+        </section>
+
+        <section class="view" id="view-archive">
+          <div class="page-head"><div><p class="eyebrow">아카이브 / 통합 검색</p><h1>공공·자체 데이터 통합 아카이브</h1><p>공개 판례·판정례·통계와 검수된 자체 사례를 출처를 유지한 채 함께 검색합니다.</p></div><span class="safe-chip">외부 열람 가능 · C층</span></div>
+          <article class="panel search-hero"><div class="search-box large">⌕ <input id="archiveSearch" placeholder="상병, 부위, 작업, 판단 이유, 출처 검색"></div><div class="chip-row"><button class="chip active">전체 데이터</button><button class="chip">자체 아카이브</button><button class="chip">공개 판례·판정례</button><button class="chip">공표 통계</button></div></article>
+          <div class="archive-layout"><div id="archiveResults"></div><aside class="panel compact archive-filter"><h3>상세 조건</h3><label><span>자료 출처</span><select><option>전체</option><option>자체 아카이브</option><option>법원</option><option>근로복지공단</option><option>공표 통계</option></select></label><label><span>재해·상병</span><select><option>전체</option><option>근골격계</option><option>업무상 사고</option><option>직업성 질병</option></select></label><label><span>결과</span><select><option>전체</option><option>인정·승인</option><option>불인정·기각</option></select></label><button class="outline full demo-action">조건 적용</button><p class="privacy-note">결과는 심급과 출처가 다른 자료를 한 비율로 합치지 않습니다.</p></aside></div>
+        </section>
+
+        <section class="view" id="view-analytics-leads">
+          <div class="page-head"><div><p class="eyebrow">경영 분석 / 문의·고객 유입</p><h1>문의와 고객 유입 분석</h1><p>어떤 경로에서 문의가 들어오고 사건으로 이어지는지 집계합니다.</p></div><select class="period-select"><option>최근 6개월</option><option>올해</option><option>최근 30일</option></select></div>
+          <div class="metric-grid"><article class="metric navy"><span>문의</span><strong>142</strong><small>전기 대비 +12%</small></article><article class="metric mint"><span>사건 착수</span><strong>47</strong><small>전환 33.1%</small></article><article class="metric coral"><span>종결</span><strong>31</strong><small>평균 83일</small></article><article class="metric gold"><span>입금</span><strong>4,280만</strong><small>목표의 71%</small></article></div>
+          <div class="analytics-grid"><article class="panel"><div class="panel-head"><div><h2>월별 문의와 착수</h2><p>개인 식별 없는 월 집계</p></div></div><div class="bar-chart" id="barChart"></div></article><article class="panel"><div class="panel-head"><div><h2>사건 단계</h2><p>현재 진행 사건 38건</p></div></div><div class="donut-wrap"><div class="donut"><b>38</b><span>진행</span></div><ul class="legend"><li><i class="l1"></i>접수·검토 <b>10</b></li><li><i class="l2"></i>신청·조사 <b>14</b></li><li><i class="l3"></i>심사·판정 <b>9</b></li><li><i class="l4"></i>불복 <b>5</b></li></ul></div></article></div>
+          <article class="panel"><div class="panel-head"><div><h2>문의 경로별 흐름</h2><p>비율은 운영 지표이며 개별 사건 승인 가능성이 아닙니다.</p></div></div><div class="funnel-row"><div><span>소개</span><strong>52</strong><small>착수 24</small></div><div><span>검색</span><strong>41</strong><small>착수 11</small></div><div><span>전화</span><strong>31</strong><small>착수 8</small></div><div><span>기타</span><strong>18</strong><small>착수 4</small></div></div></article>
+        </section>
+
+        <section class="view" id="view-analytics-revenue">
+          <div class="page-head"><div><p class="eyebrow">경영 분석 / 매출·수납</p><h1>매출과 수납 현황</h1><p>청구, 입금, 미수금과 월 목표를 구분해서 봅니다.</p></div><select class="period-select"><option>2026년 8월</option><option>2026년 7월</option><option>올해 누적</option></select></div>
+          <div class="metric-grid"><article class="metric navy"><span>이번 달 청구</span><strong>6,040만</strong><small>18건</small></article><article class="metric mint"><span>입금 완료</span><strong>4,280만</strong><small>목표의 71%</small></article><article class="metric coral"><span>미수금</span><strong>432만</strong><small>3건 · 30일 초과 1건</small></article><article class="metric gold"><span>예상 입금</span><strong>1,328만</strong><small>이번 달 예정</small></article></div>
+          <div class="analytics-grid"><article class="panel"><div class="panel-head"><div><h2>월별 청구와 입금</h2><p>금액 단위 · 만원</p></div></div><div class="revenue-bars"><div><span>3월</span><i><em style="height:56%"></em><b style="height:49%"></b></i></div><div><span>4월</span><i><em style="height:68%"></em><b style="height:61%"></b></i></div><div><span>5월</span><i><em style="height:62%"></em><b style="height:57%"></b></i></div><div><span>6월</span><i><em style="height:81%"></em><b style="height:70%"></b></i></div><div><span>7월</span><i><em style="height:74%"></em><b style="height:68%"></b></i></div><div><span>8월</span><i><em style="height:88%"></em><b style="height:63%"></b></i></div></div><div class="chart-legend"><span><i class="bill"></i>청구</span><span><i class="paid"></i>입금</span></div></article><article class="panel"><div class="panel-head"><div><h2>미수금 확인</h2><p>오래된 순서</p></div></div><div class="receivable"><div><b>30일 초과</b><span>1건 · 180만원</span><button class="outline small">확인</button></div><div><b>15–30일</b><span>1건 · 140만원</span><button class="outline small">확인</button></div><div><b>15일 이내</b><span>1건 · 112만원</span><button class="outline small">확인</button></div></div><p class="privacy-note">외부 접속에서는 고객명 대신 사건번호와 금액만 표시합니다.</p></article></div>
+        </section>
+
+        <section class="view" id="view-analytics-cases">
+          <div class="page-head"><div><p class="eyebrow">경영 분석 / 사건 진행·처분</p><h1>사건 진행과 처분 분석</h1><p>현재 적체 단계, 평균 처리기간, 종결 이유를 업무 개선 목적으로 봅니다.</p></div><select class="period-select"><option>최근 12개월</option><option>올해</option><option>분기</option></select></div>
+          <div class="metric-grid"><article class="metric navy"><span>진행 사건</span><strong>38</strong><small>전월 대비 +4</small></article><article class="metric coral"><span>기한 임박</span><strong>5</strong><small>오늘 2 · 이번 주 3</small></article><article class="metric mint"><span>평균 처리기간</span><strong>83일</strong><small>종결 31건 기준</small></article><article class="metric gold"><span>검수 대기 카드</span><strong>7</strong><small>LLM 검색 제외 상태</small></article></div>
+          <div class="analytics-grid"><article class="panel"><div class="panel-head"><div><h2>단계별 사건 수</h2><p>현재 적체 위치 확인</p></div></div><div class="stage-funnel"><div style="width:100%"><span>접수·검토</span><b>10</b></div><div style="width:82%"><span>신청·조사</span><b>14</b></div><div style="width:64%"><span>심사·판정</span><b>9</b></div><div style="width:44%"><span>불복</span><b>5</b></div></div></article><article class="panel"><div class="panel-head"><div><h2>처분 결과 구성</h2><p>공개 표본과 자체 사건을 혼합하지 않음</p></div></div><div class="donut-wrap"><div class="donut outcome"><b>31</b><span>종결</span></div><ul class="legend"><li><i class="l2"></i>승인·일부승인 <b>18</b></li><li><i class="l1"></i>불승인 <b>7</b></li><li><i class="l3"></i>취하·기타 <b>6</b></li></ul></div></article></div>
+        </section>
+
+        <section class="view" id="view-archive-analysis">
+          <div class="page-head"><div><p class="eyebrow">아카이브 / 데이터 분석</p><h1>누적 아카이브 데이터 분석</h1><p>공공자료와 자체자료를 분리해 사건 유형·쟁점·결과·누락 포인트를 분석합니다.</p></div><select class="period-select"><option>최근 5년</option><option>전체 기간</option><option>최근 1년</option></select></div>
+          <div class="metric-grid"><article class="metric navy"><span>전체 자료</span><strong>152,418</strong><small>공공 152,166 · 자체 252</small></article><article class="metric mint"><span>검수된 자체 사례</span><strong>184</strong><small>LLM 검색 허용 C층</small></article><article class="metric coral"><span>이번 달 신규</span><strong>619</strong><small>공공 612 · 자체 7</small></article><article class="metric gold"><span>검수 대기</span><strong>11</strong><small>분석·추천에서 제외</small></article></div>
+          <div class="analytics-grid"><article class="panel"><div class="panel-head"><div><h2>상병·부위별 자료 구성</h2><p>자료량이며 승인 가능성이 아닙니다.</p></div></div><div class="source-bars"><div><span>어깨·상지 <b>28,420</b></span><i><em style="width:82%"></em></i></div><div><span>허리·척추 <b>24,118</b></span><i><em style="width:70%"></em></i></div><div><span>무릎·하지 <b>17,604</b></span><i><em style="width:51%"></em></i></div><div><span>직업성 질병 <b>12,392</b></span><i><em style="width:36%"></em></i></div></div></article><article class="panel"><div class="panel-head"><div><h2>자주 확인되는 쟁점</h2><p>검수된 이유 코드 기준</p></div></div><div class="issue-list"><div><b>업무부담 입증</b><span>1,842건</span></div><div><b>의학적 인과관계</b><span>1,506건</span></div><div><b>기왕증·퇴행성</b><span>1,231건</span></div><div><b>노출기간 부족</b><span>904건</span></div></div></article></div>
+          <article class="panel"><div class="panel-head"><div><h2>결과를 가르는 자료 포인트</h2><p>출처·심급·표본 수를 선택한 뒤 비교합니다.</p></div><button class="outline small demo-action">비교 조건 변경</button></div><div class="comparison-table"><div><span>자료 포인트</span><b>인정 사례에서 확인</b><b>불인정 사례에서 누락</b></div><div><span>작업 노출시간 수치</span><b>72%</b><b>61%</b></div><div><span>작업 영상·사진</span><b>58%</b><b>46%</b></div><div><span>초진과 업무시점 연결</span><b>64%</b><b>52%</b></div></div><p class="sample-warning">이 비교는 선택한 과거 표본의 기술통계입니다. 개별 사건의 승률이나 인과효과를 의미하지 않습니다.</p></article>
+        </section>
+
+        <section class="view operator-view" id="view-security">
+          <div class="page-head"><div><p class="eyebrow">운영자 / 보안</p><h1>계정·기기 안전센터</h1><p>보안 목적의 접속 상태만 봅니다. GPS·이동경로·근태 정보는 수집하지 않습니다.</p></div><button class="outline">감사 보고서</button></div>
+          <div class="metric-grid"><article class="metric navy"><span>활성 계정</span><strong>8</strong><small>정지 1 · 초대중 1</small></article><article class="metric mint"><span>승인 기기</span><strong>11</strong><small>온라인 6</small></article><article class="metric coral"><span>확인 필요</span><strong>2</strong><small>외부망 · 구버전</small></article><article class="metric gold"><span>백업 상태</span><strong>정상</strong><small>오늘 03:10 검증</small></article></div>
+          <article class="panel"><div class="panel-head"><div><h2>프로그램 사용자</h2><p>운영자는 자기 사무소 계정만 관리합니다.</p></div><button class="primary small">+ 사용자 초대</button></div><div class="table-wrap"><table><thead><tr><th>사용자</th><th>역할</th><th>기기</th><th>마지막 접속</th><th>접속 구역</th><th>상태</th><th></th></tr></thead><tbody id="accountRows"></tbody></table></div></article>
+          <div class="dashboard-grid"><article class="panel"><div class="panel-head"><div><h2>보안 알림</h2><p>판단과 조치는 운영자가 확인</p></div></div><div class="alert-row danger"><span>!</span><div><b>처음 보는 외부망 접속</b><p>최하늘 · DESKTOP-7H2 · 14분 전</p></div><button class="outline small revoke-button">세션 확인</button></div><div class="alert-row warning"><span>↑</span><div><b>지원 버전보다 낮은 앱</b><p>박서준 · LAPTOP-PK8 · v0.8.4</p></div><button class="outline small">업데이트 요청</button></div></article><article class="panel"><div class="panel-head"><div><h2>접속 구역</h2><p>정확한 위치가 아닌 네트워크 분류</p></div></div><div class="zone-list"><div><i class="office"></i><span>사무실</span><b>4</b></div><div><i class="vpn"></i><span>승인 VPN</span><b>2</b></div><div><i class="external"></i><span>외부망</span><b>1</b></div><div><i class="unknown"></i><span>확인 불가</span><b>0</b></div></div><p class="privacy-note">IP 원문은 제한된 감사 권한과 사유가 있을 때만 확인합니다.</p></article></div>
+        </section>
+
+        <section class="view operator-view" id="view-forms">
+          <div class="page-head"><div><p class="eyebrow">운영자 / 설정</p><h1>업무 양식 편집</h1><p>발행한 양식은 덮어쓰지 않고 새 버전으로 만듭니다.</p></div><div class="head-buttons"><button class="outline">미리보기</button><button class="primary" id="publishForm">새 버전 발행</button></div></div>
+          <div class="builder-layout">
+            <aside class="panel builder-list"><h3>양식</h3><button class="form-list-item active"><b>고객 문의 접수</b><span>v1 · 사용중</span></button><button class="form-list-item"><b>사건 진행 업데이트</b><span>v3 · 사용중</span></button><button class="form-list-item"><b>처분 결과와 이유</b><span>v2 · 사용중</span></button><button class="form-list-item"><b>서류 수령</b><span>v1 · 초안</span></button><button class="outline full">+ 새 양식</button></aside>
+            <article class="panel builder-canvas"><div class="builder-head"><div><h2>고객 문의 접수</h2><span class="version-chip">초안 v2</span></div><small>마지막 저장 1분 전</small></div><div class="canvas-section"><div><b>30초 기본 접수</b><small>필수 정보</small></div><div class="field-block selected"><span class="drag">⠿</span><div><b>이름</b><small>짧은 글 · 필수 · A층</small></div><span class="lock">고정</span></div><div class="field-block"><span class="drag">⠿</span><div><b>연락처</b><small>전화번호 · 필수 · A층</small></div><span class="lock">고정</span></div><button class="add-field">+ 이 섹션에 필드 추가</button></div><div class="canvas-section"><div><b>재해 사실</b><small>유형별 질문</small></div><div class="field-block"><span class="drag">⠿</span><div><b>재해 유형</b><small>단일 선택 · 접수완료 필수 · A층</small></div></div><div class="field-block"><span class="drag">⠿</span><div><b>다친 부위</b><small>코드 선택 · A층</small></div></div><div class="field-block"><span class="drag">⠿</span><div><b>문의 요약</b><small>긴 글 · 200자 · 민감정보 검사</small></div></div><button class="add-field">+ 이 섹션에 필드 추가</button></div></article>
+            <aside class="panel property-panel"><h3>필드 정책</h3><label><span>표시 이름</span><input value="이름"></label><label><span>Field key</span><input value="contact.name" disabled></label><label><span>자료형</span><select><option>짧은 글</option></select></label><label><span>접근 계층</span><select><option>A · 일상 업무</option><option>B1 · 제한 열람</option><option>B2 · 원문·첨부</option></select></label><div class="toggle-row"><span>분석 사용</span><button class="toggle off">끔</button></div><div class="toggle-row"><span>LLM 사용</span><button class="toggle off">끔</button></div><label><span>보존 정책</span><select><option>문의 목적 종료</option></select></label><div class="policy-warning">발행 뒤 field key와 의미는 변경할 수 없습니다.</div></aside>
+          </div>
+        </section>
+
+        <section class="view operator-view" id="view-system">
+          <div class="page-head"><div><p class="eyebrow">운영자 / 시스템</p><h1>서버·백업 상태</h1><p>플랫폼 상태와 복구 가능성을 확인합니다.</p></div><button class="outline" id="recoveryTest">복구 리허설</button></div>
+          <div class="system-grid"><article class="panel status-card"><span class="status-icon good">✓</span><div><h2>자체 서버</h2><p>정상 · 응답 42ms</p><small>마지막 확인 12초 전</small></div></article><article class="panel status-card"><span class="status-icon good">✓</span><div><h2>데이터베이스</h2><p>정상 · PostgreSQL</p><small>연결 6 / 최대 50</small></div></article><article class="panel status-card"><span class="status-icon good">✓</span><div><h2>오늘 백업</h2><p>검증 완료 · 03:10</p><small>다음 백업 내일 03:00</small></div></article><article class="panel status-card"><span class="status-icon caution">!</span><div><h2>복구 리허설</h2><p>이번 달 미실행</p><small>마지막 성공 7월 15일</small></div></article></div>
+          <article class="panel"><div class="panel-head"><div><h2>데이터 흐름</h2><p>외부 접속도 DB가 아니라 API를 통합니다.</p></div></div><div class="flow-diagram"><div><b>데스크톱·PWA</b><span>등록 기기 + passkey</span></div><i>→</i><div><b>VPN·API</b><span>권한·RLS·감사</span></div><i>→</i><div><b>PostgreSQL</b><span>A / B1 / B2 / C</span></div><i>→</i><div><b>백업 금고</b><span>암호화 + 검증</span></div></div></article>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="drawer" id="detailDrawer" aria-hidden="true"><div class="drawer-overlay" data-close-drawer></div><aside><button class="drawer-close" data-close-drawer>×</button><div id="drawerContent"></div></aside></div>
+  <div class="toast" id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

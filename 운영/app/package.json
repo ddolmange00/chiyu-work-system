@@ -1,0 +1,61 @@
+{
+  "name": "chiyu-dashboard",
+  "version": "1.0.0",
+  "description": "노동법률사무소 치유 운영 대시보드",
+  "main": "main.js",
+  "author": "AIM",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64",
+    "build:dir": "electron-builder --win --x64 --dir",
+    "smoke": "electron smoke.js",
+    "test:v1": "node test_v1.js all",
+    "test:keyword": "node ../키워드_마케팅_엔진/keyword_engine.test.js"
+  },
+  "build": {
+    "appId": "kr.chiyu.dashboard",
+    "productName": "치유 운영 대시보드",
+    "directories": {
+      "output": "../배포"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json"
+    ],
+    "extraFiles": [
+      { "from": "../치유_대시보드.html", "to": "." },
+      { "from": "../chiyu_v1.js", "to": "." },
+      { "from": "../xlsx_sheets.js", "to": "." },
+      { "from": "../수집기.mjs", "to": "." },
+      { "from": "../키워드_마케팅_엔진", "to": "키워드_마케팅_엔진", "filter": ["**/*.js", "**/*.md"] },
+      { "from": "../fixtures", "to": "fixtures", "filter": ["**/*.json"] },
+      { "from": "../data", "to": "data", "filter": ["**/*.json", "**/*.jsonl"] }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "치유_운영대시보드.exe"
+    },
+    "portable": {
+      "artifactName": "치유_운영대시보드.exe",
+      "splashImage": "build/splash.bmp"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "치유 운영 대시보드",
+      "artifactName": "치유_운영대시보드_설치.exe"
+    },
+    "compression": "normal"
+  },
+  "devDependencies": {
+    "electron": "^39.2.7",
+    "electron-builder": "^26.15.3"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chiyu.local/schemas/unified-record/1",
+  "title": "Chiyu Unified Record Envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_id",
+    "entity_type",
+    "schema_id",
+    "schema_version",
+    "source_type",
+    "source_ref",
+    "captured_at",
+    "recorded_at",
+    "actor_id",
+    "sensitivity_tier",
+    "review_status",
+    "content_hash",
+    "payload"
+  ],
+  "properties": {
+    "record_id": {"type": "string", "format": "uuid"},
+    "office_id": {"type": ["string", "null"], "format": "uuid"},
+    "entity_type": {
+      "enum": ["inquiry", "customer", "case", "event", "submission", "archive_item", "lesson_card"]
+    },
+    "schema_id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]{2,127}$"},
+    "schema_version": {"type": "integer", "minimum": 1},
+    "source_type": {"enum": ["manual", "import", "collector", "derived", "system"]},
+    "source_ref": {"type": "object"},
+    "captured_at": {"type": "string", "format": "date-time"},
+    "recorded_at": {"type": "string", "format": "date-time"},
+    "actor_id": {"type": "string", "format": "uuid"},
+    "device_id": {"type": ["string", "null"], "format": "uuid"},
+    "sensitivity_tier": {"enum": ["A", "B1", "B2", "C"]},
+    "legal_tags": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["personal_data", "sensitive_data", "unique_identifier", "location_data", "public_data"]
+      }
+    },
+    "review_status": {"enum": ["draft", "validated", "reviewed", "rejected", "revoked"]},
+    "content_hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "payload": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"source_type": {"const": "manual"}}, "required": ["source_type"]},
+      "then": {
+        "properties": {
+          "office_id": {"type": "string", "format": "uuid"},
+          "device_id": {"type": "string", "format": "uuid"}
+        },
+        "required": ["office_id", "device_id"]
+      }
+    },
+    {
+      "if": {"properties": {"sensitivity_tier": {"const": "C"}}, "required": ["sensitivity_tier"]},
+      "then": {
+        "properties": {
+          "legal_tags": {
+            "type": "array",
+            "not": {"contains": {"enum": ["sensitive_data", "unique_identifier", "location_data"]}}
+          }
+        }
+      }
+    }
+  ]
+}
