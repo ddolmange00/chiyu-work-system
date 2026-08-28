@@ -2014,3 +2014,13 @@ textarea::placeholder {
 .professional-desk .record-edit-form .form-footer { margin-top: 18px; padding: 14px 0 0; }
 .professional-desk .record-edit-note { margin-top: 8px; color: var(--muted); font-size: 11px; }
 .professional-desk .case-record-editor { margin-bottom: 14px; }
+
+/* 근속 검색에서 대표 근무기간과 다른 후보가 걸렸을 때 실제 일치값을 함께 보인다 */
+.archive-result-facts .archive-matched-tenure {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-strong, #1d4ed8);
+}

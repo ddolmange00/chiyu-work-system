@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {archiveStructuredSummary,archiveDecisionKeySentence,archiveKoreanDiseaseName,archiveOutcomeDirection,archiveSearchableTenureMonths,lawOpenDataJsonToArchiveHtml,parseArchiveDecisionHtml,publicArchiveSourceUrl,segmentArchiveReasoning} from '../src/archiveKnowledge.js';
+import {archiveBodyPartFromDisease,archiveBodyPartsFromDisease,archiveStructuredSummary,archiveDecisionKeySentence,archiveKoreanDiseaseName,archiveOutcomeDirection,archiveSearchableTenureMonths,lawOpenDataJsonToArchiveHtml,parseArchiveDecisionHtml,publicArchiveSourceUrl,segmentArchiveReasoning} from '../src/archiveKnowledge.js';
 
 describe('archive decision knowledge extraction',()=>{
   it('keeps the court order, detailed reason, outcome and cited statutes together',()=>{
@@ -2213,6 +2213,28 @@ describe('archive decision knowledge extraction',()=>{
     expect(priorClaim.workProfile.employmentHistory.some(period=>period.endDate==='2015-07-16')).toBe(false);
   });
 
+  it('derives the body part from the disease name and corrects a contradicting collected value',()=>{
+    expect(archiveBodyPartsFromDisease('양측 견관절 회전근개 파열')).toEqual(['어깨']);
+    expect(archiveBodyPartsFromDisease('경추 제5-6 추간판 탈출증, 요추 제4-5 추간판 탈출증')).toEqual(['목','허리']);
+    expect(archiveBodyPartsFromDisease('')).toEqual([]);
+    // 수집값이 상병과 맞으면 그대로 둔다.
+    expect(archiveBodyPartFromDisease('양측 견관절 회전근개 파열','어깨')).toBe('어깨');
+    // 어긋나면 상병이 이긴다.
+    expect(archiveBodyPartFromDisease('우측무릎활액막염','어깨')).toBe('무릎');
+    // 비어 있으면 채운다.
+    expect(archiveBodyPartFromDisease('양쪽 소음성난청',null)).toBe('귀');
+    // 상병으로 판정할 수 없으면 수집값을 건드리지 않는다.
+    expect(archiveBodyPartFromDisease('뇌경색','허리')).toBe('허리');
+    expect(archiveBodyPartFromDisease('뇌경색',null)).toBeNull();
+  });
+  it('drops narrative clauses and generic work words from the occupation',()=>{
+    const parse=(label:string)=>parseArchiveDecisionHtml(`<div class="order"><h1>인정 사실</h1><p>${label}</p></div>`).occupation;
+    expect(parse('직종 : 주로 서무업무')).toBe('서무업무');
+    expect(parse('직종 : 주로 작업')).toBeNull();
+    expect(parse('직종 : 수행한 업무')).toBeNull();
+    expect(parse('직종 : 이를 납품하는 것을 주된 업무로 하여 왔고, 전체 작업공정에 따른 총 매입금액 중 프레스작업')).toBeNull();
+    expect(parse('직종 : 형틀목공')).toBe('형틀목공');
+  });
   it('builds a deterministic summary from extracted fields and the holding sentence',()=>{
     const summary=archiveStructuredSummary({
       outcome:'인정',disease_name_ko:'만성폐쇄성폐질환',body_part:'폐',occupation:'천장텍스공',

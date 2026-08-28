@@ -540,6 +540,7 @@ function cleanOccupation(value:string):string|null{
   occupation=occupation.replace(/\s*[(（]\s*(?:4대보험|국민연금|고용보험|산재보험)\s*[)）]\s*$/,'').replace(/\s*[\/·]\s*(?:4대보험|국민연금|고용보험|산재보험)\s*$/,'').trim();
   occupation=occupation.replace(/^.*(?:하면서|하며|하였으므로|하므로|때문에|불구하고|제외하고|비추어|관하여|대하여)\s*[,，]?\s*(?=[가-힣A-Za-z])/,'').trim();
   occupation=occupation.replace(/^(?:대부분의\s*)?(?:기간|이력|경력)(?:을|를|은|는)\s+(?=[가-힣A-Za-z])/,'').trim();
+  occupation=occupation.replace(/^(?:주로|주된|단순히|계속|반복적으로|직접)\s+(?=[가-힣A-Za-z])/,'').trim();
   const maskedEmployerPrefix=/^[^\/]*(?:㈜|\(주\)|주식회사|유한회사|[○●□■△▲◇◆☆★♤♡♧]{2,})[^\/]*\/\s*(.+)$/.exec(occupation);
   if(maskedEmployerPrefix)occupation=maskedEmployerPrefix[1]!.trim();
   if(/^중\s+/.test(occupation)||/(?:업무와의\s*관련성|업무관련성)[^.]{0,100}?(?:지병|자연발생|자연경과)[^.]{0,80}?(?:사료|판단)/.test(occupation)||/(?:진료|치료)(?:를|을)?\s*받(?:았|은|고|음|았다)/.test(occupation)||/근로자로서의\s*지위(?:는|가)?\s*(?:없|인정되지\s*않)/.test(occupation)||/선택[^.]{0,160}?(?:작업도구|비품)[^.]{0,100}?(?:구입|사용)[^.]{0,60}?근로자/.test(occupation))return null;
@@ -690,6 +691,8 @@ function cleanOccupation(value:string):string|null{
   if(occupation.length<2||/^(?:(?:및|또는)\s*[○●□◇△▲☆♤♡♧]+|(?:(?:이\s*사건|위|동종|동일|해당|일부|실제|주된)\s*)?(?:업무|작업|공사|근무|노무)|(?:어깨|허리|무릎|신체)\s*부담\s*작업|미상|해당없음|없음.*|이상.*|이하.*|미만.*|가량.*|사업주|일용직|상용직|정규직|계약직|기산한다|종사는\s*불가하고|기간\s*동안|원료|입원(?:하고|가료|치료(?:를)?)?|(?:입원|통원)\s*치료(?:를)?|(?:안정|통원)\s*가료|(?:소속(?:의)?\s*)?(?:잠시\s*)?(?:일용직?\s*)?근로자|상용\s*(?:직\s*)?근로자|정규\s*(?:직\s*)?근로자|계약직)$/i.test(occupation)||/^\d+\s*(?:년|개월|월|주|일|시간|분|초|회|차|명|번|째|kg|톤|미터|퍼센트|%)/.test(occupation)||/^\d{3,}/.test(occupation)||/^\d+\s*(?:은|는|이|가|을|를|의|와|과|에|에서)(?:\s|$)/.test(occupation)||/^\d+\s*(?:dB|db|㏈|데시벨|등급)/.test(occupation)||/^\d{1,4}\s*[.,]/.test(occupation)||/^[([{)\]}]/.test(occupation))return null;
   const gradeCore=occupation.replace(/[(（][^)）]*[)）]/g,'').replace(/(?:상용|정규직|비정규직|일용|계약직|기간제|무기계약직)/g,'').replace(/[\s·ㆍ,，/]+/g,'');
   if(/^\d{1,2}(?:급|호봉|직급)$/.test(gradeCore))return null;
+  if(/^(?:수행한|담당한|종사한|해온|하는|한)\s*(?:업무|작업|일)$/.test(occupation))return null;
+  if(/(?:하여\s*왔고|하였고|되었고|바와\s*같이|사정이\s*있어|거친\s*후|이외에|다르게|와\s*달리)/.test(occupation))return null;
   if(/^(?:경\s*)?[가-힣A-Za-z○· ]{2,40}에서\s*(?:일반\s*)?근로자$/.test(occupation)||/^(?:근로자로서\s*)?(?:직접|일반|해당)\s*작업$/.test(occupation))return null;
   if(/(?:근로기준법상|산재보험법상|직원으로\s*일하고|회사의\s*업무를\s*수행하는\s*과정|기본급을\s*받는|유일한\s*근로자|사업주.*근로자)/.test(occupation))return null;
   if(/근로자/.test(occupation)){
@@ -3161,4 +3164,48 @@ export function archiveDecisionKeySentence(value:unknown,limit=220):string|null{
   for(let index=sentences.length-1;index>=0;index-=1)if(holding.test(sentences[index]!))return trim(sentences[index]!);
   for(let index=sentences.length-1;index>=0;index-=1)if(connective.test(sentences[index]!))return trim(sentences[index]!);
   return null;
+}
+
+/**
+ * 상병명에서 신체 부위를 도출한다. 수집 단계 메타데이터에는 부위가 비어 있거나
+ * 상병과 어긋나는 경우가 있어, 원문 상병명을 근거로 부위 검색을 세운다.
+ * 라벨은 화면이 이미 쓰는 어휘에 한정한다.
+ */
+const archiveBodyPartPatterns:Array<[string,RegExp]>=[
+  ['어깨',/견관절|견봉|회전근개|극상근|극하근|견갑하근|견쇄|어깨|삼각근|관절와순/],
+  ['목',/경추|경부\s*(?:추간판|염좌|통증)|목뼈|목\s*디스크/],
+  ['허리',/요추|요부|요천추|허리|천추|추간판\s*탈출(?:증)?\s*\(?\s*[4-5]/],
+  ['무릎',/슬관절|슬개(?:골|건)|반월상|무릎|십자인대/],
+  ['손목',/수근관|손목|손목터널|삼각섬유연골|요골\s*원위|수근골/],
+  ['팔꿈치',/주관절|주두|상과염|팔꿈치/],
+  ['손가락',/수지(?!근)|손가락|방아쇠\s*수지|무지\s*[가-힣]{0,4}건/],
+  ['발목',/족관절|발목|아킬레스/],
+  ['고관절',/고관절|대퇴골두|비구/],
+  ['귀',/난청|이명|청력\s*손실|소음성\s*난청/],
+  ['폐',/진폐|규폐|석면폐|폐암|천식|만성폐쇄성폐질환|COPD|폐질환|폐기종/i],
+  ['심장',/심근경색|협심증|심장정지|심정지|심부전|관상동맥/]
+];
+
+/** 상병명이 가리키는 부위를 앞에 나온 순서대로 돌려준다. */
+export function archiveBodyPartsFromDisease(diseaseName:unknown):string[]{
+  const text=String(diseaseName??'').replace(/\s+/g,' ').trim();
+  if(!text)return [];
+  const found:Array<{label:string;index:number}>=[];
+  for(const [label,pattern] of archiveBodyPartPatterns){
+    const match=pattern.exec(text);
+    if(match)found.push({label,index:match.index});
+  }
+  return found.sort((a,b)=>a.index-b.index).map(item=>item.label);
+}
+
+/**
+ * 수집된 부위가 상병과 맞으면 그대로 두고, 비었거나 어긋나면 상병에서 도출한 값을 쓴다.
+ * 상병으로 판정할 수 없으면 수집값을 건드리지 않는다.
+ */
+export function archiveBodyPartFromDisease(diseaseName:unknown,collected?:unknown):string|null{
+  const current=String(collected??'').trim()||null;
+  const derived=archiveBodyPartsFromDisease(diseaseName);
+  if(!derived.length)return current;
+  if(current&&derived.includes(current))return current;
+  return derived[0]!;
 }

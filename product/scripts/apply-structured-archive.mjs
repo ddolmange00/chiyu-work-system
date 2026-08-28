@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
 import pg from 'pg';
+import { archiveBodyPartsFromDisease } from '../packages/domain/src/archiveKnowledge.ts';
 
 /**
  * 구조화 산출물(finalize 결과)을 이미 적재된 공개 아카이브 행에 덮어씌운다.
@@ -33,7 +34,7 @@ const monthsOf = (value) => (Number.isInteger(value) && value >= 1 && value <= 9
 const monthList = (value) => (Array.isArray(value) ? [...new Set(value.filter((item) => Number.isInteger(item) && item >= 1 && item <= 960))] : []);
 
 const pool = new pg.Pool({ connectionString, max: 4 });
-const stats = { lines: 0, matched: 0, missing: 0, updated: 0, withOccupation: 0, withTenure: 0, withSummary: 0 };
+const stats = { lines: 0, matched: 0, missing: 0, updated: 0, withOccupation: 0, withTenure: 0, withSummary: 0, withBodyPart: 0 };
 const missingKeys = [];
 
 async function flush(batch) {
@@ -47,16 +48,22 @@ async function flush(batch) {
     for (const row of batch) {
       const result = await client.query(
         `update archive_item set
-           summary = coalesce(nullif($3,''), summary),
-           occupation = coalesce(nullif($4,''), occupation),
-           tenure_months = coalesce($5, tenure_months),
-           tenure_month_values = case when coalesce(array_length($6::integer[],1),0) > 0 then $6::integer[] else tenure_month_values end,
+           -- 직종·근속·요약은 구조화 파이프라인이 유일한 출처다. 추출이 취소된 값은
+           -- 옛 값을 남기지 않고 비워야 화면과 검색이 최신 판정을 따른다.
+           summary = nullif($3,''),
+           occupation = nullif($4,''),
+           tenure_months = $5,
+           tenure_month_values = $6::integer[],
+           body_part = case
+             when coalesce(array_length($10::text[],1),0) = 0 then body_part
+             when body_part = any($10::text[]) then body_part
+             else $10[1] end,
            decision_order = coalesce(nullif($7,''), decision_order),
            decision_reason = coalesce(nullif($8,''), decision_reason),
            source_payload = coalesce(source_payload,'{}'::jsonb) || $9::jsonb
          where source_layer='public' and source_type=$1 and source_id=$2`,
         [row.sourceType, row.sourceId, row.summary, row.occupation, row.tenureMonths, row.tenureMonthValues,
-          row.decisionOrder, row.decisionReason, JSON.stringify(row.payload)]
+          row.decisionOrder, row.decisionReason, JSON.stringify(row.payload), row.bodyParts]
       );
       if (result.rowCount > 0) {
         stats.matched += 1;
@@ -91,6 +98,8 @@ for await (const line of input) {
   if (occupation) stats.withOccupation += 1;
   if (tenureMonths) stats.withTenure += 1;
   if (summary) stats.withSummary += 1;
+  const bodyParts = archiveBodyPartsFromDisease(record.disease_name_ko ?? record.disease_name);
+  if (bodyParts.length) stats.withBodyPart += 1;
   batch.push({
     sourceType,
     // 적재 시점에 아카이브는 "source:id" 형태의 결합 키를 쓴다.
@@ -99,6 +108,7 @@ for await (const line of input) {
     occupation,
     tenureMonths,
     tenureMonthValues: monthList(record.tenure_month_values),
+    bodyParts,
     decisionOrder: longText(record.decision_order, 6000),
     decisionReason: longText(record.decision_reason, 48000),
     payload: {

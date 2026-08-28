@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { archiveOutcomeDirection, archiveSearchableTenureMonths, parseArchiveDecisionHtml } from '../packages/domain/src/archiveKnowledge.ts';
+import { archiveBodyPartFromDisease, archiveOutcomeDirection, archiveSearchableTenureMonths, parseArchiveDecisionHtml } from '../packages/domain/src/archiveKnowledge.ts';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const productRoot = path.resolve(scriptDir, '..');
@@ -150,6 +150,9 @@ function metadataSummary(record, source, rawTitle) {
 
 export function inferArchiveBodyPart(record) {
   const explicit = compactText(record.body_part, 120);
+  // 상병명이 부위를 특정하면 그것이 1차 근거다. 수집 메타데이터는 비어 있거나 상병과 어긋나는 경우가 있다.
+  const fromDisease = archiveBodyPartFromDisease(record.disease_name_ko || record.disease_name, explicit);
+  if (fromDisease) return fromDisease;
   if (explicit) return explicit;
   const corpus = compactText([
     record.disease_name_ko, record.disease_name, record.source_title, record.title,

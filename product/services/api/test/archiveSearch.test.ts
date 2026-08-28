@@ -59,12 +59,12 @@ describe('archive source evidence matching',()=>{
 
   it('returns the evidence for the matching alternative tenure candidate',()=>{
     const tenure=parseArchiveTenureQuery('근속 2년');expect(tenure).not.toBeNull();
-    expect(findArchiveSearchEvidence(row,'',tenure)).toEqual([{kind:'tenure',heading:'직업력',quote:'과거 도장공으로 2년간 근무하였다.'}]);
+    expect(findArchiveSearchEvidence(row,'',tenure)).toEqual([{kind:'tenure',heading:'직업력',quote:'과거 도장공으로 2년간 근무하였다.',matchedMonths:24}]);
   });
 
   it('returns range evidence when the requested year falls inside a stated career interval',()=>{
     const tenure=parseArchiveTenureQuery('근속 35년');expect(tenure).not.toBeNull();
-    expect(findArchiveSearchEvidence(row,'',tenure)).toEqual([{kind:'tenure',heading:'근무경력',quote:'총 미장경력이 30~40년이다.'}]);
+    expect(findArchiveSearchEvidence(row,'',tenure)).toEqual([{kind:'tenure',heading:'근무경력',quote:'총 미장경력이 30~40년이다.',matchedMonths:360}]);
   });
 
   it('returns occupation and source-section evidence for text search',()=>{
