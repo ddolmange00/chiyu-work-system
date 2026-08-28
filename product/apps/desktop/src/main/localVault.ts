@@ -325,8 +325,10 @@ class SqliteLocalVault implements LocalVault {
     this.db.prepare("INSERT OR IGNORE INTO local_meta(key,value) VALUES('schema_version','1')").run();
     this.migrateLocalSchema();
     this.publicDb = new DatabaseSync(paths.publicArchive, { readOnly: true });
-    const publicCheck = this.publicDb.prepare('PRAGMA quick_check').get() as Record<string, unknown>;
-    if (publicCheck.quick_check !== 'ok') throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브 파일을 검사하지 못했습니다. 프로그램을 다시 설치해 주세요.');
+    const publicProbe = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_item'").get() as Record<string, unknown>;
+    if (Number(publicProbe.tables ?? 0) !== 1) throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브 파일을 열지 못했습니다. 프로그램을 다시 설치해 주세요.');
+    const publicRows = this.publicDb.prepare('SELECT count(*) AS count FROM archive_item').get() as Record<string, unknown>;
+    if (Number(publicRows.count ?? 0) < 1) throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브에 자료가 없습니다. 프로그램을 다시 설치해 주세요.');
     this.lastBackupAt = (this.db.prepare("SELECT value FROM local_meta WHERE key='last_backup_at'").get() as Record<string, unknown> | undefined)?.value as string ?? null;
   }
 
