@@ -125,6 +125,7 @@ function errorPayload(error: unknown) {
   return { __chiyuError: { code: known?.code ?? 'LOCAL_VAULT_ERROR', message: error instanceof Error ? error.message : String(error), requestId: 'local-ipc' } };
 }
 
+const bootStartedAt = Date.now();
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
 app.enableSandbox();
@@ -215,5 +216,11 @@ app.whenReady().then(async () => {
   window.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   splashStep('화면을 여는 중…');
   await window.loadFile(path.join(__dirname, '../../dist-renderer/index.html'));
-  window.once('ready-to-show', () => { closeSplash(); window.show(); });
+  window.once('ready-to-show', () => {
+    closeSplash();
+    window.show();
+    // 기동 점검이 창이 실제로 열린 시점을 잡을 수 있도록 남긴다.
+    process.stdout.write(`CHIYU_APP_READY ${JSON.stringify({ ms: Date.now() - bootStartedAt, archive: localVault?.status().publicArchiveCount ?? 0, vaultError: localVaultError?.message ?? null })}
+`);
+  });
 });

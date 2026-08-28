@@ -37,6 +37,7 @@
     "archive:complete-background": "node scripts/complete-archive-background.mjs",
     "archive:local:build": "node scripts/build-local-public-archive.mjs",
     "archive:local:verify": "node scripts/verify-local-public-archive.mjs",
+    "desktop:verify-launch": "node scripts/verify-desktop-launch.mjs",
     "build": "pnpm -r build",
     "package:windows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1",
     "package:windows:shell": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows-shell.ps1",

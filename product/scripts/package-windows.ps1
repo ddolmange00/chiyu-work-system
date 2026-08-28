@@ -27,6 +27,8 @@ try {
   Invoke-Checked 'pnpm.cmd' @('archive:local:build')
   Invoke-Checked 'pnpm.cmd' @('archive:local:verify')
   Invoke-Checked 'pnpm.cmd' @('build')
+  # 설치본을 만들기 전에 앱이 실제로 열리는지 확인한다. 시작 경로 결함은 테스트가 잡지 못한다.
+  Invoke-Checked 'pnpm.cmd' @('desktop:verify-launch')
   New-Item -ItemType Directory -Path $Stage -Force | Out-Null
   foreach ($Entry in Get-ChildItem -LiteralPath $ElectronDist -Force) {
     $DestinationName = if ($Entry.Name -eq 'electron.exe') { '치유 업무 시스템.exe' } else { $Entry.Name }
