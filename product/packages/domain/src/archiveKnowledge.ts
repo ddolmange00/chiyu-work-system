@@ -541,6 +541,9 @@ function cleanOccupation(value:string):string|null{
   occupation=occupation.replace(/^.*(?:하면서|하며|하였으므로|하므로|때문에|불구하고|제외하고|비추어|관하여|대하여)\s*[,，]?\s*(?=[가-힣A-Za-z])/,'').trim();
   occupation=occupation.replace(/^(?:대부분의\s*)?(?:기간|이력|경력)(?:을|를|은|는)\s+(?=[가-힣A-Za-z])/,'').trim();
   occupation=occupation.replace(/^(?:주로|주된|단순히|계속|반복적으로|직접)\s+(?=[가-힣A-Za-z])/,'').trim();
+  // 뒤에 올 명사가 잘려 접속어만 남은 값은 그 접속어를 떼어야 직무 이름이 된다
+  // ('역장 업무 보좌 및 총괄 운영 등의' -> '...총괄 운영').
+  occupation=occupation.replace(/\s*(?:등의|및|와|과)$/,'').replace(/\s+의$/,'').trim();
   const maskedEmployerPrefix=/^[^\/]*(?:㈜|\(주\)|주식회사|유한회사|[○●□■△▲◇◆☆★♤♡♧]{2,})[^\/]*\/\s*(.+)$/.exec(occupation);
   if(maskedEmployerPrefix)occupation=maskedEmployerPrefix[1]!.trim();
   if(/^중\s+/.test(occupation)||/(?:업무와의\s*관련성|업무관련성)[^.]{0,100}?(?:지병|자연발생|자연경과)[^.]{0,80}?(?:사료|판단)/.test(occupation)||/(?:진료|치료)(?:를|을)?\s*받(?:았|은|고|음|았다)/.test(occupation)||/근로자로서의\s*지위(?:는|가)?\s*(?:없|인정되지\s*않)/.test(occupation)||/선택[^.]{0,160}?(?:작업도구|비품)[^.]{0,100}?(?:구입|사용)[^.]{0,60}?근로자/.test(occupation))return null;

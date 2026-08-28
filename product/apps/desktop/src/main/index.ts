@@ -15,6 +15,53 @@ app.setPath('userData', userDataOverride ? path.resolve(userDataOverride) : path
 let localVault: LocalVault | null = null;
 let localVaultError: Error | null = null;
 
+let splashWindow: BrowserWindow | null = null;
+
+function splashMarkup(): string {
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>치유 업무 시스템</title>
+<style>
+  :root{color-scheme:light}
+  body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    background:#edf3f1;color:#12332c;font-family:'Malgun Gothic','맑은 고딕',system-ui,sans-serif;-webkit-user-select:none}
+  h1{margin:0;font-size:17px;font-weight:700;letter-spacing:-0.2px}
+  p{margin:0;font-size:13px;color:#4a6b62;min-height:19px}
+  .bar{width:280px;height:6px;border-radius:99px;background:#d3e2dd;overflow:hidden}
+  .bar span{display:block;width:40%;height:100%;border-radius:99px;background:#1f7a63;
+    animation:slide 1.25s ease-in-out infinite}
+  @keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+  small{font-size:11px;color:#6f8b83}
+</style></head><body>
+  <h1>치유 업무 시스템을 준비하고 있습니다</h1>
+  <div class="bar"><span></span></div>
+  <p id="step">시작하는 중…</p>
+  <small>판례 아카이브는 이 컴퓨터 안에 설치되어 있어 인터넷 연결이 없어도 열립니다.</small>
+</body></html>`;
+}
+
+async function openSplash(): Promise<void> {
+  // 준비 화면이 실패해도 본 화면 기동을 막아서는 안 된다.
+  try {
+  splashWindow = new BrowserWindow({
+    width: 460, height: 240, center: true, frame: false, resizable: false, movable: true,
+    backgroundColor: '#edf3f1', show: false, skipTaskbar: false,
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, devTools: false }
+  });
+  await splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashMarkup())}`);
+  splashWindow.show();
+  } catch { splashWindow = null; }
+}
+
+function splashStep(message: string): void {
+  if (!splashWindow || splashWindow.isDestroyed()) return;
+  const safe = JSON.stringify(message);
+  void splashWindow.webContents.executeJavaScript(`document.getElementById('step').textContent=${safe}`).catch(() => undefined);
+}
+
+function closeSplash(): void {
+  if (splashWindow && !splashWindow.isDestroyed()) splashWindow.destroy();
+  splashWindow = null;
+}
+
 function publicArchivePath(): string {
   const override = process.env.CHIIYU_PUBLIC_ARCHIVE_PATH?.trim();
   if (override) return path.resolve(override);
@@ -61,9 +108,13 @@ function safeExportFilename(value: string): string {
 
 async function prepareLocalVault(): Promise<void> {
   try {
+    splashStep('자료 폴더를 확인하는 중…');
     await ensureDataFolders();
+    splashStep('개인금고를 여는 중…');
     localVault = await openLocalVault({ userData: app.getPath('userData'), documents: documentsPath(), publicArchive: publicArchivePath(), keyProvider: { loadOrCreateKey: loadOrCreateLocalKey } });
     localVaultError = null;
+    const count = localVault.status().publicArchiveCount ?? 0;
+    splashStep(`판례 아카이브 ${count.toLocaleString('ko-KR')}건을 확인했습니다.`);
   } catch (error) {
     localVaultError = error instanceof Error ? error : new Error(String(error));
   }
@@ -85,6 +136,7 @@ app.on('before-quit', () => {
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
+  await openSplash();
   await prepareLocalVault();
 
   ipcMain.handle('app:info', async () => ({
@@ -161,6 +213,7 @@ app.whenReady().then(async () => {
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, devTools: process.env.APP_ENV !== 'production' }
   });
   window.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  splashStep('화면을 여는 중…');
   await window.loadFile(path.join(__dirname, '../../dist-renderer/index.html'));
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => { closeSplash(); window.show(); });
 });

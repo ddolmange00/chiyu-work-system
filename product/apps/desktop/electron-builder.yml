@@ -7,6 +7,7 @@ win:
   target: nsis
   icon: assets/icon-chiyu.ico
 nsis:
+  include: build/installer.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: false
