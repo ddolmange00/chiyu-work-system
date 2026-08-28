@@ -37,6 +37,47 @@ const useDirectBinary = existsSync(electronBinary);
 const command = useDirectBinary ? electronBinary : process.execPath;
 const commandArgs = useDirectBinary ? ['.'] : [electronCli, '.'];
 
+const screenBudgetMs = Math.max(500, Number(argValue('screen-budget') || 3_000));
+const archiveProbes = [
+  ['첫 진입', { limit: 40 }],
+  ['검색', { q: '어깨 5년', limit: 40 }],
+  ['부위 필터', { bodyPart: '어깨', limit: 40 }]
+];
+
+/**
+ * 아카이브 화면이 실제로 여는 질의를 앱과 같은 코드로 실행해 응답 시간을 잰다.
+ * 창이 떠도 이 질의가 느리면 사용자에게는 응답 없음으로 보인다.
+ */
+async function verifyArchiveScreen(payload) {
+  const os = await import('node:os');
+  const { mkdtemp } = await import('node:fs/promises');
+  const vaultModule = path.join(desktopRoot, 'dist-main', 'main', 'localVault.js');
+  if (!existsSync(vaultModule)) return { error: 'DESKTOP_LAUNCH_VAULT_BUNDLE_MISSING' };
+  const archivePath = process.env.CHIIYU_PUBLIC_ARCHIVE_PATH?.trim()
+    || path.join(productRoot, '.runtime', 'local', 'public-archive.sqlite3');
+  if (!existsSync(archivePath)) return { error: 'DESKTOP_LAUNCH_ARCHIVE_FILE_MISSING', detail: { archivePath } };
+  const { createRequire } = await import('node:module');
+  const requireFromHere = createRequire(import.meta.url);
+  const { openLocalVault } = requireFromHere(vaultModule);
+  const work = await mkdtemp(path.join(os.tmpdir(), 'chiyu-launch-'));
+  const vault = await openLocalVault({
+    userData: path.join(work, 'userData'), documents: path.join(work, 'documents'),
+    publicArchive: archivePath, keyProvider: { loadOrCreateKey: async () => Buffer.alloc(32, 7) }
+  });
+  const measured = {};
+  try {
+    for (const [label, request] of archiveProbes) {
+      const startedProbe = Date.now();
+      const response = await vault.request('archive', request);
+      const elapsed = Date.now() - startedProbe;
+      measured[label] = elapsed;
+      if (!Number.isInteger(response.total)) return { error: 'DESKTOP_LAUNCH_ARCHIVE_QUERY_FAILED', detail: { label, ...measured } };
+      if (elapsed > screenBudgetMs) return { error: 'DESKTOP_LAUNCH_ARCHIVE_TOO_SLOW', detail: { label, budget_ms: screenBudgetMs, ...measured } };
+    }
+  } finally { vault.close(); }
+  return { detail: measured };
+}
+
 const child = spawn(command, commandArgs, {
   cwd: desktopRoot,
   windowsHide: true,
@@ -85,7 +126,10 @@ child.stdout.on('data', (chunk) => {
     finish(1, { error: 'DESKTOP_LAUNCH_TOO_SLOW', archive: payload.archive, boot_ms: payload.ms ?? null });
     return;
   }
-  finish(0, { archive: payload.archive, boot_ms: payload.ms ?? null });
+  void verifyArchiveScreen(payload).then((archiveCheck) => {
+    if (archiveCheck.error) finish(1, { error: archiveCheck.error, ...archiveCheck.detail });
+    else finish(0, { archive: payload.archive, boot_ms: payload.ms ?? null, screen_ms: archiveCheck.detail });
+  });
 });
 
 child.once('error', (error) => finish(1, { error: 'DESKTOP_LAUNCH_SPAWN_FAILED', message: error.message }));

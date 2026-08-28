@@ -210,6 +210,10 @@ export function extractArchiveDecisionFactors(decisionReason, decisionOrder, out
 }
 
 function structuredArchiveSummary(record, source, rawTitle, decisionOrder, decisionReason) {
+  // finalize 가 구조화 값으로 만든 요약이 있으면 그것이 1차다.
+  // 없을 때만 주문·이유 원문으로 물러선다.
+  const structured = compactText(record.summary, 2400);
+  if (structured) return structured;
   const explicit = record['판결요지'] || record.reason_line || record.why || record.issue || record['판시사항'];
   if (explicit) return compactText(explicit, 2400);
   if (decisionOrder) return compactText(decisionOrder, 2400);
@@ -313,7 +317,10 @@ export function normalizeArchive(record, filename) {
     structure_version: compactText(record.structure_version, 120) || (parsedDecision ? 'source-parse-v15' : null),
     fetch_status: compactText(record.fetch_status, 80) || null,
     source_http_status: Number.isInteger(Number(record.source_http_status)) ? Number(record.source_http_status) : null,
-    payload_json: JSON.stringify(sourcePayload)
+    payload_json: JSON.stringify(sourcePayload),
+    // 값은 columns 순서가 아니라 이 객체의 속성 순서로 바인딩된다. 순서를 맞춰 끝에 둔다.
+    has_reason: normalizedDecisionReason ? 1 : 0,
+    has_legal: legalCitations.length ? 1 : 0
   };
 }
 
@@ -330,7 +337,9 @@ const schema = `
     why_lose TEXT, decision_order TEXT, decision_reason TEXT, legal_citations_json TEXT NOT NULL DEFAULT '[]',
     content_status TEXT NOT NULL, card_type TEXT, procedure_stage TEXT, document_sections_json TEXT NOT NULL DEFAULT '[]',
     work_profile_json TEXT NOT NULL DEFAULT '{}', extraction_warnings_json TEXT NOT NULL DEFAULT '[]', structure_version TEXT,
-    fetch_status TEXT, source_http_status INTEGER, payload_json TEXT NOT NULL
+    fetch_status TEXT, source_http_status INTEGER, payload_json TEXT NOT NULL,
+    -- 화면 상단 집계가 판단 이유·법령 인용의 유무만 보므로, 본문을 읽지 않도록 표식을 저장한다.
+    has_reason INTEGER NOT NULL DEFAULT 0, has_legal INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX archive_source_site_idx ON archive_item(source_site);
   CREATE INDEX archive_disease_idx ON archive_item(disease_id);
@@ -339,6 +348,24 @@ const schema = `
   CREATE INDEX archive_outcome_idx ON archive_item(outcome);
   CREATE INDEX archive_benefit_idx ON archive_item(benefit_type);
   CREATE INDEX archive_decided_idx ON archive_item(decided_on DESC);
+  -- 아카이브 화면이 처음 여는 정렬. 인덱스가 없으면 149,008건을 매번 전량 정렬해 19초가 걸린다.
+  CREATE INDEX archive_sort_idx ON archive_item((CASE WHEN decision_reason IS NULL OR decision_reason='' THEN 1 ELSE 0 END), COALESCE(decided_on,collected_at) DESC, title);
+  -- 화면 좌측 분류 집계가 쓰는 열. 인덱스가 없으면 집계 하나에 10~15초가 걸린다.
+  CREATE INDEX archive_stage_idx ON archive_item(procedure_stage);
+  CREATE INDEX archive_content_status_idx ON archive_item(content_status);
+  CREATE INDEX archive_source_type_idx ON archive_item(source_type);
+  CREATE INDEX archive_card_type_idx ON archive_item(card_type);
+  CREATE INDEX archive_summary_idx ON archive_item(reviewed, content_status, has_reason, has_legal, outcome);
+  -- 근속 개월 검색용 색인 표. 자료 하나가 여러 근속 후보를 가질 수 있다.
+  CREATE TABLE archive_tenure_month (archive_id TEXT NOT NULL, months INTEGER NOT NULL);
+  CREATE INDEX archive_tenure_month_idx ON archive_tenure_month(months, archive_id);
+  -- 목록 정렬과 좌측 분류 집계 전용 동반 표. rowid 를 본문 표와 맞춰 전문검색 조인을 그대로 쓴다.
+  CREATE TABLE archive_facet (
+    rowid_ref INTEGER PRIMARY KEY, archive_id TEXT NOT NULL, source_layer TEXT, source_type TEXT, source_site TEXT,
+    title TEXT, disease_id TEXT, body_part TEXT, outcome TEXT, reviewed INTEGER, case_no TEXT,
+    decided_on TEXT, collected_at TEXT, benefit_type TEXT, content_status TEXT, card_type TEXT,
+    procedure_stage TEXT, tenure_band TEXT, tenure_months INTEGER, has_reason INTEGER, has_legal INTEGER
+  );
 `;
 
 const columns = [
@@ -347,7 +374,7 @@ const columns = [
   'reviewed', 'source_url', 'case_no', 'decided_on', 'court', 'benefit_type', 'license', 'collected_at', 'occupation',
   'tenure_band', 'tenure_text', 'tenure_months', 'tenure_month_values_json', 'watch', 'why_win', 'why_lose', 'decision_order',
   'decision_reason', 'legal_citations_json', 'content_status', 'card_type', 'procedure_stage', 'document_sections_json',
-  'work_profile_json', 'extraction_warnings_json', 'structure_version', 'fetch_status', 'source_http_status', 'payload_json'
+  'work_profile_json', 'extraction_warnings_json', 'structure_version', 'fetch_status', 'source_http_status', 'payload_json', 'has_reason', 'has_legal'
 ];
 
 function nonEmptyMerge(column) {
@@ -560,6 +587,26 @@ export async function buildLocalPublicArchive({
       INSERT INTO archive_fts(rowid,title,summary,decision_reason,decision_order,occupation,body_part,disease_name,case_no)
       SELECT rowid,title,summary,COALESCE(decision_reason,''),COALESCE(decision_order,''),COALESCE(occupation,''),COALESCE(body_part,''),COALESCE(disease_name_ko,disease_name,''),COALESCE(case_no,'') FROM archive_item;
       PRAGMA optimize;
+    `);
+    db.exec(`INSERT INTO archive_tenure_month(archive_id, months)
+      SELECT a.archive_id, CAST(value.value AS INTEGER)
+      FROM archive_item a, json_each(a.tenure_month_values_json) value
+      WHERE json_valid(a.tenure_month_values_json) AND CAST(value.value AS INTEGER) BETWEEN 1 AND 960`);
+    db.exec(`INSERT INTO archive_facet(rowid, archive_id, source_layer, source_type, source_site, title, disease_id, body_part, outcome, reviewed, case_no, decided_on, collected_at, benefit_type, content_status, card_type, procedure_stage, tenure_band, tenure_months, has_reason, has_legal)
+      SELECT rowid, archive_id, source_layer, source_type, source_site, title, disease_id, body_part, outcome, reviewed, case_no, decided_on, collected_at, benefit_type, content_status, card_type, procedure_stage, tenure_band, tenure_months, has_reason, has_legal FROM archive_item`);
+    db.exec(`
+      CREATE INDEX archive_facet_sort_idx ON archive_facet(has_reason DESC, COALESCE(decided_on,collected_at) DESC, title);
+      CREATE INDEX archive_facet_stage_idx ON archive_facet(procedure_stage);
+      CREATE INDEX archive_facet_disease_idx ON archive_facet(disease_id);
+      CREATE INDEX archive_facet_outcome_idx ON archive_facet(outcome);
+      CREATE INDEX archive_facet_body_part_idx ON archive_facet(body_part);
+      CREATE INDEX archive_facet_tenure_band_idx ON archive_facet(tenure_band);
+      CREATE INDEX archive_facet_benefit_idx ON archive_facet(benefit_type);
+      CREATE INDEX archive_facet_source_type_idx ON archive_facet(source_type);
+      CREATE INDEX archive_facet_source_site_idx ON archive_facet(source_site);
+      CREATE INDEX archive_facet_card_type_idx ON archive_facet(card_type);
+      CREATE INDEX archive_facet_content_status_idx ON archive_facet(content_status);
+      CREATE INDEX archive_facet_archive_id_idx ON archive_facet(archive_id);
     `);
     const total = Number(db.prepare('SELECT COUNT(*) AS count FROM archive_item').get().count);
     const structuredRows = Number(db.prepare('SELECT COUNT(*) AS count FROM archive_item WHERE structure_version=?').get(expectedStructureVersion).count);

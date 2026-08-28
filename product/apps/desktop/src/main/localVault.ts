@@ -316,6 +316,9 @@ const defaultForm = {
 class SqliteLocalVault implements LocalVault {
   private readonly db: DatabaseSync;
   private readonly publicDb: DatabaseSync;
+  private publicHasSummaryFlags = false;
+  private publicHasTenureIndex = false;
+  private publicHasFacetTable = false;
   private lastBackupAt: string | null;
   private closed = false;
 
@@ -328,6 +331,13 @@ class SqliteLocalVault implements LocalVault {
     const publicProbe = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_item'").get() as Record<string, unknown>;
     if (Number(publicProbe.tables ?? 0) !== 1) throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브 파일을 열지 못했습니다. 프로그램을 다시 설치해 주세요.');
     const publicRows = this.publicDb.prepare('SELECT count(*) AS count FROM archive_item').get() as Record<string, unknown>;
+    const publicColumns = this.publicDb.prepare('PRAGMA table_info(archive_item)').all() as Array<Record<string, unknown>>;
+    const publicColumnNames = new Set(publicColumns.map((column) => String(column.name)));
+    this.publicHasSummaryFlags = publicColumnNames.has('has_reason') && publicColumnNames.has('has_legal');
+    const tenureIndexTable = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_tenure_month'").get() as Record<string, unknown>;
+    this.publicHasTenureIndex = Number(tenureIndexTable.tables ?? 0) === 1;
+    const facetTable = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_facet'").get() as Record<string, unknown>;
+    this.publicHasFacetTable = Number(facetTable.tables ?? 0) === 1;
     if (Number(publicRows.count ?? 0) < 1) throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브에 자료가 없습니다. 프로그램을 다시 설치해 주세요.');
     this.lastBackupAt = (this.db.prepare("SELECT value FROM local_meta WHERE key='last_backup_at'").get() as Record<string, unknown> | undefined)?.value as string ?? null;
   }
@@ -647,7 +657,9 @@ class SqliteLocalVault implements LocalVault {
       else { joins = 'JOIN office_archive_fts f ON f.archive_id=a.archive_id'; clauses.push('office_archive_fts MATCH ?'); bindings.push(query.textQuery.split(/\s+/).filter(Boolean).map((token) => `"${token.replace(/"/g, '""')}"`).join(' AND ')); }
     }
     if (query.tenure) {
-      clauses.push('EXISTS (SELECT 1 FROM json_each(a.tenure_month_values_json) tenure_value WHERE CAST(tenure_value.value AS INTEGER) BETWEEN ? AND ?)');
+      clauses.push(isPublic && this.publicHasTenureIndex
+        ? 'a.archive_id IN (SELECT m.archive_id FROM archive_tenure_month m WHERE m.months BETWEEN ? AND ?)'
+        : 'EXISTS (SELECT 1 FROM json_each(a.tenure_month_values_json) tenure_value WHERE CAST(tenure_value.value AS INTEGER) BETWEEN ? AND ?)');
       bindings.push(query.tenure.minMonths, query.tenure.maxMonths);
     }
     for (const [column, values] of [['a.source_site', filters.sourceSite], ['a.procedure_stage', filters.stage], ['a.disease_id', filters.diseaseId], ['a.outcome', filters.outcome], ['a.body_part', filters.bodyPart], ['a.tenure_band', filters.tenureBand], ['a.benefit_type', filters.benefitType], ['a.content_status', filters.contentStatus], ['a.card_type', filters.cardType]] as Array<[string, string[]]>) {
@@ -666,9 +678,23 @@ class SqliteLocalVault implements LocalVault {
   }
 
   private queryArchiveRows(db: DatabaseSync, table: string, isPublic: boolean, request: ReturnType<SqliteLocalVault['parseArchiveRequest']>, fetchLimit: number): { rows: ArchiveRow[]; total: number } {
-    const built = this.archiveWhere(request.filters, request.query, isPublic); const total = Number((db.prepare(`SELECT COUNT(DISTINCT a.archive_id) AS count FROM ${table} a ${built.joins} ${built.where}`).get(...built.bindings) as Record<string, unknown>).count);
-    const rows = db.prepare(`SELECT DISTINCT a.* FROM ${table} a ${built.joins} ${built.where} ORDER BY CASE WHEN a.decision_reason IS NULL OR a.decision_reason='' THEN 1 ELSE 0 END,COALESCE(a.decided_on,a.collected_at) DESC,a.title LIMIT ?`)
-      .all(...built.bindings, fetchLimit) as ArchiveRow[];
+    const built = this.archiveWhere(request.filters, request.query, isPublic); const total = Number((db.prepare(`SELECT ${this.archiveCountExpression(built.joins)} AS count FROM ${this.archiveScanTable(table, isPublic)} a ${built.joins} ${built.where}`).get(...built.bindings) as Record<string, unknown>).count);
+    const scanTable = this.archiveScanTable(table, isPublic);
+    const sortExpression = scanTable === 'archive_facet'
+      ? 'a.has_reason DESC,COALESCE(a.decided_on,a.collected_at) DESC,a.title'
+      : "CASE WHEN a.decision_reason IS NULL OR a.decision_reason='' THEN 1 ELSE 0 END,COALESCE(a.decided_on,a.collected_at) DESC,a.title";
+    const uniqueRows = this.archiveCountExpression(built.joins) === 'COUNT(*)';
+    const identifierSql = uniqueRows
+      ? `SELECT a.archive_id AS archive_id FROM ${scanTable} a ${built.joins} ${built.where} ORDER BY ${sortExpression} LIMIT ?`
+      : `SELECT a.archive_id AS archive_id FROM ${scanTable} a ${built.joins} ${built.where} GROUP BY a.archive_id ORDER BY ${sortExpression} LIMIT ?`;
+    const identifiers = (db.prepare(identifierSql).all(...built.bindings, fetchLimit) as Array<Record<string, unknown>>).map((row) => String(row.archive_id));
+    const rowsById = new Map<string, ArchiveRow>();
+    if (identifiers.length) {
+      const slots = identifiers.map(() => '?').join(',');
+      for (const row of db.prepare(`SELECT * FROM ${table} WHERE archive_id IN (${slots})`).all(...identifiers) as ArchiveRow[])
+        rowsById.set(String((row as Record<string, unknown>).archive_id), row);
+    }
+    const rows = identifiers.flatMap((id) => { const row = rowsById.get(id); return row ? [row] : []; });
     return { rows: rows.map((row) => this.presentArchive(row)), total };
   }
 
@@ -688,18 +714,31 @@ class SqliteLocalVault implements LocalVault {
 
   private facetRows(db: DatabaseSync, table: string, isPublic: boolean, request: ReturnType<SqliteLocalVault['parseArchiveRequest']>, column: string, key: string): Array<Record<string, unknown>> {
     const built = this.archiveWhere(request.filters, request.query, isPublic);
-    return (db.prepare(`SELECT a.${column} AS value,COUNT(DISTINCT a.archive_id) AS count FROM ${table} a ${built.joins} ${built.where}${built.where ? ' AND' : ' WHERE'} a.${column} IS NOT NULL AND a.${column}<>'' GROUP BY a.${column} ORDER BY count DESC,value LIMIT 80`).all(...built.bindings) as Record<string, unknown>[]).map((row) => ({ [key]: row.value, count: Number(row.count) }));
+    return (db.prepare(`SELECT a.${column} AS value,${this.archiveCountExpression(built.joins)} AS count FROM ${this.archiveScanTable(table, isPublic)} a ${built.joins} ${built.where}${built.where ? ' AND' : ' WHERE'} a.${column} IS NOT NULL AND a.${column}<>'' GROUP BY a.${column} ORDER BY count DESC,value LIMIT 80`).all(...built.bindings) as Record<string, unknown>[]).map((row) => ({ [key]: row.value, count: Number(row.count) }));
+  }
+
+  /** 집계·정렬은 좁은 동반 표에서 수행한다. 본문 표는 화면에 낼 행만 읽는다. */
+  private archiveScanTable(table: string, isPublic: boolean): string {
+    return isPublic && this.publicHasFacetTable ? 'archive_facet' : table;
+  }
+
+  private archiveCountExpression(joins: string): string {
+    const trimmed = joins.trim();
+    // 전문검색 조인은 rowid/archive_id 동등 조인이라 1:1 이다. 중복이 생기지 않으므로
+    // COUNT(DISTINCT) 대신 COUNT(*) 로 세면 색인만으로 끝난다.
+    if (!trimmed || /^JOIN (?:archive_fts ON archive_fts\.rowid=a\.rowid|office_archive_fts f ON f\.archive_id=a\.archive_id)$/.test(trimmed)) return 'COUNT(*)';
+    return 'COUNT(DISTINCT a.archive_id)';
   }
 
   private archiveSummary(db: DatabaseSync, table: string, isPublic: boolean, request: ReturnType<SqliteLocalVault['parseArchiveRequest']>): Record<string, number> {
     const built = this.archiveWhere(request.filters, request.query, isPublic);
-    const row = db.prepare(`SELECT COUNT(DISTINCT a.archive_id) AS total,
+    const row = db.prepare(`SELECT ${this.archiveCountExpression(built.joins)} AS total,
       COALESCE(SUM(CASE WHEN a.reviewed=1 THEN 1 ELSE 0 END),0) AS reviewed,
       COALESCE(SUM(CASE WHEN a.content_status='metadata_only' THEN 1 ELSE 0 END),0) AS metadata_only,
-      COALESCE(SUM(CASE WHEN a.decision_reason IS NOT NULL AND a.decision_reason<>'' THEN 1 ELSE 0 END),0) AS with_reason,
-      COALESCE(SUM(CASE WHEN a.legal_citations_json IS NOT NULL AND a.legal_citations_json<>'[]' THEN 1 ELSE 0 END),0) AS with_legal,
+      COALESCE(SUM(CASE WHEN ${isPublic && this.publicHasSummaryFlags ? 'a.has_reason=1' : "a.decision_reason IS NOT NULL AND a.decision_reason<>''"} THEN 1 ELSE 0 END),0) AS with_reason,
+      COALESCE(SUM(CASE WHEN ${isPublic && this.publicHasSummaryFlags ? 'a.has_legal=1' : "a.legal_citations_json IS NOT NULL AND a.legal_citations_json<>'[]'"} THEN 1 ELSE 0 END),0) AS with_legal,
       COALESCE(SUM(CASE WHEN a.reviewed=1 AND a.outcome IS NOT NULL AND a.outcome<>'' THEN 1 ELSE 0 END),0) AS decision_ready
-      FROM ${table} a ${built.joins} ${built.where}`).get(...built.bindings) as Record<string, unknown>;
+      FROM ${this.archiveScanTable(table, isPublic)} a ${built.joins} ${built.where}`).get(...built.bindings) as Record<string, unknown>;
     return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)]));
   }
 
