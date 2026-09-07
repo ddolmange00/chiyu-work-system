@@ -21,28 +21,151 @@ export function publicArchiveSourceUrl(input:ArchiveSourceLink):string|null{
   return sourceUrl||null;
 }
 
-const favorablePatterns=[/승인/,/인정/,/인용/,/취소/,/변경/,/파기/];
+// 파기환송·종료는 어느 쪽도 아니다. 결론이 환송심으로 넘어갔거나 본안 판단이 없다.
+// 예전에 「파기」를 유리로 세어 두어, 원심(청구인 승)을 깬 사건의 불승인 논리가
+// 「이긴 이유」 칸에 들어가 있었다(2026-09-02 검수).
+const favorablePatterns=[/승인/,/인정/,/인용/,/취소/,/변경/];
 const unfavorablePatterns=[/불인정/,/불승인/,/부지급/,/기각/,/각하/];
+const undeterminedPatterns=[/파기/,/종료/];
 
 export function archiveOutcomeDirection(outcome?:string|null):ArchiveOutcomeDirection{
   const value=String(outcome??'').replace(/\s+/g,'').trim();
   if(!value)return'unknown';
+  if(undeterminedPatterns.some(pattern=>pattern.test(value)))return'other';
   if(unfavorablePatterns.some(pattern=>pattern.test(value)))return'unfavorable';
   if(favorablePatterns.some(pattern=>pattern.test(value)))return'favorable';
   return'other';
 }
 
-export function classifyDecisionOutcome(orderText?:string|null,current?:string|null):string|null{
-  const existing=String(current??'').trim();
-  if(existing)return existing;
-  const order=String(orderText??'').replace(/\s+/g,' ').trim();
+// 주문 텍스트를 판정에 쓸 수 있게 다듬는다. 주문 뒤에 청구취지·이유가 붙어 오는 자료가 있는데,
+// 청구취지는 청구인이 「요구한 것」이지 기관이 「결정한 것」이 아니므로 잘라낸다.
+export function normalizeDecisionOrderText(value?:string|null):string{
+  const text=String(value??'')
+    .replace(/&ldquo;|&rdquo;|&quot;|&#39;|&apos;/g,'"').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&')
+    .replace(/[`'']/g,'').replace(/\s+/g,' ')
+    // 추출 과정에서 낱말 사이에 공백이 끼는 자료가 있다. 「처 분」이 대표적이며,
+    // 그대로 두면 「불승인 처 분을 취소한다」의 취소를 통째로 놓친다(2026-09-02 검수 8건).
+    .replace(/처\s+분/g,'처분').replace(/취\s+소/g,'취소').replace(/기\s+각/g,'기각').replace(/각\s+하/g,'각하')
+    .trim();
+  // 표지에 오식이 섞인 자료가 있다(청구취치·청구쥐지·청귀취지). 한 글자 어긋나도 잘라야 한다.
+  const headed=text.search(/청\s*[구귀]\s*[취쥐]\s*[지치]|신\s*청\s*취\s*지|이\s*유\s*[:：]|청구원인|항\s*소\s*취\s*지/);
+  if(headed>0)return text.slice(0,headed).trim();
+  // 표지가 원문에서 소실되거나 깨진 자료가 있다. 결론(기각·각하 + 비용 부담)이 끝난 뒤
+  // 「제1심판결을 취소한다」로 시작하는 정형 청구취지가 헤딩 없이 이어지면 그 앞에서 자른다.
+  const headless=/(?:기각|각하)한다[^.]{0,60}?부담(?:으로)?\s*한다\s*\.\s*/.exec(text);
+  if(headless){
+    const rest=text.slice(headless.index+headless[0].length);
+    if(/^(?:제1심\s*판결|원심\s*판결|피고가|피고는)/.test(rest))return text.slice(0,headless.index+headless[0].length).trim();
+  }
+  return text;
+}
+
+// 결과는 주문에서만 읽는다. 사건명의 「○○처분취소」는 청구 취지이지 결정이 아니므로 보지 않는다.
+// 이 규칙이 없던 동안 149,008건 중 23,510건의 결과가 실제 주문과 반대로 저장돼 있었다(2026-09-02 실측).
+export function decisionOutcomeFromOrder(orderText?:string|null):string|null{
+  const order=normalizeDecisionOrderText(orderText);
   if(!order)return null;
-  if(/파기(?:하고|한다|환송)|원심판결을 파기/.test(order))return'파기환송';
-  if(/상고를 기각|청구를 기각|신청을 기각/.test(order))return'기각';
-  if(/상고를 각하|청구를 각하|신청을 각하/.test(order))return'각하';
-  if(/처분을 취소|원심판결을 취소/.test(order))return'취소';
-  if(/요양.*승인|업무상.*인정/.test(order))return'인정';
+
+  // 파기환송은 결론이 환송심으로 넘어간 것이라 유·불리를 말할 수 없다.
+  // 다만 「파기자판」은 대법원이 스스로 결론을 냈으므로 그 결론을 읽어야 한다.
+  if(/파기/.test(order)&&/환송/.test(order))return'파기환송';
+
+  // 조사·수식어를 넓게 받는다. 이 셋을 좁게 잡아 두었던 동안
+  // 「나머지 청구는 기각한다」·「…에 한하여 취소한다」·「처분 중 2018. 9. 19.자 …부분을 취소한다」가
+  // 통째로 안 잡혀 400건 넘게 결과가 비거나 뒤집혔다(2026-09-02 검수).
+  const P='(?:[을를]|은|는|에\\s*대하여는?|에\\s*대해서는?|에\\s*한(?:하여|해))';
+  const M='(?:모두\\s*|전부\\s*|일부\\s*|이를\\s*|각\\s*){0,3}';
+  const Q='["\']?';                       // 따옴표로 감싼 서술어(「"기각"한다」)
+  const GAP='(?:[^.]|\\d\\s*\\.)';          // 날짜의 마침표(2018. 9. 19.)는 문장 끝이 아니다
+  const re=(s:string)=>new RegExp(s).test(order);
+
+  //   실체 취소(처분·부과·징수·거부·재결·불승인) = 청구 인용 → 청구인 유리
+  //   절차 취소(제1심 판결·원심판결)             = 결론이 아니다. 다음 항을 봐야 한다
+  // 취소 뒤에 서술 어미를 요구한다. 「취소할 수 없다」 같은 부정문을 인용으로 읽지 않기 위해서다.
+  // 취소와 어미 사이에 단서 괄호가 끼는 자료가 있다(「취소(단, 기승인일 제외)한다」).
+  // 괄호를 못 넘으면 일부 인용을 기각으로 읽는다(2026-09-02 검수 11건).
+  const CANCEL=`취소\\s*(?:\\([^)]{0,80}\\)\\s*)?(?:한다|하고|하며|하여|하되|하나|되|됨|함)`;
+  const proceduralCancel=re(`(?:제1심\\s*판결|원심\\s*판결|원판결|제1심판결|주문\\s*제\\d+항)${GAP}{0,20}?[을를]\\s*${M}${Q}${CANCEL}`);
+  const substantiveCancel=re(`(?:처분|재결|결정|부과|징수|거부|부지급|불승인|불인정)${GAP}{0,90}?${P}\\s*${M}${Q}${CANCEL}`);
+  const reject=re(`(?:청구|심사청구|재심사청구|항소|상고|신청|이의신청|소|부분)\\s*${P}?\\s*${M}${Q}기각`);
+  const dismiss=re(`(?:청구|심사청구|재심사청구|항소|상고|소|신청|항소장|상고장|소장|부분)\\s*${P}?\\s*${M}${Q}각하`);
+  const partial=re(`나머지|초과하는\\s*부분|${P}\\s*일부\\s*취소`);
+  // 취소라는 낱말 없이 인용을 표현하는 두 어휘가 있다(2026-09-02 검수).
+  //   무효확인 소송 — 「…처분은 무효임을 확인한다」
+  //   당사자소송 급부명령 — 「피고는 원고에게 …원을 지급하라」
+  // 「무효확인청구 부분을 각하한다」는 청구 취지를 가리키는 말이지 무효를 선언한 것이 아니다.
+  // 조사 「임을」과 서술 어미를 함께 요구해 선언문만 잡는다(2026-09-02 검수 2건).
+  const declaredVoid=re(`(?:처분|부과|징수|결정)${GAP}{0,80}?무효(?:임을|라는\\s*것을)\\s*확인(?:한다|함|하고|하며)`);
+  const orderedPayment=re(`(?:지급하라|지급할\\s*의무가\\s*있(?:음을|다)|지급함이\\s*(?:상당|타당))`);
+  const upheld=substantiveCancel||declaredVoid||orderedPayment;
+
+  // 산재 소송에서 피고는 근로복지공단이다. 공단이 항소했다는 것은 1심에서 청구인이 이겼다는 뜻이고,
+  // 그 항소가 기각되면 청구인 승소가 확정된다. 「항소를 기각」만 보고 청구인 패소로 읽으면 안 된다.
+  // 이 구분이 없던 동안 1,776건의 승소 판례가 패소로 저장돼 있었다(2026-09-02 검수).
+  const defendantAppealRejected=re(`(?:피고|피고들|피고\\s*보조참가인|피고보조참가인)(?:의|들의)?\\s*(?:항소|상고)\\s*${P}?\\s*${M}${Q}기각`);
+  const plaintiffAppealRejected=re(`(?:원고|원고들|원고\\s*보조참가인|청구인)(?:의|들의)?\\s*(?:항소|상고|청구|심사청구|재심사청구)\\s*${P}?\\s*${M}${Q}(?:기각|각하)`);
+  if(defendantAppealRejected&&!plaintiffAppealRejected)return upheld&&partial?'일부취소':'취소';
+  if(defendantAppealRejected&&plaintiffAppealRejected)return'일부취소';
+
+  // 화해권고·조정으로 처분이 실제 취소된 사건이 있다. 취하 문구가 함께 있다고 미결정으로 두면
+  // 청구인이 이긴 사건이 결과 미상으로 숨는다(2026-09-02 검수 11건).
+  if(!upheld&&/취하\s*(?:간주)?로\s*종료|소송종료|취하하였다|소를\s*취하하고|취하\s*간주/.test(order))return'종료';
+
+  // 한 주문에서 일부는 취소하고 일부는 기각·각하하는 경우가 있다. 각하도 일부 인용의 짝이다.
+  if(upheld&&(partial||reject||dismiss))return'일부취소';
+  if(upheld)return'취소';
+  if(reject)return'기각';
+  if(dismiss)return'각하';
+
+  // 질병판정위원회 어휘 — 인정·불인정이 주문 그 자체다.
+  // 「불인정한다」의 뒷부분이 「인정한다」와 겹치므로 부정을 먼저 잡고, 긍정에는 앞에 '불'이 없다는 조건을 건다.
+  // 명사(불승인처분)가 아니라 서술어(불승인한다)만 부정으로 세며, 「인정 된다」처럼 어미가 떨어진 표기를 허용한다.
+  // 부정·긍정의 어미 목록을 대칭으로 유지한다. 한쪽만 좁으면 「불승인하고 … 인정된다」에서
+  // 부정을 놓치고 긍정만 잡아 결과가 통째로 뒤집힌다(2026-09-02 검수에서 11건 확인).
+  const ending='(?:한다|하다|된다|됨|함|하고|되고|되며|되나|하며|하나|되어|하여)';
+
+  // 상병명을 정정한 뒤 인정하는 사건이 있다.
+  //   「"A"는 인정되지 아니하고, "B"로 변경하여 인정된다」 = 병명만 바꿔 전부 인정한 것
+  // 문면에 부정 표현이 있다고 일부인정으로 읽으면 완전 인정 사건이 반쪽으로 기록된다
+  // (2026-09-02 검수, 이 문형 383건). 그 절을 지운 뒤 남은 문장으로 판정한다.
+  const renamed=order.replace(
+    /인정\s*되지\s*(?:아니하고|않고)|불인정\s*(?:하고|되고)/g,
+    (match,offset:number)=>/(?:으로|로)\s*(?:상병명\s*)?변경\s*(?:하여\s*)?(?:인정|승인)/.test(order.slice(offset,offset+170))?' 변경인정 ':match
+  );
+
+  const notRecognized=new RegExp(
+    `불인정\\s*한{1,2}다|불인정\\s*${ending}|불승인\\s*${ending}`
+    // 어간과 어미 사이가 벌어진 표기(「인정 되지 않는다」)를 함께 받는다.
+    +'|인정\\s*되지\\s*(?:아니|않)|인정\\s*하지\\s*(?:아니|않)|인정할\\s*수\\s*없'
+    +'|(?:질병|재해)로\\s*되지\\s*(?:아니|않)'
+    +'|업무상\\s*(?:질병|재해)에\\s*해당하지\\s*(?:아니|않)'
+    +'|업무상\\s*(?:질병|재해)로\\s*볼\\s*수\\s*없'
+  ).test(renamed);
+  const recognized=new RegExp(`(?<!불)인정\\s*${ending}|(?<!불)승인\\s*${ending}|(?<!불)인정할\\s*수\\s*있`).test(renamed);
+  if(notRecognized&&recognized)return'일부인정';
+  if(notRecognized)return'불인정';
+  if(recognized)return'인정';
+
+  // 파기자판 — 환송 없이 결론을 낸 것인데 위 규칙이 결론을 못 읽었다. 파기 사실만 남긴다.
+  if(/파기/.test(order))return'파기환송';
+  if(proceduralCancel)return null; // 하급심만 깨고 결론은 읽을 수 없다
   return null;
+}
+
+// 청구인(재해 근로자) 기준 유·불리.
+export function claimantOutcomeDirection(outcome?:string|null):'favorable'|'unfavorable'|'partial'|'undetermined'|'unknown'{
+  const value=String(outcome??'').trim();
+  if(!value)return'unknown';
+  if(['인정','취소'].includes(value))return'favorable';
+  if(['불인정','기각','각하'].includes(value))return'unfavorable';
+  if(['일부인정','일부취소'].includes(value))return'partial';
+  if(['파기환송','종료'].includes(value))return'undetermined';
+  return'unknown';
+}
+
+// 기존 라벨(current)은 사건명에서 뽑힌 값이라 신뢰하지 않는다. 주문을 읽지 못하면 미상으로 남긴다.
+export function classifyDecisionOutcome(orderText?:string|null,_current?:string|null):string|null{
+  return decisionOutcomeFromOrder(orderText);
 }
 
 const namedHtmlEntities:Record<string,string>={
@@ -3070,6 +3193,120 @@ export const archiveReasonRules=[
 
 export type ArchiveReasonCode=typeof archiveReasonRules[number]['code'];
 export type ArchiveTextSegment={key:string;text:string};
+
+// ── 방향 있는 이유 코드 ────────────────────────────────────────────────
+// 위 archiveReasonRules 는 쟁점의 「주제」만 잡고 「결론」을 보지 않는다. 그래서
+// 「인과관계가 인정된다」와 「인정되지 않는다」가 같은 코드로 묶여, 인정 계열과
+// 불인정 계열에서 거의 같은 비율로 나온다(인과관계 72.7% 대 68.5%, 2026-09-02 실측).
+// 그 상태로는 「이 조건에서 자주 지는 칸」이 아무 정보도 주지 못한다.
+//
+// 아래 규칙은 쟁점 단락마다 결론을 함께 읽어 `쟁점_YES` / `쟁점_NO` 로 낸다.
+// 같은 실측에서 인과관계는 66.3% 대 3.9%(62.4%p)로 갈렸고, 질병별로도
+// 난청은 소음, 뇌심혈관은 과로, 근골격계는 신체부담이 각각 1순위 탈락 사유로 나왔다.
+export const archiveIssueRules=[
+  {code:'CAUSATION',label:'업무와 상병 사이의 인과관계',pattern:/상당인과관계|인과관계|업무와의?\s*관련성|업무관련성|업무기인성/},
+  {code:'WORK_LOAD',label:'신체부담 작업의 정도',pattern:/신체\s*부담|신체부담|부담작업|반복\s*동작|반복작업|중량물|무리한\s*힘|부자연스러운\s*자세|작업\s*자세|과중한\s*작업/},
+  {code:'DEGENERATION',label:'퇴행성 변화·기왕증과의 구분',pattern:/퇴행성|퇴행적|기왕증|자연경과|노화|연령\s*증가|기존\s*질환/},
+  {code:'OVERWORK',label:'과로·업무시간',pattern:/과로|업무시간|연장근로|야간\s*근무|교대\s*근무|휴일\s*근무|만성적인?\s*과중/},
+  {code:'NOISE',label:'소음 노출',pattern:/소음\s*노출|소음작업|85\s*데시벨|85dB|청력\s*손실|난청/},
+  {code:'EVIDENCE',label:'입증 자료',pattern:/입증|증명|소명|제출된?\s*자료|객관적\s*자료|근거\s*자료/},
+  {code:'WORKER_STATUS',label:'근로자성',pattern:/근로자성|근로자에\s*해당|사용\s*종속|지휘·?감독/},
+  {code:'TENURE',label:'종사 기간·노출 기간',pattern:/종사\s*기간|근무\s*기간|노출\s*기간|직력|근속\s*기간/},
+  {code:'DIAGNOSIS',label:'상병 확인·의학 자료',pattern:/상병\s*(?:이|은|의)?\s*확인|상병명\s*확인|진단\s*(?:명|의)?\s*확인|영상\s*자료|의무기록/}
+] as const;
+
+// 쟁점이 불리하게 갈렸을 때 상담 첫 자리에서 확보해야 할 것.
+// 「자주 지는 칸」을 보여 주는 데서 그치면 그래서 무엇을 하라는 말인지가 빠진다.
+// 문장은 판단 규칙과 같은 곳에 둔다 — 쟁점이 늘면 확인할 것도 함께 늘어야 한다.
+export const archiveIssueChecklist:Record<string,{ask:string;collect:string}>={
+  CAUSATION:{ask:'같은 작업을 하는 동료도 같은 증상을 겪었는지, 쉬면 나아지는지 물어봅니다.',collect:'작업 내용과 증상 발생 시점을 잇는 진료기록·동료 진술'},
+  WORK_LOAD:{ask:'하루 몇 회·몇 kg·어떤 자세로 하는 작업인지 숫자로 물어봅니다.',collect:'작업 동영상, 중량물 무게, 반복 횟수가 적힌 작업지시서·근무표'},
+  DEGENERATION:{ask:'같은 부위를 전에 다치거나 치료받은 적이 있는지 물어봅니다.',collect:'과거 진료기록과 현재 영상자료를 함께 비교할 전문의 소견'},
+  OVERWORK:{ask:'발병 전 12주 동안 주당 몇 시간 일했는지, 야간·교대가 있었는지 물어봅니다.',collect:'출퇴근 기록, 임금대장, 근무표'},
+  NOISE:{ask:'어떤 기계 옆에서 몇 년, 하루 몇 시간 일했는지와 귀마개 착용 여부를 물어봅니다.',collect:'작업환경측정 결과, 특수건강진단 기록, 순음청력검사'},
+  EVIDENCE:{ask:'회사에 남아 있는 기록이 무엇인지, 퇴직한 동료와 연락이 되는지 물어봅니다.',collect:'재직증명·경력증명, 동료 진술서, 사업장 사진'},
+  WORKER_STATUS:{ask:'계약 형태와 실제로 누구의 지시를 받았는지 물어봅니다.',collect:'근로계약서, 급여 이체 내역, 지시 내용이 남은 메신저·문자'},
+  TENURE:{ask:'해당 작업을 실제로 한 기간과 중간에 다른 일을 한 적이 있는지 물어봅니다.',collect:'고용보험 이력, 4대보험 가입내역, 경력증명서'},
+  DIAGNOSIS:{ask:'언제 어느 병원에서 무슨 진단을 받았는지 물어봅니다.',collect:'초진기록지, 영상자료(MRI·X-ray) 원본, 진단서'}
+};
+
+export type ArchiveIssueCode=typeof archiveIssueRules[number]['code'];
+export type ArchiveIssueVerdict='YES'|'NO';
+export type ArchiveIssueFinding={code:ArchiveIssueCode;verdict:ArchiveIssueVerdict;label:string};
+
+const issueNegative=/인정(?:되지|하기|할\s*수)?\s*(?:아니|않|어렵|없)|볼\s*수\s*없|보기\s*어렵|해당하지\s*(?:아니|않)|부족|미달|불충분|미흡|곤란|확인되지\s*(?:아니|않)|낮다고|낮은\s*것으로|없다고\s*판단|아니라고\s*판단/;
+const issuePositive=/인정(?:된다|됨|하는|할\s*수\s*있|된다는)|확인된다|확인됨|충분|타당|상당하다|해당한다|있다고\s*판단|높다고|관련성이\s*높/;
+// 「…인정된다는 소수 의견이 있으나 …어렵다」처럼 앞절을 뒤집는 접속이 잦다.
+// 마지막 절의 결론이 그 단락의 결론이다.
+const issueReversal=/(?:있으나|있지만|하나|이나|그러나|그렇지만|반면|다만|하지만)\s*,?\s*/g;
+
+function issueVerdict(segment:string):ArchiveIssueVerdict|null{
+  const clauses=segment.split(issueReversal).map(part=>String(part ?? '').trim()).filter(Boolean);
+  for(let index=clauses.length-1;index>=0;index-=1){
+    const clause=clauses[index] ?? '';
+    if(issueNegative.test(clause))return'NO';
+    if(issuePositive.test(clause))return'YES';
+  }
+  return null;
+}
+
+// 질병판정위원회 판단문은 쟁점마다 「○」로 단락을 나눈다. 그 표시가 없으면 문장 단위로 본다.
+function issueSegments(reason:string):string[]{
+  const text=String(reason??'').replace(/\s+/g,' ').trim();
+  if(!text)return[];
+  const bulleted=text.split(/(?=○|▷)/).map(part=>part.trim()).filter(part=>part.length>=20);
+  if(bulleted.length>=2)return bulleted;
+  return text.split(/(?<=[다요함음])[.]\s+/).map(part=>part.trim()).filter(part=>part.length>=20);
+}
+
+export function inferArchiveIssueFindings(reason:string):ArchiveIssueFinding[]{
+  const found=new Map<ArchiveIssueCode,ArchiveIssueVerdict>();
+  for(const segment of issueSegments(reason)){
+    const verdict=issueVerdict(segment);
+    if(!verdict)continue;
+    for(const rule of archiveIssueRules){
+      if(!rule.pattern.test(segment))continue;
+      // 한 문서에서 같은 쟁점이 여러 번 다뤄지면 부정 판단을 우선한다.
+      // 「부담은 인정되나 인과관계는 어렵다」에서 그 쟁점의 결론은 부정이다.
+      if(found.get(rule.code)==='NO')continue;
+      found.set(rule.code,verdict);
+    }
+  }
+  return[...found.entries()].map(([code,verdict])=>({code,verdict,label:archiveIssueRules.find(rule=>rule.code===code)!.label}));
+}
+
+export function inferArchiveIssueCodes(reason:string):string[]{
+  return inferArchiveIssueFindings(reason).map(finding=>`${finding.code}_${finding.verdict}`);
+}
+
+// 산재 사건이라고 청구인이 늘 재해 근로자인 것은 아니다. 보험료 부과·징수, 사업종류 변경,
+// 부당이득 환수 사건에서는 **사업주**가 청구인이고, 그때는 「취소 = 청구인 유리」의 뜻이 달라진다.
+// 이 사건들이 재해 사건과 같은 통계에 섞이면 상병별 승인률이 오염된다(2026-09-02 검수, 2,174건).
+const employerCaseTitle=/보험료|체당금|사업종류|보험관계|개별실적요율|징수처분|징수결정|추징|부당이득|급여액\s*징수|보험가입|사업주/;
+const workerCaseTitle=/요양|장해|유족|휴업|상병보상|간병|직업재활|장의비|재요양|추가상병|평균임금|보험금|보험급여|급여\s*(?:부지급|지급|일부)/;
+
+export function archiveClaimantType(
+  input:{title?:string|null;benefitType?:string|null;sourceType?:string|null;diseaseId?:string|null}
+):'worker'|'employer'|'third_party'|'unknown'{
+  const text=`${String(input.title??'')} ${String(input.benefitType??'')}`.replace(/\s+/g,' ');
+  const source=String(input.sourceType??'');
+
+  // 공단이 제3자에게 구상하는 사건이다. 청구인이 재해 근로자도 사업주도 아니다.
+  if(/구상금|손해배상|부당이득금\s*반환/.test(text)&&/공단|구상/.test(text))return'third_party';
+
+  // 질병판정위원회와 재심사 재결은 정의상 재해 근로자의 급여 신청 사건이다.
+  // 이 층은 제목이 상병명이라 급여 어휘가 없어, 제목만 보면 분류가 되지 않는다.
+  if(source==='comwel_jilbyung_web'||source==='law_iaciac')return'worker';
+
+  // 「보험료 부과처분」처럼 사업주 사건 어휘가 먼저다. 급여 어휘와 함께 나오면 급여 쪽이 이긴다
+  // (예: 「보험급여액 징수처분」은 사업주 대상 징수다).
+  if(workerCaseTitle.test(text)&&!employerCaseTitle.test(text))return'worker';
+  if(employerCaseTitle.test(text))return'employer';
+
+  // 상병이 분류됐다는 것은 재해 사건이라는 뜻이다.
+  if(String(input.diseaseId??''))return'worker';
+  return'unknown';
+}
 
 export function inferArchiveReasonCodes(text:string):string[]{
   const value=text.replace(/\s+/g,' ');

@@ -52,10 +52,21 @@ try {
   await vault.request('saveFormSubmission', { id: converted.caseId, idempotencyKey: 'verify-form', body: { schemaId: 'local.case.progress', schemaVersion: 1, values: { 'archive.outcome': '인정', 'archive.summary': '12년 용접 작업의 양측 어깨 부담 사건', 'archive.whyWin': '충분한 직력과 반복 작업', 'archive.watch': '반복 횟수와 중량 확인', 'archive.reasonCodes': 'WORK_LOAD,CAUSATION' } } });
   const publicSearch = await vault.request('archive', { dataset: 'public', q: '어깨', limit: 5 });
   if (publicSearch.total < 1 || publicSearch.items.some((item) => item.source_layer !== 'public')) throw new Error('PUBLIC_ARCHIVE_SEARCH_FAILED');
-  const publicTenureSearch = await vault.request('archive', { dataset: 'public', q: '35년', limit: 20 });
+  // 「35년」이 420~431개월 구간으로 해석되고, 그 구간의 자료가 실제로 걸리는지 본다.
+  // 특정 자료가 「상위 20건 안에 있을 것」을 요구하면 자료가 늘거나 정렬 키가 바뀔 때마다 깨진다.
+  // 검사할 것은 순위가 아니라 ①질의 해석 ②그 자료가 결과 집합에 있는지 ③근속 값이 맞는지 셋이다.
+  const publicTenureSearch = await vault.request('archive', { dataset: 'public', q: '35년', limit: 3000 });
+  const tenureHit = publicTenureSearch.items.find((item) => item.source_id === 'law_iaciac:12743');
   if (publicTenureSearch.search?.tenure?.minMonths !== 420 || publicTenureSearch.search?.tenure?.maxMonths !== 431
-    || !publicTenureSearch.items.some((item) => item.source_id === 'law_iaciac:12743' && item.tenure_months === 420)) {
-    throw new Error('PUBLIC_TENURE_SEARCH_FAILED');
+    || publicTenureSearch.total < 1 || !tenureHit || tenureHit.tenure_months !== 420
+    || publicTenureSearch.items.some((item) => !Array.isArray(item.tenure_month_values)
+      || !item.tenure_month_values.some((months) => months >= 420 && months <= 431))) {
+    throw new Error(`PUBLIC_TENURE_SEARCH_FAILED:${JSON.stringify({
+      parsed: publicTenureSearch.search?.tenure ?? null,
+      total: publicTenureSearch.total,
+      found: Boolean(tenureHit),
+      months: tenureHit?.tenure_months ?? null
+    })}`);
   }
   const publicExport = await vault.request('exportData', { scope: 'archive', dataset: 'public', q: '서울남부-2021 판정 제 1371호' });
   const publicExportCsv = Buffer.from(publicExport.base64, 'base64').toString('utf8');

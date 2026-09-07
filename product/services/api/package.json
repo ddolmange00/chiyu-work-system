@@ -15,7 +15,12 @@
     "fastify": "5.12.1",
     "pg": "8.23.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "zod": "4.4.3"
+    "zod": "4.4.3",
+    "@chiyu/case-workbook": "workspace:*"
   },
-  "devDependencies": { "@types/node": "24.13.3", "@types/pg": "8.23.1", "tsx": "4.20.6" }
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "@types/pg": "8.23.1",
+    "tsx": "4.20.6"
+  }
 }

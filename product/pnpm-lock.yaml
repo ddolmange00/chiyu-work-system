@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@chiyu/case-forms':
+        specifier: workspace:*
+        version: link:packages/case-forms
       '@chiyu/contracts':
         specifier: workspace:*
         version: link:packages/contracts
@@ -29,6 +32,15 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@chiyu/archive-query':
+        specifier: workspace:*
+        version: link:../../packages/archive-query
+      '@chiyu/case-forms':
+        specifier: workspace:*
+        version: link:../../packages/case-forms
+      '@chiyu/case-workbook':
+        specifier: workspace:*
+        version: link:../../packages/case-workbook
       '@chiyu/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -73,6 +85,19 @@ importers:
         specifier: 8.2.2
         version: 8.2.2(@types/node@24.13.3)(jiti@2.7.0)(tsx@4.20.6)
 
+  packages/archive-query: {}
+
+  packages/case-forms: {}
+
+  packages/case-workbook:
+    dependencies:
+      '@chiyu/case-forms':
+        specifier: workspace:*
+        version: link:../case-forms
+      xlsx:
+        specifier: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+        version: https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+
   packages/contracts:
     dependencies:
       zod:
@@ -97,6 +122,9 @@ importers:
 
   services/api:
     dependencies:
+      '@chiyu/case-workbook':
+        specifier: workspace:*
+        version: link:../../packages/case-workbook
       '@chiyu/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

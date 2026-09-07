@@ -5,7 +5,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { archiveBodyPartFromDisease, archiveOutcomeDirection, archiveSearchableTenureMonths, parseArchiveDecisionHtml } from '../packages/domain/src/archiveKnowledge.ts';
+import { archiveBodyPartFromDisease, archiveOutcomeDirection, archiveSearchableTenureMonths, archiveClaimantType, claimantOutcomeDirection, decisionOutcomeFromOrder, inferArchiveIssueCodes, parseArchiveDecisionHtml } from '../packages/domain/src/archiveKnowledge.ts';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const productRoot = path.resolve(scriptDir, '..');
@@ -144,8 +144,9 @@ function metadataSummary(record, source, rawTitle) {
   const parts = rawTitle.split(/\s+\/\s+/).map((part) => part.trim()).filter(Boolean);
   const category = compactText(record.disease_group || record.disease_type || record.body_part || '업무상 질병', 100);
   const subject = parts.length > 1 ? `${parts.length}개 신청 상병` : '신청 상병';
-  const outcome = compactText(record.result || record.decision || record['판결유형'], 80);
-  return `${category} ${subject}에 대한 판정자료입니다.${outcome ? ` 판단 결과는 ${outcome}입니다.` : ''}`;
+  // 본문이 없는 자료다. 주문을 읽을 수 없으므로 판단 결과를 말하지 않는다.
+  // 사건명에서 뽑은 값을 「판단 결과」로 쓰면 목록 정보가 결정문처럼 읽힌다.
+  return `${category} ${subject}에 대한 판정자료입니다. 목록 정보만 수집되어 판단 결과는 확인되지 않았습니다.`;
 }
 
 export function inferArchiveBodyPart(record) {
@@ -183,7 +184,27 @@ export function inferArchiveBodyPart(record) {
 }
 
 const favorableReasonPattern = /(?:업무상\s*(?:질병|재해)[^.!?\n]{0,160}?(?:인정(?:되|된|됨|한다|하였|할)|해당한|해당하)|상당인과관계[^.!?\n]{0,120}?(?:있|인정(?:되|된|됨))|업무관련성[^.!?\n]{0,100}?(?:높|인정(?:되|된|됨))|신체부담[^.!?\n]{0,120}?(?:높|상당)|(?:이\s*사건\s*)?처분[^.!?\n]{0,120}?(?:위법|부당|취소되어야|취소한다)|원심(?:판단|판결)[^.!?\n]{0,160}?위법|이유\s*있[^.!?\n]{0,80}?인용|요양[^.!?\n]{0,80}?승인)/;
-const unfavorableReasonPattern = /(?:업무상\s*(?:질병|재해)[^.!?\n]{0,160}?(?:인정하기\s*어렵|볼\s*수\s*없|해당하지\s*않)|상당인과관계[^.!?\n]{0,120}?(?:없|인정하기\s*어렵)|업무관련성[^.!?\n]{0,100}?(?:낮|없)|(?:자료|증거|입증)[^.!?\n]{0,100}?(?:부족|없)|(?:이\s*사건\s*)?처분[^.!?\n]{0,100}?적법|자연경과|퇴행성|기왕증|불승인|부지급|기각|각하)/;
+// 「자연경과 이상으로 악화」는 업무기인성을 인정하는 문구다. 「자연경과적으로 악화」와 정반대인데
+// 낱말만 보고 잡으면 유리한 문장이 불리 칸으로 간다(2026-09-02 검수). 뒤에 「이상」이 오지 않을 때만 센다.
+const unfavorableReasonPattern = /(?:업무상\s*(?:질병|재해)[^.!?\n]{0,160}?(?:인정하기\s*어렵|볼\s*수\s*없|해당하지\s*않)|상당인과관계[^.!?\n]{0,120}?(?:없|인정하기\s*어렵)|업무관련성[^.!?\n]{0,100}?(?:낮|없)|(?:자료|증거|입증)[^.!?\n]{0,100}?(?:부족|없)|(?:이\s*사건\s*)?처분[^.!?\n]{0,100}?적법|자연경과(?![^.!?\n]{0,20}이상)|퇴행성|기왕증|불승인|부지급|기각|각하)/;
+// 사건별 근거가 하나도 없는 정형문이다. 「자주 지는 칸」에 이런 문장이 뜨면 아무 정보도 주지 못한다.
+const boilerplateReasonPattern = /상고심절차에\s*관한\s*특례법|제1심\s*판결의\s*이유|제1심판결의\s*이유|이유\s*기재와\s*같으므로[^.!?\n]{0,20}인용|그대로\s*인용한다|<img|&lt;img|flDownload/;
+
+// 원문이 이미지 스캔뿐인 자료가 있다(재결 층). 태그를 벗기면 남는 글이 없으므로 사유 없음이 된다.
+// 태그가 그대로 화면에 뜨는 것보다 「없음」이 정직하다. 사유·관찰 칸에 들어가기 전 공통으로 거른다.
+function reasonTextOrNull(value, max = 1800) {
+  const stripped = String(value ?? '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&lt;[^&]*&gt;/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stripped || stripped.length < 12) return '';
+  if (boilerplateReasonPattern.test(stripped)) return '';
+  return compactText(stripped, max);
+}
+// 폴백으로 주울 문장은 최소한 쟁점을 말하고 있어야 한다. 사실관계·신원 나열이 근거로 둔갑하는 것을 막는다.
+const issueSignalPattern = /상당인과관계|업무관련성|업무상\s*(?:질병|재해)|신체부담|과로|노출|입증|기왕증|퇴행|처분|승인|인정/;
 const reasoningSignalPattern = /따라서|그러므로|종합하면|종합하여|판단되|사료되|인정되|확인되|볼\s*수\s*(?:있|없)|어렵다|타당하다/;
 
 export function extractArchiveDecisionFactors(decisionReason, decisionOrder, outcome) {
@@ -193,9 +214,11 @@ export function extractArchiveDecisionFactors(decisionReason, decisionOrder, out
     .map((value) => compactText(value, 900)).filter((value) => value.length >= 12);
   const favorable = []; const unfavorable = []; const general = [];
   for (const sentence of sentences) {
+    // 절차 정형문·원문 인용구·HTML 잔재는 근거가 아니다. 어느 칸에도 넣지 않는다.
+    if (boilerplateReasonPattern.test(sentence)) continue;
     if (unfavorableReasonPattern.test(sentence)) unfavorable.push(sentence);
     else if (favorableReasonPattern.test(sentence)) favorable.push(sentence);
-    else if (reasoningSignalPattern.test(sentence)) general.push(sentence);
+    else if (reasoningSignalPattern.test(sentence) && issueSignalPattern.test(sentence)) general.push(sentence);
   }
   const outcomeText = compactText(outcome || decisionOrder, 600);
   const direction = archiveOutcomeDirection(outcomeText);
@@ -236,11 +259,15 @@ export function normalizeArchive(record, filename) {
   const authoritativeStructure = record.structure_version === expectedStructureVersion;
   const parsedDecision = authoritativeStructure || storedWorkProfile?.tenureText || storedWorkProfile?.tenureMonths
     ? null
-    : structureDecisionWork({ decisionOrder, decisionReason, documentSections: record.document_sections, outcome: record.result || record.decision || record['판결유형'], decidedOn });
+    // outcome 을 넘기지 않는다. 결과는 파서가 주문에서 직접 읽는다.
+    : structureDecisionWork({ decisionOrder, decisionReason, documentSections: record.document_sections, outcome: null, decidedOn });
   const normalizedDecisionOrder = longText(parsedDecision?.orderText, 6000) || decisionOrder || null;
   const normalizedDecisionReason = longText(parsedDecision?.reasoningText, 48000) || decisionReason || null;
   const legalCitations = [...new Set([...list(record.legal_citations), ...list(record['참조조문']), ...(parsedDecision?.legalCitations ?? []), ...inferLegalCitations(`${normalizedDecisionOrder ?? ''} ${normalizedDecisionReason ?? ''}`)])].slice(0, 24);
-  const reasonCodes = [...new Set([...list(record.reason_codes), ...(parsedDecision?.reasonCodes ?? []), ...inferReasons(`${normalizedDecisionOrder ?? ''} ${normalizedDecisionReason ?? ''}`)])].slice(0, 24);
+  // 주제만 잡는 기존 코드에 더해, 쟁점별 결론까지 읽은 방향 코드를 함께 저장한다.
+  // 화면의 「자주 지는 칸」은 방향 코드만 센다(주제 코드는 유·불리를 가리지 못한다).
+  const issueCodes = inferArchiveIssueCodes(normalizedDecisionReason ?? '');
+  const reasonCodes = [...new Set([...list(record.reason_codes), ...(parsedDecision?.reasonCodes ?? []), ...inferReasons(`${normalizedDecisionOrder ?? ''} ${normalizedDecisionReason ?? ''}`), ...issueCodes])].slice(0, 32);
   const workProfile = storedWorkProfile ?? parsedDecision?.workProfile ?? null;
   const tenure = inferTenure(record.tenure_text, record.tenure_years, workProfile?.tenureText);
   const numericTenure = Number(record.tenure_months ?? workProfile?.tenureMonths ?? tenure.months);
@@ -251,7 +278,10 @@ export function normalizeArchive(record, filename) {
   const tenureBand = compactText(record.tenure_band, 80) || compactText(workProfile?.tenureBand, 80) || tenure.band;
   const occupation = compactText(record.occupation ?? workProfile?.occupation, 160) || null;
   const bodyPart = inferArchiveBodyPart(record);
-  const decisionFactors = extractArchiveDecisionFactors(normalizedDecisionReason, normalizedDecisionOrder, record.result || record.decision || record['판결유형']);
+  // 유리·불리 사유를 가르는 기준도 주문에서 읽은 결과여야 한다.
+  // 사건명에서 온 값을 쓰면 기각된 건에 「승인 사유」가 채워진다.
+  const resolvedOutcome = decisionOutcomeFromOrder(normalizedDecisionOrder);
+  const decisionFactors = extractArchiveDecisionFactors(normalizedDecisionReason, normalizedDecisionOrder, resolvedOutcome);
   const documentSections = parsedDecision?.sections ?? (Array.isArray(record.document_sections) ? record.document_sections : []);
   const majorDocumentSections = documentSections.filter((section) => section && typeof section === 'object'
     && !['order', 'reasoning', 'references', 'other'].includes(String(section.key ?? '')));
@@ -267,6 +297,8 @@ export function normalizeArchive(record, filename) {
     issue: record.issue ?? record['판시사항'] ?? null,
     conditions: Array.isArray(record.conditions) ? record.conditions : null,
     source_title: record.source_title ?? rawTitle ?? null,
+    // 수집 단계에서 사건명으로 채운 값. 결정이 아니라 청구 취지이므로 outcome 으로 쓰지 않는다.
+    claimed_result: compactText(record.result || record.decision || record['판결유형'], 80) || null,
     occupation,
     tenure_text: tenureText,
     tenure_band: tenureBand,
@@ -287,7 +319,10 @@ export function normalizeArchive(record, filename) {
     disease_group: compactText(record.disease_group, 180) || null,
     claimant_name_status: compactText(record.claimant_name_status, 100) || null,
     body_part: bodyPart,
-    outcome: compactText(record.result || record.decision || record['판결유형'], 80) || null,
+    // 결과는 주문에서만 읽는다. record.result 는 수집 단계에서 사건명으로 채운 값이라
+    // 청구 취지(「○○처분취소」)를 결정으로 착각하게 만든다. 원래 값은 payload 의
+    // claimed_result 로 보존해 화면이 「청구 취지」로 구분해 보여 줄 수 있게 한다.
+    outcome: compactText(resolvedOutcome, 80) || null,
     reason_codes_json: JSON.stringify(reasonCodes),
     reviewed: 0,
     source_url: publicSourceUrl(record, source, rawId),
@@ -303,13 +338,15 @@ export function normalizeArchive(record, filename) {
     tenure_months: tenureMonths,
     tenure_month_values_json: JSON.stringify(tenureMonthValues),
     watch: compactText(record.watch, 1200) || null,
-    why_win: compactText(record.why_win, 1800) || decisionFactors.favorable,
-    why_lose: compactText(record.why_lose, 1800) || decisionFactors.unfavorable,
+    why_win: reasonTextOrNull(record.why_win) || decisionFactors.favorable,
+    why_lose: reasonTextOrNull(record.why_lose) || decisionFactors.unfavorable,
     decision_order: normalizedDecisionOrder,
     decision_reason: normalizedDecisionReason,
     legal_citations_json: JSON.stringify(legalCitations),
     content_status: normalizedDecisionReason || normalizedDecisionOrder ? 'source_extracted' : 'metadata_only',
     card_type: compactText(record.card_type, 120) || null,
+    // 청구인이 재해 근로자인지 사업주인지. 보험료·징수 사건이 상병별 승인률에 섞이면 통계가 오염된다.
+    claimant_type: archiveClaimantType({ title: rawTitle, benefitType: record.benefit_type, sourceType: source, diseaseId: diseaseId(record) }),
     procedure_stage: compactText(record.procedure_stage || record.layer, 120) || null,
     document_sections_json: JSON.stringify(majorDocumentSections),
     work_profile_json: JSON.stringify(workProfile ?? {}),
@@ -324,6 +361,24 @@ export function normalizeArchive(record, filename) {
   };
 }
 
+// 판단 쟁점 색인을 채운다. 전체 재구축과, 이미 만들어 둔 아카이브에 색인만 얹는 경우가 같은 코드를 쓴다.
+// 두 벌로 두면 한쪽만 고쳐지고 나머지가 옛 규칙으로 색인된다.
+function buildReasonIndex(db) {
+  db.exec('DROP INDEX IF EXISTS archive_reason_code_idx');
+  db.exec('DROP INDEX IF EXISTS archive_reason_item_idx');
+  db.exec('DROP INDEX IF EXISTS archive_reason_item_code_idx');
+  db.exec('CREATE TABLE IF NOT EXISTS archive_reason (archive_id TEXT NOT NULL, code TEXT NOT NULL)');
+  db.exec('DELETE FROM archive_reason');
+  db.exec(`INSERT INTO archive_reason(archive_id, code)
+    SELECT a.archive_id, code.value FROM archive_item a, json_each(a.reason_codes_json) code
+    WHERE json_valid(a.reason_codes_json) AND code.value IS NOT NULL AND code.value<>''`);
+  db.exec('CREATE INDEX archive_reason_code_idx ON archive_reason(code, archive_id)');
+  // 조건에 맞는 archive_id 로 쟁점을 모을 때 code 까지 인덱스에서 읽는다.
+  // archive_id 만 있으면 행마다 본문 표를 다시 읽어 149,008건 화면에서 수 초가 걸린다.
+  db.exec('CREATE INDEX archive_reason_item_code_idx ON archive_reason(archive_id, code)');
+  return Number(db.prepare('SELECT COUNT(*) AS count FROM archive_reason').get().count);
+}
+
 const schema = `
   PRAGMA journal_mode=DELETE;
   PRAGMA synchronous=OFF;
@@ -335,7 +390,7 @@ const schema = `
     decided_on TEXT, court TEXT, benefit_type TEXT, license TEXT, collected_at TEXT, occupation TEXT, tenure_band TEXT,
     tenure_text TEXT, tenure_months INTEGER, tenure_month_values_json TEXT NOT NULL DEFAULT '[]', watch TEXT, why_win TEXT,
     why_lose TEXT, decision_order TEXT, decision_reason TEXT, legal_citations_json TEXT NOT NULL DEFAULT '[]',
-    content_status TEXT NOT NULL, card_type TEXT, procedure_stage TEXT, document_sections_json TEXT NOT NULL DEFAULT '[]',
+    content_status TEXT NOT NULL, card_type TEXT, procedure_stage TEXT, claimant_type TEXT, document_sections_json TEXT NOT NULL DEFAULT '[]',
     work_profile_json TEXT NOT NULL DEFAULT '{}', extraction_warnings_json TEXT NOT NULL DEFAULT '[]', structure_version TEXT,
     fetch_status TEXT, source_http_status INTEGER, payload_json TEXT NOT NULL,
     -- 화면 상단 집계가 판단 이유·법령 인용의 유무만 보므로, 본문을 읽지 않도록 표식을 저장한다.
@@ -359,12 +414,15 @@ const schema = `
   -- 근속 개월 검색용 색인 표. 자료 하나가 여러 근속 후보를 가질 수 있다.
   CREATE TABLE archive_tenure_month (archive_id TEXT NOT NULL, months INTEGER NOT NULL);
   CREATE INDEX archive_tenure_month_idx ON archive_tenure_month(months, archive_id);
+  -- 판단 쟁점 색인 표. 이유 코드는 JSON 배열이라 그대로 집계하면 5초가 넘어 화면 필터로 못 쓴다.
+  -- 펼쳐서 색인해 두면 같은 집계가 0.2초로 끝난다.
+  CREATE TABLE archive_reason (archive_id TEXT NOT NULL, code TEXT NOT NULL);
   -- 목록 정렬과 좌측 분류 집계 전용 동반 표. rowid 를 본문 표와 맞춰 전문검색 조인을 그대로 쓴다.
   CREATE TABLE archive_facet (
     rowid_ref INTEGER PRIMARY KEY, archive_id TEXT NOT NULL, source_layer TEXT, source_type TEXT, source_site TEXT,
     title TEXT, disease_id TEXT, body_part TEXT, outcome TEXT, reviewed INTEGER, case_no TEXT,
     decided_on TEXT, collected_at TEXT, benefit_type TEXT, content_status TEXT, card_type TEXT,
-    procedure_stage TEXT, tenure_band TEXT, tenure_months INTEGER, has_reason INTEGER, has_legal INTEGER
+    procedure_stage TEXT, claimant_type TEXT, tenure_band TEXT, tenure_months INTEGER, has_reason INTEGER, has_legal INTEGER
   );
 `;
 
@@ -373,7 +431,7 @@ const columns = [
   'disease_name_ko', 'disease_type', 'disease_group', 'claimant_name_status', 'body_part', 'outcome', 'reason_codes_json',
   'reviewed', 'source_url', 'case_no', 'decided_on', 'court', 'benefit_type', 'license', 'collected_at', 'occupation',
   'tenure_band', 'tenure_text', 'tenure_months', 'tenure_month_values_json', 'watch', 'why_win', 'why_lose', 'decision_order',
-  'decision_reason', 'legal_citations_json', 'content_status', 'card_type', 'procedure_stage', 'document_sections_json',
+  'decision_reason', 'legal_citations_json', 'content_status', 'card_type', 'claimant_type', 'procedure_stage', 'document_sections_json',
   'work_profile_json', 'extraction_warnings_json', 'structure_version', 'fetch_status', 'source_http_status', 'payload_json', 'has_reason', 'has_legal'
 ];
 
@@ -400,7 +458,17 @@ async function importJsonlFile(db, filename, insert, { hash = false } = {}) {
   try {
     for await (const line of input) {
       if (!line.trim()) continue;
-      insert.run(...Object.values(normalizeArchive(JSON.parse(line), filename)));
+      const row = normalizeArchive(JSON.parse(line), filename);
+      // 값을 순서로 넣으므로 레코드의 키 순서와 columns 배열이 어긋나면 엉뚱한 칸에 저장된다.
+      // 개수까지 같으면 오류도 안 나고 조용히 오염되므로 첫 줄에서 순서를 대조한다.
+      if (count === 0) {
+        const keys = Object.keys(row);
+        const mismatch = keys.length !== columns.length
+          ? `개수 ${keys.length} ≠ ${columns.length}`
+          : keys.map((key, index) => (key === columns[index] ? null : `${index}: ${key} ≠ ${columns[index]}`)).filter(Boolean)[0];
+        if (mismatch) throw new Error(`ARCHIVE_COLUMN_ORDER_MISMATCH:${mismatch}`);
+      }
+      insert.run(...Object.values(row));
       count += 1;
     }
     db.exec('COMMIT');
@@ -533,11 +601,16 @@ async function mergeLessons(db, sourceRoot) {
       const source = record.origin === 'jaesim' ? 'law_iaciac' : record.origin === 'jilbyung' ? 'comwel_jilbyung_web' : null;
       if (!source) continue;
       const sourceId = `${source}:${compactText(record.source_id, 180)}`;
-      const current = db.prepare('SELECT reason_codes_json FROM archive_item WHERE source_id=?').get(sourceId);
+      const current = db.prepare('SELECT reason_codes_json,outcome FROM archive_item WHERE source_id=?').get(sourceId);
       if (!current) continue;
       const tenure = inferTenure(record.tenure_text, record.tenure_years);
       const reasonCodes = [...new Set([...JSON.parse(current.reason_codes_json || '[]'), ...list(record.reason_codes)])];
-      update.run(diseaseId(record), compactText(record.body_part, 80), compactText(record.benefit_type, 120), compactText(record.occupation, 160), compactText(record.tenure_band, 80) || tenure.band || '', tenure.text || '', tenure.months, JSON.stringify(tenure.months ? [tenure.months] : []), JSON.stringify(reasonCodes), compactText(record.watch, 1200), compactText(record.why_win, 1800), compactText(record.why_lose, 1800), sourceId);
+      // 학습셋의 이긴/진 이유는 구 시스템이 사건명 기반 결과로 만든 것이다. 방향을 확인하지 않고 덮어쓰면
+      // 이긴 사건에 「진 이유」가 붙는다(2026-09-02 검수 19건, 전부 재결 층). 지금 결과와 맞는 쪽만 넣는다.
+      const direction = claimantOutcomeDirection(current.outcome);
+      const takeWin = direction === 'favorable' || direction === 'partial';
+      const takeLose = direction === 'unfavorable' || direction === 'partial';
+      update.run(diseaseId(record), compactText(record.body_part, 80), compactText(record.benefit_type, 120), compactText(record.occupation, 160), compactText(record.tenure_band, 80) || tenure.band || '', tenure.text || '', tenure.months, JSON.stringify(tenure.months ? [tenure.months] : []), JSON.stringify(reasonCodes), reasonTextOrNull(record.watch, 1200), takeWin ? reasonTextOrNull(record.why_win) : '', takeLose ? reasonTextOrNull(record.why_lose) : '', sourceId);
       matched += 1;
     }
     db.exec('COMMIT');
@@ -592,8 +665,9 @@ export async function buildLocalPublicArchive({
       SELECT a.archive_id, CAST(value.value AS INTEGER)
       FROM archive_item a, json_each(a.tenure_month_values_json) value
       WHERE json_valid(a.tenure_month_values_json) AND CAST(value.value AS INTEGER) BETWEEN 1 AND 960`);
-    db.exec(`INSERT INTO archive_facet(rowid, archive_id, source_layer, source_type, source_site, title, disease_id, body_part, outcome, reviewed, case_no, decided_on, collected_at, benefit_type, content_status, card_type, procedure_stage, tenure_band, tenure_months, has_reason, has_legal)
-      SELECT rowid, archive_id, source_layer, source_type, source_site, title, disease_id, body_part, outcome, reviewed, case_no, decided_on, collected_at, benefit_type, content_status, card_type, procedure_stage, tenure_band, tenure_months, has_reason, has_legal FROM archive_item`);
+    buildReasonIndex(db);
+    db.exec(`INSERT INTO archive_facet(rowid, archive_id, source_layer, source_type, source_site, title, disease_id, body_part, outcome, reviewed, case_no, decided_on, collected_at, benefit_type, content_status, card_type, procedure_stage, claimant_type, tenure_band, tenure_months, has_reason, has_legal)
+      SELECT rowid, archive_id, source_layer, source_type, source_site, title, disease_id, body_part, outcome, reviewed, case_no, decided_on, collected_at, benefit_type, content_status, card_type, procedure_stage, claimant_type, tenure_band, tenure_months, has_reason, has_legal FROM archive_item`);
     db.exec(`
       CREATE INDEX archive_facet_sort_idx ON archive_facet(has_reason DESC, COALESCE(decided_on,collected_at) DESC, title);
       CREATE INDEX archive_facet_stage_idx ON archive_facet(procedure_stage);
@@ -632,7 +706,19 @@ export async function buildLocalPublicArchive({
 }
 
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (invokedDirectly) {
+if (invokedDirectly && process.argv.includes('--reason-index-only')) {
+  // 이미 만들어 둔 아카이브에 판단 쟁점 색인만 얹는다. 4GB를 통째로 다시 만들 이유가 없다.
+  const target = process.env.CHIIYU_PUBLIC_ARCHIVE_OUTPUT || defaultOutput;
+  if (!existsSync(target)) throw new Error(`PUBLIC_ARCHIVE_NOT_FOUND:${target}`);
+  const db = new DatabaseSync(target);
+  try {
+    const started = Date.now();
+    const rows = buildReasonIndex(db);
+    const check = db.prepare('PRAGMA quick_check').get().quick_check;
+    if (check !== 'ok') throw new Error(`PUBLIC_ARCHIVE_QUICK_CHECK_FAILED:${check}`);
+    process.stdout.write(`reason index complete: ${rows.toLocaleString('en-US')} rows in ${Math.round((Date.now() - started) / 1000)}s -> ${target}\n`);
+  } finally { db.close(); }
+} else if (invokedDirectly) {
   const result = await buildLocalPublicArchive({
     sourceRoot: process.env.CHIIYU_PUBLIC_ARCHIVE_SOURCE || defaultSourceRoot,
     output: process.env.CHIIYU_PUBLIC_ARCHIVE_OUTPUT || defaultOutput,

@@ -4,6 +4,7 @@ import { mapLegacyFormValues, summarizeLegacyFormMapping } from '../src/importMa
 const row = {
   sheetName: '근골격계',
   rowNumber: 6,
+  headerRow: 5,
   headers: ['연번', '접수일', '처분결과', '주민번호'],
   displayName: '가명',
   phone: '01012345678',

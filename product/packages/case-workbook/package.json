@@ -1,0 +1,15 @@
+{
+  "name": "@chiyu/case-workbook",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./src/index.d.cts",
+      "default": "./src/index.cjs"
+    }
+  },
+  "types": "./src/index.d.cts",
+  "dependencies": {
+    "@chiyu/case-forms": "workspace:*",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

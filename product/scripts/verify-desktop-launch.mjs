@@ -39,9 +39,12 @@ const commandArgs = useDirectBinary ? ['.'] : [electronCli, '.'];
 
 const screenBudgetMs = Math.max(500, Number(argValue('screen-budget') || 3_000));
 const archiveProbes = [
-  ['첫 진입', { limit: 40 }],
-  ['검색', { q: '어깨 5년', limit: 40 }],
-  ['부위 필터', { bodyPart: '어깨', limit: 40 }]
+  ['첫 진입 목록', { mode: 'results', limit: 40 }],
+  ['첫 진입 분류', { mode: 'compact', limit: 1 }],
+  ['검색 목록', { mode: 'results', q: '어깨 5년', limit: 40 }],
+  ['검색 분류', { mode: 'compact', q: '어깨 5년', limit: 1 }],
+  ['부위 필터 목록', { mode: 'results', bodyPart: '어깨', limit: 40 }],
+  ['부위 필터 분류', { mode: 'compact', bodyPart: '어깨', limit: 1 }]
 ];
 
 /**
