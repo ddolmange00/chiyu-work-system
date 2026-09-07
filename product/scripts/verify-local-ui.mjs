@@ -118,8 +118,8 @@ try {
   const consultationStatus = page.getByLabel('상담 상태');
   await consultationStatus.selectOption('consulted');
   await expect(consultationStatus).toHaveValue('consulted');
-  await consultationStatus.selectOption('scheduled');
-  await expect(consultationStatus).toHaveValue('scheduled');
+  await consultationStatus.selectOption('new');
+  await expect(consultationStatus).toHaveValue('new');
   await consultationStatus.selectOption('consulted');
   await expect(consultationStatus).toHaveValue('consulted');
   await page.getByRole('button', { name: '착수하고 고객·사건 만들기', exact: true }).click();

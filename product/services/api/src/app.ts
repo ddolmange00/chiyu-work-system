@@ -283,7 +283,7 @@ export function buildApp() {
     return withContext(identity, async (client) => {
       const rows = await client.query(`select i.inquiry_id,i.display_name_enc,i.display_alias,i.phone_enc,i.phone_last4,i.consultation_note_enc,i.source,i.occupation_hint,i.disease_hint,
         i.status,i.next_contact_at,i.created_at,a.display_name owner from inquiry i left join actor a on a.actor_id=i.assigned_actor_id
-        where i.status not in ('closed','converted') order by case i.status when 'engagement_review' then 0 when 'new' then 1 when 'scheduled' then 2 else 3 end,i.created_at desc`);
+        where i.status not in ('closed','converted') order by case i.status when 'engagement_review' then 0 when 'new' then 1 else 2 end,i.created_at desc`);
       return { items: rows.rows.map((row) => presentInquiry(identity, row)) };
     });
   });
@@ -356,7 +356,7 @@ export function buildApp() {
   app.patch('/v1/inquiries/:id/status', async (request) => {
     const identity = requestIdentity(request);
     const { id } = IdParam.parse(request.params);
-    const body = z.object({ status: z.enum(['scheduled','consulted','engagement_review','not_engaged','closed']) }).parse(request.body);
+    const body = z.object({ status: z.enum(['new','consulted','engagement_review','not_engaged','closed']) }).parse(request.body);
     return withContext(identity, async (client) => {
       const row = await client.query("update inquiry set status=$1,updated_at=now() where inquiry_id=$2 and status not in ('converted','closed') returning inquiry_id,status", [body.status, id]);
       if (!row.rowCount) {

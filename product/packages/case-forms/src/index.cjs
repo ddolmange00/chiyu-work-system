@@ -24,25 +24,6 @@ const common = [
   field('case.memo','사건 비고','long_text','메모',{sourceHeader:'비고',analysisAllowed:false,legalTags:['sensitive_data']})
 ];
 
-const assessment = [
-  field('assessment.target_stage','검토 대상 단계','code','결과 가능성 검토',{options:['최초 신청','심사·재심사','행정소송'],analysisAllowed:true,llmAllowed:true,legalTags:[]}),
-  field('assessment.diagnosis_direction','상병 진단 판단','code','결과 가능성 검토',{options:['유리','중립','불리','미확인'],analysisAllowed:true,llmAllowed:true}),
-  field('assessment.diagnosis_evidence','상병 진단 근거','long_text','결과 가능성 검토',{placeholder:'상병명, 검사·영상, 전문의 소견을 개인정보 없이 기록',analysisAllowed:true,llmAllowed:true}),
-  field('assessment.work_exposure_direction','업무·노출 판단','code','결과 가능성 검토',{options:['유리','중립','불리','미확인'],analysisAllowed:true,llmAllowed:true}),
-  field('assessment.work_exposure_evidence','업무·노출 근거','long_text','결과 가능성 검토',{placeholder:'직력, 반복·중량·자세, 소음·분진·유해물질의 기간과 강도',analysisAllowed:true,llmAllowed:true}),
-  field('assessment.timeline_direction','시간적 연관성 판단','code','결과 가능성 검토',{options:['유리','중립','불리','미확인'],analysisAllowed:true,llmAllowed:true}),
-  field('assessment.timeline_evidence','발병·악화 시간선 근거','long_text','결과 가능성 검토',{analysisAllowed:true,llmAllowed:true}),
-  field('assessment.medical_direction','의학·검사자료 판단','code','결과 가능성 검토',{options:['유리','중립','불리','미확인'],analysisAllowed:true,llmAllowed:true}),
-  field('assessment.medical_evidence','의학·검사자료 근거','long_text','결과 가능성 검토',{analysisAllowed:true,llmAllowed:true}),
-  field('assessment.corroboration_direction','보강자료 판단','code','결과 가능성 검토',{options:['유리','중립','불리','미확인'],analysisAllowed:true,llmAllowed:true}),
-  field('assessment.corroboration_evidence','현장·동료·문서 보강자료','long_text','결과 가능성 검토',{placeholder:'근무표, 작업환경, 동료 진술, CCTV 등',analysisAllowed:true,llmAllowed:true}),
-  field('assessment.alternative_direction','업무 외 원인 판단','code','결과 가능성 검토',{options:['유리','중립','불리','미확인'],analysisAllowed:true,llmAllowed:true}),
-  field('assessment.alternative_evidence','기왕증·업무 외 원인 검토','long_text','결과 가능성 검토',{analysisAllowed:true,llmAllowed:true}),
-  field('assessment.adverse_evidence','상대방이 지적할 불리한 사실','long_text','결과 가능성 검토',{analysisAllowed:true,llmAllowed:true}),
-  field('assessment.legal_fit_direction','질병별 인정기준 판단','code','결과 가능성 검토',{options:['유리','중립','불리','미확인'],analysisAllowed:true,llmAllowed:true}),
-  field('assessment.legal_fit_evidence','질병별 인정기준 부합 근거','long_text','결과 가능성 검토',{analysisAllowed:true,llmAllowed:true})
-];
-
 const archiveRecord = [
   field('archive.procedure_stage','판단이 나온 절차 단계','code','판단 아카이브 기록',{options:['최초 신청','질병판정','심사','재심사','행정소송','사건 운영'],requiredAt:'case_close',sensitivityTier:'C',analysisAllowed:true,llmAllowed:true,legalTags:[],description:'공공 판례·판정례와 같은 절차 축으로 비교합니다.'}),
   field('archive.outcome','최종 처분·판단 결과','code','판단 아카이브 기록',{options:['인정','일부인정','변경인정','취소','일부취소','불인정','불승인','부지급','기각','각하','파기환송','기타'],requiredAt:'case_close',sensitivityTier:'C',analysisAllowed:true,llmAllowed:true,legalTags:[],description:'결과를 저장하면 비식별 자체 아카이브 기록이 생성됩니다.'}),
@@ -68,7 +49,7 @@ const claims = Array.from({length:10},(_,index)=>field(`benefit.claim_${index+1}
 
 const forms = [
   {
-    schemaId:'case.hearing',title:'난청 사건 관리',diseaseId:'hl',sourceSheet:'난청',fields:[...protectedIdentity,...common,...assessment,...archiveRecord,
+    schemaId:'case.hearing',title:'난청 사건 관리',diseaseId:'hl',sourceSheet:'난청',fields:[...protectedIdentity,...common,...archiveRecord,
       field('hearing.first_hospital','초진병원','short_text','검사·특진',{sourceHeader:'초진병원'}),
       field('hearing.first_exam_date','1차 초진','date','검사·특진',{sourceHeader:'1차 초진'}),
       field('hearing.special_hospital','특진병원','short_text','검사·특진',{sourceHeader:'특진병원'}),
@@ -89,7 +70,7 @@ const forms = [
       field('decision.date','처분일자','date','처분',{sourceHeader:'처분일자',legalTags:[]})]
   },
   {
-    schemaId:'case.musculoskeletal',title:'근골격계 사건 관리',diseaseId:'msk',sourceSheet:'근골격계',fields:[...protectedIdentity,...common,...assessment,...archiveRecord,
+    schemaId:'case.musculoskeletal',title:'근골격계 사건 관리',diseaseId:'msk',sourceSheet:'근골격계',fields:[...protectedIdentity,...common,...archiveRecord,
       field('investigation.kind','전문조사·지사조사','short_text','조사',{sourceHeader:'전문조사/지사조사'}),
       field('investigation.request_date','조사·진찰요구서','date','조사',{sourceHeader:'전문조사 / 진찰요구서'}),
       field('investigation.schedule','조사 일정','date','조사',{sourceHeader:'전문조사 / 일정'}),
@@ -111,7 +92,7 @@ const forms = [
       field('benefit.claim_cycle','청구주기','short_text','보험급여',{sourceHeader:'청구주기',legalTags:[]}),...claims]
   },
   {
-    schemaId:'case.pneumoconiosis',title:'진폐최초 사건 관리',diseaseId:'pneu',sourceSheet:'진폐최초',fields:[...protectedIdentity,...common,...assessment,...archiveRecord,
+    schemaId:'case.pneumoconiosis',title:'진폐최초 사건 관리',diseaseId:'pneu',sourceSheet:'진폐최초',fields:[...protectedIdentity,...common,...archiveRecord,
       field('pneu.first_hospital','초진병원','short_text','초진·정밀',{sourceHeader:'초진병원'}),
       field('pneu.first_date','초진일자','date','초진·정밀',{sourceHeader:'초진일자'}),
       field('pneu.precision_schedule','정밀일정','date','초진·정밀',{sourceHeader:'정밀일정'}),
@@ -125,7 +106,7 @@ const forms = [
       field('pneu.retry_date','재진행 가능일자','date','재검',{sourceHeader:'재진행 가능일자',legalTags:[]})]
   },
   {
-    schemaId:'case.copd',title:'COPD 사건 관리',diseaseId:'copd',sourceSheet:'COPD',fields:[...protectedIdentity,...common,...assessment,...archiveRecord,
+    schemaId:'case.copd',title:'COPD 사건 관리',diseaseId:'copd',sourceSheet:'COPD',fields:[...protectedIdentity,...common,...archiveRecord,
       field('copd.first_hospital','초진병원','short_text','검사·특진',{sourceHeader:'초진병원'}),
       field('copd.first_date','초진일자','date','검사·특진',{sourceHeader:'초진일자'}),
       field('copd.special_hospital','특진병원','short_text','검사·특진',{sourceHeader:'특진병원'}),
@@ -145,7 +126,7 @@ const forms = [
     // 직업성 암은 노출 물질·노출 기간·잠복기 세 가지로 인정 여부가 갈린다(시행령 별표3 제6호).
     // 공통 블록(조사·질판위·처분·요양)은 근골격계와 같은 열 이름을 쓴다 —
     // 노무사님이 쓰던 열 이름 습관 그대로 직업성 암 시트를 만들어도 그대로 읽히게 한다.
-    schemaId:'case.occupational_cancer',title:'직업성 암 사건 관리',diseaseId:'ca',sourceSheet:'직업성 암',fields:[...protectedIdentity,...common,...assessment,...archiveRecord,
+    schemaId:'case.occupational_cancer',title:'직업성 암 사건 관리',diseaseId:'ca',sourceSheet:'직업성 암',fields:[...protectedIdentity,...common,...archiveRecord,
       field('cancer.case_name','사건명','short_text','상병·노출',{sourceHeader:'사건명'}),
       field('cancer.diagnosis','상병명','short_text','상병·노출',{sourceHeader:'상병명'}),
       field('cancer.primary_site','원발 부위','short_text','상병·노출',{sourceHeader:'원발부위'}),
@@ -181,7 +162,7 @@ const forms = [
       field('benefit.claim_cycle','청구주기','short_text','보험급여',{sourceHeader:'청구주기',legalTags:[]}),...claims]
   },
   {
-    schemaId:'case.other',title:'기타 재해 사건 관리',diseaseId:'acc',sourceSheet:'기타',fields:[...protectedIdentity,...common,...assessment,...archiveRecord,
+    schemaId:'case.other',title:'기타 재해 사건 관리',diseaseId:'acc',sourceSheet:'기타',fields:[...protectedIdentity,...common,...archiveRecord,
       field('other.case_kind','사건종류','code','사건 기본',{sourceHeader:'사건종류'}),
       field('protected.cms_enabled','CMS 여부','boolean','보호정보',{sourceHeader:'CMS여부',sensitivityTier:'B1',analysisAllowed:false,legalTags:['financial_data']}),
       field('protected.bank','은행','short_text','보호정보',{sourceHeader:'은행',sensitivityTier:'B1',analysisAllowed:false,legalTags:['financial_data']}),
@@ -209,7 +190,7 @@ const forms = [
 ];
 
 function buildDefaultForms() {
-  return forms.map((form)=>({...form,version:3,status:'published',templateKind:'disease_case'}));
+  return forms.map((form)=>({...form,version:4,status:'published',templateKind:'disease_case'}));
 }
 
 module.exports = { buildDefaultForms };

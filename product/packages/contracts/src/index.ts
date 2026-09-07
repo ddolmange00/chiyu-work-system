@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const RoleSchema = z.enum(['owner', 'staff', 'reviewer']);
-export const InquiryStatusSchema = z.enum(['new', 'scheduled', 'consulted', 'engagement_review', 'converted', 'not_engaged', 'closed']);
+export const InquiryStatusSchema = z.enum(['new', 'consulted', 'engagement_review', 'converted', 'not_engaged', 'closed']);
 export const DiseaseIdSchema = z.enum(['msk', 'hl', 'cva', 'pneu', 'copd', 'ca', 'acc', 'mh']);
 const KoreanMobileSchema = z.string().trim().transform((value) => value.replace(/\D/g, '')).pipe(z.string().regex(/^010\d{8}$/));
 export const AgeBandSchema = z.enum(['20대 이하', '30대', '40대', '50대', '60대', '70대 이상', '미확인']);

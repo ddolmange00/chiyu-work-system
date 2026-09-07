@@ -159,7 +159,7 @@ describe('localVault core workflow', () => {
     const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
 
     const inquiry = await vault.request('createInquiry', { idempotencyKey: 'status-inquiry', body: { displayName: '상태전이고객', phone: '010-4444-5555', source: '워킹' } }) as { inquiryId: string };
-    for (const status of ['consulted', 'scheduled', 'consulted', 'engagement_review', 'consulted', 'new', 'not_engaged', 'consulted']) {
+    for (const status of ['consulted', 'new', 'consulted', 'engagement_review', 'consulted', 'new', 'not_engaged', 'consulted']) {
       await vault.request('setInquiryStatus', { id: inquiry.inquiryId, body: { status } });
       const items = (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items;
       expect(items[0]?.status).toBe(status);
@@ -248,6 +248,45 @@ describe('localVault core workflow', () => {
 
     // 숫자가 아닌 값은 조용히 0 으로 만들지 않고 거절한다.
     await expect(vault.request('updateCase', { id: converted.caseId, body: { title: '어깨 검토', fee: { retainer: '백만원' } } })).rejects.toThrow('착수금');
+    vault.close();
+  });
+
+  // 「상담 예정」은 상태에서 뺐다(2026-09-08 요청). 새로 넣을 수도 없고, 이미 있던 것은 「새 문의」로 돌아온다.
+  it('rejects the removed scheduled status and moves old rows back to new', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const key = randomBytes(32);
+    const createVault = () => openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => Buffer.from(key) } });
+    let vault: LocalVault = await createVault();
+
+    const inquiry = await vault.request('createInquiry', { idempotencyKey: 'gone-status', body: { displayName: '예정고객', phone: '010-7777-8888', source: '워킹' } }) as { inquiryId: string };
+    await expect(vault.request('setInquiryStatus', { id: inquiry.inquiryId, body: { status: 'scheduled' } })).rejects.toThrow();
+    const databasePath = vault.status().databasePath;
+    vault.close();
+
+    // 예전 금고를 흉내 낸다 — 그 시절 상태값을 직접 써 넣고 이관 표시를 되돌린다.
+    const legacy = new DatabaseSync(databasePath);
+    legacy.exec("UPDATE inquiry SET status='scheduled'; UPDATE local_meta SET value='2' WHERE key='schema_version'");
+    legacy.close();
+
+    vault = await createVault();
+    const items = (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items;
+    expect(items[0]?.status).toBe('new');
+    vault.close();
+  });
+
+  // 사건 관리 양식에서 「결과 가능성 검토」 절을 뺐다(2026-09-08 판정). 칸이 하나도 남지 않아야 한다.
+  it('publishes disease forms without the outcome-review section', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    const template = await vault.request('formTemplates', { diseaseId: 'msk' }) as { selected: { groups: string[]; fields: Array<Record<string, unknown>> } };
+    expect(template.selected.groups).not.toContain('결과 가능성 검토');
+    expect(template.selected.fields.some((item) => String(item.fieldKey).startsWith('assessment.'))).toBe(false);
+    // 남아 있어야 하는 절까지 함께 지우지 않았는지 본다.
+    expect(template.selected.groups).toContain('판단 아카이브 기록');
+    expect(template.selected.groups).toContain('사건 기본');
     vault.close();
   });
 });

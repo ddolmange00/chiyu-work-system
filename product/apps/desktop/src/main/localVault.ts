@@ -73,7 +73,8 @@ type LocalArchiveSearchEvidence = { kind: 'tenure' | 'occupation' | 'text'; head
 const officeId = 'local-office';
 const actorId = 'local-owner';
 const ownerName = '대표';
-const allowedInquiryStatuses = new Set(['new', 'scheduled', 'consulted', 'engagement_review', 'converted', 'not_engaged', 'closed']);
+// 「상담 예정」은 2026-09-08 사무소 요청으로 상태에서 뺐다. 상담 전이면 「새 문의」다.
+const allowedInquiryStatuses = new Set(['new', 'consulted', 'engagement_review', 'converted', 'not_engaged', 'closed']);
 const archiveSiteMeta: Record<string, { label: string; host: string }> = {
   comwel_disease: { label: '근로복지공단 질병판정서', host: 'jilbyungcase.comwel.or.kr' },
   comwel_review: { label: '근로복지공단 심사결정서', host: 'simsacase.comwel.or.kr' },
@@ -448,8 +449,7 @@ class SqliteLocalVault implements LocalVault {
 
   private migrateLocalSchema(): void {
     const version = Number((this.db.prepare("SELECT value FROM local_meta WHERE key='schema_version'").get() as Record<string, unknown> | undefined)?.value ?? 1);
-    if (version >= 2) return;
-    this.transaction(() => {
+    if (version < 2) this.transaction(() => {
       const rows = this.db.prepare("SELECT archive_id,tenure_text,work_profile_json FROM office_archive WHERE tenure_text IS NOT NULL AND tenure_text<>'' AND (tenure_months IS NULL OR tenure_month_values_json='[]')").all() as Record<string, unknown>[];
       const update = this.db.prepare('UPDATE office_archive SET tenure_text=?,tenure_band=?,tenure_months=?,tenure_month_values_json=?,work_profile_json=?,updated_at=? WHERE archive_id=?');
       for (const row of rows) {
@@ -458,6 +458,12 @@ class SqliteLocalVault implements LocalVault {
         update.run(tenure.text, tenure.band, tenure.months, JSON.stringify(tenure.monthValues), JSON.stringify({ ...currentProfile, ...localTenureWorkProfile(tenure) }), nowIso(), row.archive_id as string);
       }
       this.db.prepare("UPDATE local_meta SET value='2' WHERE key='schema_version'").run();
+    });
+    // 「상담 예정」 상태를 없앴다(2026-09-08 사무소 요청). 이미 그 상태인 문의는 아직 상담 전이므로
+    // 「새 문의」로 되돌린다. 예약 자체는 일정에 남아 있어 잃는 것이 없다.
+    if (version < 3) this.transaction(() => {
+      this.db.prepare("UPDATE inquiry SET status='new',updated_at=? WHERE status='scheduled'").run(nowIso());
+      this.db.prepare("UPDATE local_meta SET value='3' WHERE key='schema_version'").run();
     });
   }
 
@@ -874,7 +880,7 @@ class SqliteLocalVault implements LocalVault {
       .map((item) => ({ ...item, task_kind: 'case' as const, task_due_at: item.due_at ?? null }));
 
     // 회신 약속이 있으면 그 시각이, 없으면 접수 순서가 기준이다.
-    const waiting = new Set(['new', 'scheduled', 'consulted', 'engagement_review']);
+    const waiting = new Set(['new', 'consulted', 'engagement_review']);
     const inquiries = this.inquiries().items
       .filter((item) => waiting.has(String(item.status)))
       .filter((item) => dueSoon(item.next_contact_at))

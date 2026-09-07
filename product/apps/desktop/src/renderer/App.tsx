@@ -20,13 +20,13 @@ type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'|'review
 type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
 type CaseRow = {case_id:string;title:string;disease_id:string;stage:string;next_action?:string;due_at?:string;agreement_at:string;intake_at:string;customer_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;owner:string};
 
-const statusLabels:Record<string,string>={new:'새 문의',scheduled:'상담 예정',consulted:'상담 완료',engagement_review:'착수 검토',converted:'착수 전환',not_engaged:'미착수',closed:'종료',posted:'게시 중',reserved:'예약',available:'공석',expired:'만료',review:'검토 대기',overdue:'기한 경과',urgent:'임박',planned:'예정',due:'미수',paid:'수납 완료',refunded:'환불',active:'정상',completed:'완료'};
+const statusLabels:Record<string,string>={new:'새 문의',consulted:'상담 완료',engagement_review:'착수 검토',converted:'착수 전환',not_engaged:'미착수',closed:'종료',posted:'게시 중',reserved:'예약',available:'공석',expired:'만료',review:'검토 대기',overdue:'기한 경과',urgent:'임박',planned:'예정',due:'미수',paid:'수납 완료',refunded:'환불',active:'정상',completed:'완료'};
 const diseaseLabels:Record<string,string>={msk:'근골격계',hl:'소음성 난청',cva:'뇌심혈관',pneu:'진폐',copd:'COPD',ca:'직업성 암',acc:'업무상 사고·기타',mh:'정신질환'};
 // 유입 경로 보기는 새 문의 폼과 수정 폼이 같아야 한다. 한 곳에서만 고친다.
 const inquirySources=['온라인','네이버 검색','소개','광고','현수막','워킹','기타'];
 const REFERRAL_SOURCE='소개';
 // 문의가 밟는 상태. 착수 전환(converted)은 사건이 실제로 생겼다는 뜻이라 손으로 고르지 않는다.
-const inquiryStatusChoices=['new','scheduled','consulted','engagement_review','not_engaged','closed'];
+const inquiryStatusChoices=['new','consulted','engagement_review','not_engaged','closed'];
 type CaseStageRow={stage:string;count:number|string};
 type CaseStageGroupId='intake'|'review'|'decision'|'appeal'|'other';
 const caseStageGroups:Array<{id:CaseStageGroupId;label:string;description:string}>=[
@@ -603,7 +603,7 @@ function Consultations({onNew,onOpen,onEngagement}:{onNew:()=>void;onOpen:(item:
   if(loading)return<Loading/>;if(error)return<ErrorState error={error} retry={()=>location.reload()}/>;
   const items=data!.items.filter(i=>filter==='all'||i.status===filter);
   return <><PageTitle title="문의·상담" description="상담 단계와 정식 착수 뒤 고객·사건을 명확히 분리합니다." actions={<Button icon={<Plus/>} onClick={onNew}>새 문의 받기</Button>}/>
-    <section className="surface"><div className="table-toolbar"><div className="segmented">{[['all','전체'],['new','새 문의'],['scheduled','상담 예정'],['consulted','상담 완료'],['engagement_review','착수 검토'],['not_engaged','미착수']].map(([id,label])=>{const count=id==='all'?data!.items.length:data!.items.filter(i=>i.status===id).length;return <button key={id} className={filter===id?'active':''} onClick={()=>setFilter(id??'all')}>{label}<em>{count}</em></button>})}</div><span>{items.length}건 · 내부망 실명 표시</span></div>
+    <section className="surface"><div className="table-toolbar"><div className="segmented">{[['all','전체'],['new','새 문의'],['consulted','상담 완료'],['engagement_review','착수 검토'],['not_engaged','미착수']].map(([id,label])=>{const count=id==='all'?data!.items.length:data!.items.filter(i=>i.status===id).length;return <button key={id} className={filter===id?'active':''} onClick={()=>setFilter(id??'all')}>{label}<em>{count}</em></button>})}</div><span>{items.length}건 · 내부망 실명 표시</span></div>
     <div className="table-scroll"><table><thead><tr><th>문의자</th><th>문의 개요</th><th>유입</th><th>상담 단계</th><th>문의일</th><th>다음 일정·담당</th><th/></tr></thead><tbody>{items.map(item=><tr key={item.inquiry_id}><td><strong>{visibleName(item)}</strong><small>{visiblePhone(item)}</small></td><td>{diseaseLabels[item.disease_hint??'']??'유형 확인 전'}<small>{item.occupation_hint??'직종 미입력'}</small></td><td>{item.source}{item.referrer_name&&<small>{item.referrer_name} 소개</small>}</td><td><Status value={item.status}/></td><td><strong>{formatShortDate(item.created_at)}</strong><small>{elapsedLabel(item.created_at)}</small></td><td>{formatDate(item.next_contact_at)}<small>{item.owner??'미배정'}</small></td><td>{item.status==='engagement_review'?<button className="engagement-cta" onClick={()=>onEngagement(item)}><span>고객·사건 만들기</span><ArrowRight/></button>:<button className="row-action" onClick={()=>onOpen(item)}>상담 열기 <ChevronRight/></button>}</td></tr>)}</tbody></table></div></section></>;
 }
 
