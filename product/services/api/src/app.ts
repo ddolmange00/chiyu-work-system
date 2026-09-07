@@ -1200,5 +1200,33 @@ export function buildApp() {
     return result.rows[0];
   });
 
+  // 퇴사 처리 — 사람을 막고 그 사람의 모든 기기를 한 번에 끊는다.
+  // 기기를 하나씩 폐기하면 빠뜨린 하나로 계속 들어올 수 있어 한 동작으로 묶는다.
+  app.post('/v1/actors/:id/deactivate', async (request) => {
+    const identity = requestIdentity(request); requireOwner(identity);
+    const { id } = IdParam.parse(request.params);
+    const { reason } = z.object({ reason: z.string().trim().min(2).max(200) }).parse(request.body ?? {});
+    if (id === identity.actorId) throw new AppError(409, 'CONFLICT', '본인 계정은 이 화면에서 막을 수 없습니다.');
+
+    return withContext(identity, async (client) => {
+      const target = await client.query('select actor_id,role,active,display_name from actor where actor_id=$1 and office_id=$2', [id, identity.officeId]);
+      if (!target.rowCount) throw new AppError(404, 'NOT_FOUND', '직원을 찾을 수 없습니다.');
+      if (!target.rows[0].active) throw new AppError(409, 'CONFLICT', '이미 막힌 계정입니다.');
+      // 운영자를 다 막으면 아무도 새 기기를 승인할 수 없다. 마지막 한 명은 남긴다.
+      if (target.rows[0].role === 'owner') {
+        const owners = await client.query(`select count(*)::int c from actor where office_id=$1 and role='owner' and active`, [identity.officeId]);
+        if (owners.rows[0].c <= 1) throw new AppError(409, 'CONFLICT', '마지막 운영자는 막을 수 없습니다. 다른 운영자를 먼저 지정하십시오.');
+      }
+
+      await client.query('update actor set active=false where actor_id=$1 and office_id=$2', [id, identity.officeId]);
+      const devices = await client.query(
+        `update device set status='revoked' where actor_id=$1 and office_id=$2 and status<>'revoked' returning device_id,name`,
+        [id, identity.officeId]
+      );
+      await writeAudit(client, identity, request.id, 'actor.deactivate', 'actor', id, reason);
+      return { actor_id: id, display_name: target.rows[0].display_name, revoked_devices: devices.rows };
+    });
+  });
+
   return app;
 }

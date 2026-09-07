@@ -39,7 +39,9 @@ try {
   await client.query('insert into office(office_id,name) values($1,$2) on conflict do nothing', [ids.office, '치유 노무사사무소 데모']);
   for (const actor of [
     [ids.owner, '김치유 대표', 'owner'], [ids.staff, '최하늘 실무자', 'staff'], [ids.reviewer, '윤가람 검수자', 'reviewer']
-  ]) await client.query('insert into actor(actor_id,office_id,display_name,role) values($1,$2,$3,$4) on conflict do nothing', [actor[0], ids.office, actor[1], actor[2]]);
+    // 시드는 「정해진 상태로 되돌리는 일」이다. do nothing 이면 한 번 어긋난 값이 영영 안 고쳐진다.
+  ]) await client.query(`insert into actor(actor_id,office_id,display_name,role,active) values($1,$2,$3,$4,true)
+    on conflict (actor_id) do update set display_name=excluded.display_name,role=excluded.role,active=true`, [actor[0], ids.office, actor[1], actor[2]]);
 
   const devices = [
     [ids.ownerDevice, ids.owner, '대표 노트북', process.env.DEMO_DEVICE_TOKEN, 'active', 'office'],
@@ -47,7 +49,9 @@ try {
     [ids.pendingDevice, ids.staff, '새 테스트 노트북', 'chiyu-demo-pending-device-2026', 'pending', 'unknown']
   ];
   for (const row of devices) await client.query(`insert into device(device_id,office_id,actor_id,name,token_hash,status,network_zone,last_seen_at)
-    values($1,$2,$3,$4,$5,$6,$7,now()) on conflict do nothing`, [row[0], ids.office, row[1], row[2], tokenHash(String(row[3])), row[4], row[5]]);
+    values($1,$2,$3,$4,$5,$6,$7,now())
+    on conflict (device_id) do update set status=excluded.status,actor_id=excluded.actor_id,token_hash=excluded.token_hash`,
+    [row[0], ids.office, row[1], row[2], tokenHash(String(row[3])), row[4], row[5]]);
 
   const inquiries = [
     ['40000000-0000-4000-8000-000000000001','이도윤','010-2457-7314','온라인','용접공','msk','착수 검토','engagement_review','2026-08-21T07:30:00Z',ids.owner,'어깨 통증과 반복작업 상담'],
