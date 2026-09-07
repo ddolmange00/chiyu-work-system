@@ -48,7 +48,9 @@ export class LocalVaultError extends Error {
 }
 
 // 소개자명은 실제 사람 이름이라 유입 경로 문자열이 아니라 암호화 blob에 둔다.
-type PrivateInquiry = { displayName: string; phone: string; consultationNote?: string; referrerName?: string };
+// sourceDetail 은 경로마다 뜻이 다르다 — 지인소개면 소개자, 영업이면 영업사원, 홍보면 어떤 홍보인지.
+// 사람 이름이 들어올 수 있어 평문 컬럼이 아니라 A층 암호문에 둔다. referrerName 은 그 이전 이름이다.
+type PrivateInquiry = { displayName: string; phone: string; consultationNote?: string; referrerName?: string; sourceDetail?: string; diseaseDetail?: string };
 type PrivateCustomer = {
   legalName: string;
   phone: string;
@@ -92,7 +94,7 @@ const schema = `
   CREATE TABLE IF NOT EXISTS local_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS inquiry(
     inquiry_id TEXT PRIMARY KEY, display_alias TEXT NOT NULL, private_enc TEXT NOT NULL, phone_last4 TEXT NOT NULL,
-    source TEXT NOT NULL, occupation_hint TEXT, disease_hint TEXT, status TEXT NOT NULL, next_contact_at TEXT,
+    source TEXT NOT NULL, occupation_hint TEXT, disease_hint TEXT, status TEXT NOT NULL, next_contact_at TEXT, received_at TEXT,
     owner TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, converted_case_id TEXT,
     deleted_at TEXT, delete_reason TEXT
   );
@@ -211,6 +213,17 @@ function readCaseFee(value: unknown): CaseFee | undefined {
 function optionalString(value: unknown, max = 4000): string | undefined {
   const text = String(value ?? '').trim();
   return text ? text.slice(0, max) : undefined;
+}
+/**
+ * 접수 날짜. 화면은 「2026-09-08」처럼 날짜만 준다. 날짜만 오면 그 날 0시로 읽는다.
+ * 어제 받은 문의를 오늘 입력하는 일이 있어 손으로 고칠 수 있어야 한다.
+ */
+function parseReceivedAt(value: unknown): string | null {
+  const text = optionalString(value, 40);
+  if (!text) return null;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00`) : new Date(text);
+  if (Number.isNaN(date.valueOf())) throw new LocalVaultError('VALIDATION_FAILED', '접수 날짜 형식을 확인해 주세요.');
+  return date.toISOString();
 }
 function objectValue(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -368,6 +381,8 @@ const defaultForm = {
 const defaultForms = buildDefaultForms();
 const diseaseFormsBySchema = new Map(defaultForms.map((form) => [form.schemaId, form]));
 const diseaseFormByDisease = new Map(defaultForms.map((form) => [form.diseaseId, form]));
+const otherDiseaseForm = diseaseFormByDisease.get('acc');
+if (otherDiseaseForm) diseaseFormByDisease.set('etc', otherDiseaseForm);
 
 // 사무소가 고친 부분(이름·폭·순서·숨김·추가 칸)을 기본 양식 위에 얹는다.
 // 화면은 완성된 양식만 받는다 — 겹치는 규칙이 화면에도 있으면 두 곳이 어긋난다.
@@ -465,6 +480,31 @@ class SqliteLocalVault implements LocalVault {
       this.db.prepare("UPDATE inquiry SET status='new',updated_at=? WHERE status='scheduled'").run(nowIso());
       this.db.prepare("UPDATE local_meta SET value='3' WHERE key='schema_version'").run();
     });
+    // 유입 경로를 사무소가 부르는 이름으로 맞춘다(2026-09-08). 옛 이름이 담고 있던 정보는
+    // 세부 칸으로 옮겨 잃지 않는다 — 「네이버 검색」이었다는 사실이 「온라인」에 묻히면 안 된다.
+    // 접수 날짜 칸도 이때 만든다. 옛 문의는 만든 시각을 접수 날짜로 삼는다.
+    if (version < 4) this.transaction(() => {
+      const columns = this.db.prepare('PRAGMA table_info(inquiry)').all() as Record<string, unknown>[];
+      if (!columns.some((column) => String(column.name) === 'received_at')) this.db.exec('ALTER TABLE inquiry ADD COLUMN received_at TEXT');
+      this.db.prepare('UPDATE inquiry SET received_at=created_at WHERE received_at IS NULL').run();
+      const sourceMoves: Record<string, { source: string; detail?: string }> = {
+        '소개': { source: '지인소개' },
+        '네이버 검색': { source: '온라인', detail: '네이버 검색' },
+        '광고': { source: '홍보', detail: '광고' },
+        '현수막': { source: '홍보', detail: '현수막' }
+      };
+      const rows = this.db.prepare('SELECT inquiry_id,source,private_enc FROM inquiry').all() as Record<string, unknown>[];
+      const update = this.db.prepare('UPDATE inquiry SET source=?,private_enc=? WHERE inquiry_id=?');
+      for (const row of rows) {
+        const id = String(row.inquiry_id);
+        const move = sourceMoves[String(row.source)];
+        const value = this.decrypt<PrivateInquiry>(row.private_enc, `inquiry|${id}|private`);
+        const detail = value.sourceDetail ?? move?.detail ?? value.referrerName;
+        if (!move && detail === value.sourceDetail) continue;
+        update.run(move?.source ?? String(row.source), this.encrypt({ ...value, sourceDetail: detail }, `inquiry|${id}|private`), id);
+      }
+      this.db.prepare("UPDATE local_meta SET value='4' WHERE key='schema_version'").run();
+    });
   }
 
   private encrypt(value: unknown, aad: string): string { return encryptLocalValue(this.key, value, aad); }
@@ -498,7 +538,10 @@ class SqliteLocalVault implements LocalVault {
 
   private presentInquiry(row: Record<string, unknown>): Record<string, unknown> {
     const value = this.decrypt<PrivateInquiry>(row.private_enc, `inquiry|${row.inquiry_id}|private`);
-    return { ...row, private_enc: undefined, display_name: value.displayName, phone_display: value.phone, consultation_note: value.consultationNote, referrer_name: value.referrerName, pii_masked: false };
+    return { ...row, private_enc: undefined, display_name: value.displayName, phone_display: value.phone, consultation_note: value.consultationNote,
+      // 옛 자료는 소개자 이름만 있고 경로 세부가 없다. 그 값을 그대로 세부로 읽는다.
+      source_detail: value.sourceDetail ?? value.referrerName, referrer_name: value.referrerName, disease_detail: value.diseaseDetail,
+      received_at: row.received_at ?? row.created_at, pii_masked: false };
   }
 
   private presentCase(row: Record<string, unknown>): Record<string, unknown> {
@@ -521,7 +564,7 @@ class SqliteLocalVault implements LocalVault {
   }
 
   private inquiries(): { items: Record<string, unknown>[] } {
-    const rows = this.db.prepare('SELECT * FROM inquiry WHERE deleted_at IS NULL ORDER BY created_at DESC').all() as Record<string, unknown>[];
+    const rows = this.db.prepare('SELECT * FROM inquiry WHERE deleted_at IS NULL ORDER BY COALESCE(received_at,created_at) DESC').all() as Record<string, unknown>[];
     return { items: rows.map((row) => this.presentInquiry(row)) };
   }
 
@@ -532,10 +575,12 @@ class SqliteLocalVault implements LocalVault {
     const phone = requiredString(body.phone, '연락처', 30); const digits = phone.replace(/\D/g, '');
     if (digits.length < 10 || digits.length > 11) throw new LocalVaultError('VALIDATION_FAILED', '연락처 형식을 확인해 주세요.');
     const id = randomUUID(); const at = nowIso(); const status = 'new';
-    const response = { inquiryId: id, status, createdAt: at };
+    // 접수 날짜는 손으로 고칠 수 있다. 어제 받은 문의를 오늘 입력하는 일이 있다.
+    const receivedAt = parseReceivedAt(body.receivedAt) ?? at;
+    const response = { inquiryId: id, status, createdAt: at, receivedAt };
     this.transaction(() => {
-      this.db.prepare(`INSERT INTO inquiry(inquiry_id,display_alias,private_enc,phone_last4,source,occupation_hint,disease_hint,status,next_contact_at,owner,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, `문의-${id.slice(0, 6)}`, this.encrypt({ displayName, phone, consultationNote: optionalString(body.consultationNote, 8000), referrerName: optionalString(body.referrerName, 120) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, status, null, ownerName, at, at);
+      this.db.prepare(`INSERT INTO inquiry(inquiry_id,display_alias,private_enc,phone_last4,source,occupation_hint,disease_hint,status,next_contact_at,received_at,owner,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, `문의-${id.slice(0, 6)}`, this.encrypt({ displayName, phone, consultationNote: optionalString(body.consultationNote, 8000), referrerName: optionalString(body.referrerName, 120), sourceDetail: optionalString(body.sourceDetail ?? body.referrerName, 200), diseaseDetail: optionalString(body.diseaseDetail, 200) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, status, null, receivedAt, ownerName, at, at);
       this.audit('inquiry.created', 'inquiry', id);
       this.remember('createInquiry', requestKey, response);
     });
@@ -550,8 +595,8 @@ class SqliteLocalVault implements LocalVault {
     const phone = requiredString(body.phone ?? current.phone, '연락처', 30); const digits = phone.replace(/\D/g, '');
     const nextContact: string | null = body.nextContactAt === null || body.nextContactAt === '' ? null : optionalString(body.nextContactAt, 40) ?? (row.next_contact_at ? String(row.next_contact_at) : null);
     this.transaction(() => {
-      this.db.prepare(`UPDATE inquiry SET private_enc=?,phone_last4=?,source=?,occupation_hint=?,disease_hint=?,next_contact_at=?,updated_at=? WHERE inquiry_id=?`)
-        .run(this.encrypt({ displayName: requiredString(body.displayName ?? current.displayName, '문의자 이름', 120), phone, consultationNote: optionalString(body.consultationNote ?? current.consultationNote, 8000), referrerName: optionalString(body.referrerName ?? current.referrerName, 120) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source ?? row.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, nextContact, nowIso(), id);
+      this.db.prepare(`UPDATE inquiry SET private_enc=?,phone_last4=?,source=?,occupation_hint=?,disease_hint=?,next_contact_at=?,received_at=?,updated_at=? WHERE inquiry_id=?`)
+        .run(this.encrypt({ displayName: requiredString(body.displayName ?? current.displayName, '문의자 이름', 120), phone, consultationNote: optionalString(body.consultationNote ?? current.consultationNote, 8000), referrerName: optionalString(body.referrerName ?? current.referrerName, 120), sourceDetail: optionalString(body.sourceDetail ?? current.sourceDetail ?? current.referrerName, 200), diseaseDetail: optionalString(body.diseaseDetail ?? current.diseaseDetail, 200) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source ?? row.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, nextContact, parseReceivedAt(body.receivedAt) ?? (row.received_at ? String(row.received_at) : String(row.created_at)), nowIso(), id);
       this.audit('inquiry.updated', 'inquiry', id);
     });
     return { inquiryId: id, updated: true };

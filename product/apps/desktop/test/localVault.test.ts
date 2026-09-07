@@ -289,4 +289,51 @@ describe('localVault core workflow', () => {
     expect(template.selected.groups).toContain('사건 기본');
     vault.close();
   });
+
+  // 접수 날짜는 손으로 정할 수 있고, 유입 경로의 세부(소개자·영업사원·어떤 홍보인지)는 암호문에 남는다.
+  it('keeps a hand-set intake date and an encrypted source detail', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    await vault.request('createInquiry', { idempotencyKey: 'received-1', body: {
+      displayName: '접수날짜고객', phone: '010-2222-3333', source: '홍보', sourceDetail: '구로역 현수막',
+      receivedAt: '2026-08-21', diseaseHint: 'etc', diseaseDetail: '화학물질 중독'
+    } });
+    const items = (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items;
+    expect(String(items[0]?.received_at)).toContain('2026-08-2');
+    expect(items[0]).toMatchObject({ source: '홍보', source_detail: '구로역 현수막', disease_hint: 'etc', disease_detail: '화학물질 중독' });
+
+    // 세부는 평문으로 남지 않는다.
+    const databaseBytes = await readFile(vault.status().databasePath);
+    expect(databaseBytes.includes(Buffer.from('구로역 현수막'))).toBe(false);
+
+    // 날짜 형식이 아니면 조용히 오늘로 만들지 않고 거절한다.
+    await expect(vault.request('createInquiry', { idempotencyKey: 'received-2', body: {
+      displayName: '형식오류고객', phone: '010-2222-4444', source: '워킹', receivedAt: '어제'
+    } })).rejects.toThrow('접수 날짜');
+    vault.close();
+  });
+
+  // 옛 경로 이름은 새 이름으로 옮기되, 그 이름이 담고 있던 정보를 세부 칸에 남긴다.
+  it('moves legacy source names into the new list without losing what they meant', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const key = randomBytes(32);
+    const createVault = () => openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => Buffer.from(key) } });
+    let vault: LocalVault = await createVault();
+    await vault.request('createInquiry', { idempotencyKey: 'legacy-1', body: { displayName: '옛경로고객', phone: '010-3333-4444', source: '온라인' } });
+    const databasePath = vault.status().databasePath;
+    vault.close();
+
+    // 예전 금고를 흉내 낸다 — 그 시절 경로 이름을 직접 써 넣고 이관 표시를 되돌린다.
+    const legacy = new DatabaseSync(databasePath);
+    legacy.exec("UPDATE inquiry SET source='네이버 검색'; UPDATE local_meta SET value='3' WHERE key='schema_version'");
+    legacy.close();
+
+    vault = await createVault();
+    const items = (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items;
+    expect(items[0]).toMatchObject({ source: '온라인', source_detail: '네이버 검색' });
+    vault.close();
+  });
 });

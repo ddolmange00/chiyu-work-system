@@ -126,7 +126,22 @@ try {
   await page.getByLabel('문의자 이름 *').fill('화면검증고객');
   await page.getByLabel('연락처 *').fill('01013572468');
   await page.getByLabel('직종 힌트').fill('용접공');
+  // 유입 경로를 고르면 그 경로에 맞는 세부 칸이 열린다. 「홍보」로만 적어 두면
+  // 무슨 홍보였는지 나중에 알 수 없어서 만든 칸이다(2026-09-08).
+  await page.getByLabel('유입 경로 *').selectOption('홍보');
+  const sourceDetail = page.getByLabel('어떤 홍보였는지');
+  await expect(sourceDetail).toBeVisible();
+  await sourceDetail.fill('구로역 현수막');
+  // 접수 날짜는 오늘로 채워져 있고 손으로 고칠 수 있다.
+  const receivedAt = page.getByLabel('접수 날짜 *');
+  const today = new Date();
+  const todayValue = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  if ((await receivedAt.inputValue()) !== todayValue) throw new Error(`INTAKE_DATE_DEFAULT_WRONG:${await receivedAt.inputValue()}`);
+  // 목록에 없는 재해는 「기타」로 고르고 이름을 적는다.
+  await page.getByLabel('문의 유형').selectOption('etc');
+  await expect(page.getByLabel('어떤 재해인지')).toBeVisible();
   await page.getByLabel('문의 유형').selectOption('msk');
+  await expect(page.getByLabel('어떤 재해인지')).toHaveCount(0);
   await page.getByLabel('상담 개요').fill('12년 용접 작업 후 양측 어깨 통증');
   await page.getByRole('button', { name: '문의·상담함에 저장', exact: true }).click();
   await expect(page.getByRole('heading', { name: '문의·상담', exact: true })).toBeVisible();
@@ -584,7 +599,7 @@ try {
   const probe = await runFile('powershell.exe', ['-NoProfile', '-Command', `$items=Get-NetTCPConnection -OwningProcess ${pid} -State Listen -ErrorAction SilentlyContinue; @($items | Select-Object -ExpandProperty LocalPort) -join ','`]);
   const listeningPorts = probe.stdout.trim();
   if (listeningPorts.split(',').includes('43100') || listeningPorts.split(',').includes('55439')) throw new Error(`LOCAL_APP_OPENED_SERVER_PORT:${listeningPorts}`);
-  process.stdout.write(`${JSON.stringify({ runtime: packagedExecutable ? 'installer-extracted' : 'development', coreNavigation: 'ok', inquiryToCase: 'ok', calendar: 'ok', calendarWidget: '달이동·날짜선택·화살표:ok', publicArchive: 149008, publicTenureSearch: '35년:ok', diseaseTenureRegression: '서울남부-2021 판정 제 1371호:18년 10개월:ok', officeArchive: 1, officeTenureSearch: '12년:ok', caseWorkbook: `추출→삽입 ${workbook.createdCount}건·중복차단 ${workbook.duplicateSkipped}건·값유실 0·분석용 개인정보열 ${workbook.analysisIdentity.length}`, archiveFilters: `근로자 ${archiveFilters.worker.toLocaleString('ko-KR')}·사업주 ${archiveFilters.employer.toLocaleString('ko-KR')}/전체 ${archiveFilters.total.toLocaleString('ko-KR')} · 쟁점 ${archiveFilters.reasonFacetCount}종 ${archiveFilters.issueMs}ms · 쟁점2개 ${archiveFilters.twoIssueTotal.toLocaleString('ko-KR')}<${archiveFilters.oneIssueTotal.toLocaleString('ko-KR')}`, marketingConsole: 'embedded-live-only:ok', marketingReport: reportText.startsWith('읽지 못함') ? reportText : (reportText.includes('아직 만들지 않았습니다') ? '미생성 안내:ok' : `${reportSections.length}개 절:ok`), marketingSettings: 'windows-secure-storage:ok', backup: 'ok', formTemplate: '이름·폭·숨김·추가 반영·보호칸 거부·되돌리기:ok', accessControl: `사용자 ${access.userCountBefore}·프로그램 ${access.deviceCount}·운영자보호·자기차단거부:ok`, listeningPorts: listeningPorts || 'none', screenshots: ['31-local-cases.png', '32-local-calendar.png', '33-public-disease-tenure.png', '33-local-archive.png', '34-marketing-settings.png', '35-local-data-management.png'] })}\n`);
+  process.stdout.write(`${JSON.stringify({ runtime: packagedExecutable ? 'installer-extracted' : 'development', coreNavigation: 'ok', inquiryToCase: 'ok', calendar: 'ok', calendarWidget: '달이동·날짜선택·화살표:ok', inquiryIntake: '경로세부·접수날짜·기타유형:ok', publicArchive: 149008, publicTenureSearch: '35년:ok', diseaseTenureRegression: '서울남부-2021 판정 제 1371호:18년 10개월:ok', officeArchive: 1, officeTenureSearch: '12년:ok', caseWorkbook: `추출→삽입 ${workbook.createdCount}건·중복차단 ${workbook.duplicateSkipped}건·값유실 0·분석용 개인정보열 ${workbook.analysisIdentity.length}`, archiveFilters: `근로자 ${archiveFilters.worker.toLocaleString('ko-KR')}·사업주 ${archiveFilters.employer.toLocaleString('ko-KR')}/전체 ${archiveFilters.total.toLocaleString('ko-KR')} · 쟁점 ${archiveFilters.reasonFacetCount}종 ${archiveFilters.issueMs}ms · 쟁점2개 ${archiveFilters.twoIssueTotal.toLocaleString('ko-KR')}<${archiveFilters.oneIssueTotal.toLocaleString('ko-KR')}`, marketingConsole: 'embedded-live-only:ok', marketingReport: reportText.startsWith('읽지 못함') ? reportText : (reportText.includes('아직 만들지 않았습니다') ? '미생성 안내:ok' : `${reportSections.length}개 절:ok`), marketingSettings: 'windows-secure-storage:ok', backup: 'ok', formTemplate: '이름·폭·숨김·추가 반영·보호칸 거부·되돌리기:ok', accessControl: `사용자 ${access.userCountBefore}·프로그램 ${access.deviceCount}·운영자보호·자기차단거부:ok`, listeningPorts: listeningPorts || 'none', screenshots: ['31-local-cases.png', '32-local-calendar.png', '33-public-disease-tenure.png', '33-local-archive.png', '34-marketing-settings.png', '35-local-data-management.png'] })}\n`);
 } catch (error) {
   withPageErrors(error);
 } finally {

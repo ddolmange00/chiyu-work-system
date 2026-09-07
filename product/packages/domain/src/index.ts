@@ -66,7 +66,7 @@ export type CaseProcessId = keyof typeof CASE_PROCESSES;
 // 같은 질병판정위원회를 거치는 review 계열로 둔다.
 // 2026-09-08 사무소 판정: 이대로 둔다(질병판정위원회 계열 유지).
 const DISEASE_PROCESS: Record<string, CaseProcessId> = {
-  acc: 'accident', hl: 'hearing', pneu: 'pneumoconiosis',
+  acc: 'accident', etc: 'accident', hl: 'hearing', pneu: 'pneumoconiosis',
   msk: 'review', cva: 'review', ca: 'review', copd: 'review', mh: 'review'
 };
 
