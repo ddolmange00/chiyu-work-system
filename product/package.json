@@ -1,10 +1,12 @@
 {
   "name": "chiyu-product",
-  "version": "0.6.2-local",
+  "version": "0.7.3-local",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.20.0",
-  "engines": { "node": ">=24.0.0 <25" },
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
   "scripts": {
     "runtime": "node scripts/check-runtime.mjs",
     "runtime:postgres": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-postgres-runtime.ps1",
@@ -41,21 +43,30 @@
     "build": "pnpm -r build",
     "package:windows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1",
     "package:windows:shell": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows-shell.ps1",
-    "check": "pnpm run runtime && pnpm -r typecheck",
+    "check": "pnpm run runtime && pnpm -r typecheck && pnpm run check:css",
     "test": "vitest run",
     "test:unit": "vitest run packages",
     "test:api": "vitest run services/api/test tests/integration tests/security",
+    "test:server": "node scripts/test-with-installed-server.mjs",
+    "test:server:seed": "node scripts/test-with-installed-server.mjs --seed",
     "test:e2e": "playwright test",
     "test:embedded": "pnpm build && pnpm runtime:prepare && node scripts/verify-embedded-runtime.mjs",
     "test:record-lifecycle": "pnpm build && pnpm runtime:prepare && node scripts/verify-record-lifecycle.mjs",
     "test:record-ui": "pnpm build && node scripts/verify-record-ui.mjs",
     "test:local-core": "pnpm --filter @chiyu/desktop build && node scripts/verify-local-core.mjs",
     "test:local-ui": "pnpm --filter @chiyu/desktop build && node scripts/verify-local-ui.mjs",
+    "test:marketing-ui": "pnpm --filter @chiyu/desktop build && node scripts/verify-marketing-ui.mjs",
     "test:local-installer": "node scripts/verify-local-installer.mjs",
     "test:installed": "node scripts/verify-installed-app.mjs",
-    "test:pairing": "node scripts/verify-fresh-pairing.mjs"
+    "test:pairing": "node scripts/verify-fresh-pairing.mjs",
+    "check:css": "node scripts/verify-stylesheets.mjs",
+    "preview:capture": "node scripts/capture-preview-data.mjs",
+    "preview:html": "node scripts/build-preview-html.mjs",
+    "app:demo": "pnpm --filter @chiyu/desktop build && node scripts/open-demo-app.mjs",
+    "shoot": "node scripts/shoot-screens.mjs"
   },
   "devDependencies": {
+    "@chiyu/case-forms": "workspace:*",
     "@chiyu/contracts": "workspace:*",
     "@playwright/test": "1.62.1",
     "@types/node": "24.13.3",

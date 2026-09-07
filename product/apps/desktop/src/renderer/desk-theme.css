@@ -1,36 +1,5 @@
 /* ChiYu Professional Desk — high-contrast light edition */
 
-:root {
-  color-scheme: light;
-  color: #17231f;
-  background: #eef2f1;
-  --ink: #17231f;
-  --muted: #52645f;
-  --subtle: #687974;
-  --line: #d5ddda;
-  --line-strong: #bdc9c5;
-  --surface: #fff;
-  --surface-2: #f4f7f6;
-  --sidebar: #17282e;
-  --brand: #0b786e;
-  --brand-strong: #075f57;
-  --brand-soft: #dff0ec;
-  --warning: #8a5a0c;
-  --warning-soft: #fbf0d8;
-  --danger: #a43f36;
-  --danger-soft: #fae6e3;
-  --success: #176c55;
-  --success-soft: #def0e9;
-  --desk-bg: #eef2f1;
-  --desk-panel: #fff;
-  --desk-panel-2: #f5f8f7;
-  --desk-hover: #f3f8f6;
-  --desk-selected: #e5f3ef;
-  --desk-gold: #8b621c;
-  --desk-gold-soft: #f6edda;
-  --desk-num: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
-}
-
 html,
 body,
 #root {
@@ -822,8 +791,7 @@ textarea::placeholder {
   background: #e3eae7;
 }
 
-.professional-desk .case-flow-strip progress::-webkit-progress-value,
-.professional-desk .case-flow-strip progress::-moz-progress-bar {
+.professional-desk .case-flow-strip progress::-webkit-progress-value {
   background: #338c80;
 }
 
@@ -1463,10 +1431,6 @@ textarea::placeholder {
 }
 
 .professional-desk .stage-group progress::-webkit-progress-value {
-  background: #338c80;
-}
-
-.professional-desk .stage-group progress::-moz-progress-bar {
   background: #338c80;
 }
 

@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx", "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["vite/client"] },
+  "compilerOptions": { "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx", "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["vite/client"], "resolveJsonModule": true },
   "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx"]
 }

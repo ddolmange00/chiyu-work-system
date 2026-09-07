@@ -1,0 +1,390 @@
+/*
+  치유 업무 시스템 — 기반층
+  ------------------------------------------------------------------
+  화면별 CSS 뒤에 실려 뼈대·글자·조작부·포커스의 최종 결정권을 갖는다.
+  여기서 정하는 것은 셋뿐이다.
+    ① 높이 모형 — 페이지는 구르지 않는다. 본문만 구른다.
+    ② 글자 — 한 가족(Pretendard), 고정 배율, 숫자는 자릿수 고정.
+    ③ 조작부 — 최소 크기와 포커스 표시(WCAG 2.5.8 / 2.4.13).
+*/
+
+/* ── ① 높이 모형 ──────────────────────────────────────────────
+   예전에는 body 가 min-height:100vh 로 늘어나고 패널마다 min-height 가
+   따로 걸려, 결과가 1건이어도 400~600px 흰 공간이 남았다. 이제 앱은
+   창 높이에 정확히 맞고 본문 한 곳만 구른다. 스크롤바도 하나다. */
+html, body, #root { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--bg); }
+
+.app {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--nav) minmax(0, 1fr);
+  background: var(--bg);
+}
+
+.workspace {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: var(--topbar) minmax(0, 1fr) var(--statusbar);
+}
+
+.workspace > .content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s5) var(--s6) var(--s6);
+}
+
+.workspace > .topbar,
+.workspace > .version-bar { min-height: 0; }
+
+/* ── ② 글자 ─────────────────────────────────────────────────── */
+body, button, input, select, textarea, optgroup {
+  font-family: var(--font);
+  font-size: var(--t-base);
+  font-weight: 450;
+  line-height: 1.5;
+  color: var(--ink);
+  letter-spacing: -0.006em;
+  font-feature-settings: 'ss01', 'tnum' 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 숫자가 흔들리면 표를 눈으로 훑을 수 없다. 건수·기한·금액은 자릿수를 고정한다. */
+b, strong, time, td, th, .count, [class*='count'], [class*='metric'], [class*='summary'] b {
+  font-variant-numeric: tabular-nums;
+}
+
+h1, h2, h3, h4 { margin: 0; font-weight: 640; letter-spacing: -0.019em; text-wrap: balance; }
+h1 { font-size: var(--t-page); line-height: 1.32; }
+h2 { font-size: var(--t-title); line-height: 1.38; }
+h3 { font-size: var(--t-lead); line-height: 1.4; }
+h4 { font-size: var(--t-base); line-height: 1.45; }
+p { text-wrap: pretty; }
+
+/* 길게 읽는 글(판정서 원문·이유)만 행 길이를 제한한다. 표와 목록은 빽빽해도 된다. */
+.legal-copy, .archive-document-section p, .archive-major-content p { max-width: 74ch; }
+
+/* ── ③ 조작부 ────────────────────────────────────────────────
+   최소 24px(WCAG 2.5.8). 주요 버튼은 32px. 포커스는 2px·3:1(2.4.13). */
+:where(button, [role='button'], a[href], input, select, textarea, summary):focus-visible {
+  outline: var(--focus);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-sm);
+}
+:where(button, [role='button']) { min-height: var(--control-sm); cursor: pointer; }
+:where(input, select, textarea) {
+  min-height: var(--control);
+  padding: 0 var(--s3);
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
+}
+textarea { padding: var(--s2) var(--s3); line-height: 1.6; resize: vertical; }
+:where(input, select, textarea):hover:not(:disabled) { border-color: var(--muted); }
+:where(input, select, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+:where(input, textarea)::placeholder { color: var(--subtle); }
+:where(input, select, textarea):disabled { background: var(--surface-sunk); color: var(--subtle); cursor: not-allowed; }
+
+::selection { background: var(--accent-soft); color: var(--ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}
+
+/* ── 빈칸 제거 ────────────────────────────────────────────────
+   원인 두 가지를 여기서 끊는다.
+     ㉠ 같은 요소에 최소 높이가 5곳에서 서로 다르게 걸려 있었다(720/700/680/650, 644/580px).
+        결과가 1건(178px)이어도 패널이 580px 이상으로 벌어져 흰 공간이 남았다.
+     ㉡ 두 칸 배치에서 짧은 칸이 긴 칸 높이로 늘어났다(align-items 기본값).
+   이제 작업대는 창 높이에 맞고, 목록과 상세가 각자 구른다. */
+.archive-research-shell,
+.professional-desk .archive-research-shell,
+.professional-desk .archive-v3 .archive-research-shell {
+  min-height: 0;
+  height: 100%;
+  align-items: stretch;
+  overflow: hidden;
+}
+.archive-result-list-v2,
+.archive-v3 .archive-result-list-v2,
+.professional-desk .archive-result-list-v2,
+.professional-desk .archive-v3 .archive-result-list-v2 {
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  flex: 1 1 auto;
+  overflow: auto;
+}
+.professional-desk .archive-v3 .archive-document,
+.professional-desk .archive-document,
+.archive-document { min-height: 0; max-height: none; height: auto; overflow: auto; }
+
+/* ── 아카이브: 연구 작업대 ─────────────────────────────────────
+   149,008건을 다루는 화면이다. 조건이 세로를 60% 먹고 결과가 아래로 밀리면
+   무엇을 찾는 화면인지 알 수 없다. 그래서 셋으로 나눈다.
+     위  — 검색과 범위. 항상 보인다.
+     왼  — 조건 레일. 스스로 구른다.
+     오  — 결과 목록과 원문. 각자 구른다.
+   페이지 자체는 구르지 않는다. 검색창이 스크롤 밖으로 사라지지 않는다. */
+.content:has(> .archive-v3) { overflow: hidden; display: flex; flex-direction: column; padding-bottom: var(--s4); }
+
+.content > .archive-v3 {
+  min-height: 0;
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s3);
+}
+.content > .archive-v3 > .archive-page-head,
+.content > .archive-v3 > .archive-dataset-tabs,
+.content > .archive-v3 > .archive-query-v2,
+.content > .archive-v3 > .archive-query-interpretation { grid-column: 1 / -1; }
+
+.content > .archive-v3 > .archive-rail {
+  grid-column: 1; grid-row: -2 / -1;
+  min-height: 0; overflow: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: var(--s3);
+}
+.content > .archive-v3 > .archive-rail > * { flex: 0 0 auto; }
+
+.content > .archive-v3 > .archive-research-shell,
+.content > .archive-v3 > .surface,
+.content > .archive-v3 > [role='status'].notice { grid-column: 2; grid-row: -2 / -1; min-height: 0; }
+
+/* 레일 안에서는 조건이 한 줄씩 쌓인다. 세 칸 격자는 폭이 좁아 글자가 눌린다 */
+.archive-rail .archive-filter-groups, .archive-rail .archive-site-options { grid-template-columns: 1fr; }
+.archive-rail .archive-site-options > label { border-right: 0; }
+
+/* 짧은 칸이 늘어나 빈칸을 만드는 두 칸 배치를 형제 규칙과 맞춘다 */
+.calendar-layout { align-items: start; }
+
+/* ── 배지가 잘리는 문제 ───────────────────────────────────────
+   출처·상태 배지는 white-space:nowrap 인데 flex 안에서 줄어들 수 있게 돼 있었다.
+   그래서 글자가 조금만 넓어지면(글꼴 교체·긴 기관명) 상자 밖으로 흘러 옆 글자를 덮었다.
+   줄이지 않게 고정하고, 대신 옆의 제목이 말줄임을 맡는다. */
+.source-mark, .content-mark, .claimant-mark, .archive-claimant-mark { flex: 0 0 auto; }
+.archive-document-head > div, .archive-result-list-v2 button > header { flex-wrap: wrap; row-gap: var(--s1); }
+
+/* ── 좁은 칸에서 버튼이 무너지는 문제 ─────────────────────────
+   배지와 같은 뿌리다. 버튼은 글자 폭보다 좁아질 수 있게 돼 있어서, 칸이 좁으면
+   한국어가 글자 단위로 줄바꿈되며 세로로 쌓였다. 업무 도구의 버튼은 줄바꿈하지 않는다. */
+:where(button, .button, [role='button']) { white-space: nowrap; flex-shrink: 0; }
+
+/* 조건 레일은 272px 다. 제목과 초기화 버튼을 한 줄에 두면 둘 다 눌린다 — 위아래로 놓는다. */
+.archive-rail section > header { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.archive-rail section > header > button { align-self: stretch; justify-content: center; }
+.archive-rail h2 { font-size: var(--t-base); }
+.archive-rail p { font-size: var(--t-small); color: var(--muted); }
+
+/* 결과 카드 안의 「원문 보기」도 같은 이유로 눌렸다 */
+.archive-result-foot, .archive-result-open { min-width: 0; }
+.archive-result-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+
+/* 원문 패널은 스스로 구르므로 머리글이 위로 잘리면 안 된다 */
+.archive-document > .archive-document-head { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--surface); }
+
+/* ── 단축키 안내판 (F1) ───────────────────────────────────────
+   모달은 마지막 수단이지만 이건 「지금 화면 위에 잠깐 겹쳐 보고 닫는 것」이라 맞다. */
+.shortcut-sheet {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: grid; place-items: center;
+  padding: var(--s6);
+  background: rgb(16 36 39 / 0.42);
+}
+.shortcut-card {
+  width: min(440px, 100%);
+  padding: var(--s5) var(--s6) var(--s6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.shortcut-card > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s4); }
+.shortcut-card > header button {
+  width: var(--control); height: var(--control);
+  display: grid; place-items: center;
+  border: 0; border-radius: var(--radius); background: none; color: var(--muted);
+}
+.shortcut-card > header button:hover { background: var(--surface-sunk); color: var(--ink); }
+.shortcut-card dl { display: grid; gap: 1px; margin: 0; background: var(--divider); border: 1px solid var(--divider); border-radius: var(--radius); overflow: hidden; }
+.shortcut-card dl > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--s3); align-items: center; padding: var(--s2) var(--s3); background: var(--surface); }
+.shortcut-card dt { font-family: var(--font-num); font-size: var(--t-small); font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.shortcut-card dd { margin: 0; font-size: var(--t-body); color: var(--ink); }
+.shortcut-card > p { margin: var(--s3) 0 0; color: var(--muted); font-size: var(--t-small); }
+
+/* ── 오늘의 브리핑 ────────────────────────────────────────────
+   한 문장을 알리는 자리인데 150px 를 쓰고, 카드 안에 또 카드가 들어 있었다.
+   상자를 없애고 한 줄 띠로 만든다 — 정보량에 맞는 크기가 정직한 크기다. */
+.professional-desk .ai-briefing {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--accent-soft);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.professional-desk .ai-briefing-bar {
+  display: contents;                 /* 안쪽 상자를 없애고 바깥 한 줄에 합류시킨다 */
+}
+.professional-desk .ai-briefing-bar .ai-mark {
+  width: 22px; height: 22px;
+  border-radius: var(--radius-sm);
+  background: none; color: var(--accent);
+}
+.professional-desk .ai-briefing-bar .ai-mark svg { width: 16px; height: 16px; }
+.professional-desk .ai-briefing-label {
+  grid-column: 2; justify-self: start;
+  color: var(--accent); font-size: var(--t-small); font-weight: 640;
+}
+.professional-desk .ai-briefing-status { grid-column: 3; color: var(--muted); font-size: var(--t-small); }
+
+/* 본문은 라벨 아래 같은 열에 붙는다 */
+.professional-desk .ai-headline,
+.professional-desk .ai-priorities { grid-column: 2 / -1; margin: 0; }
+.professional-desk .ai-headline { font-size: var(--t-base); font-weight: 560; line-height: 1.5; }
+.professional-desk .ai-priorities { display: grid; gap: var(--s1); padding: 0; list-style: none; }
+.professional-desk .ai-priorities li { display: flex; align-items: baseline; gap: var(--s2); font-size: var(--t-base); }
+.professional-desk .ai-priorities li > i {
+  flex: 0 0 auto; width: 16px; height: 16px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  color: var(--on-accent); background: var(--accent);
+  font-size: 10px; font-style: normal; font-weight: 700;
+}
+
+/* ── 단계 필터의 건수 ─────────────────────────────────────────
+   어느 단계에 일이 몰렸는지 탭 자체가 알려 준다. 별도의 장식 띠를 두지 않는다. */
+.segmented button { display: inline-flex; align-items: center; gap: var(--s2); }
+.segmented button > em {
+  min-width: 18px;
+  padding: 0 var(--s1);
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--surface-sunk);
+  font-size: var(--t-micro);
+  font-style: normal;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.segmented button.active > em { color: var(--on-accent); background: color-mix(in oklab, var(--accent) 72%, white); }
+
+/* ── 달력 칸 높이 ─────────────────────────────────────────────
+   일정이 0건인데도 6주 격자가 화면의 절반을 먹고, 정작 「사건 기한 작업함」이
+   스크롤 아래로 밀렸다. 칸은 내용이 들어갈 만큼만 크면 된다.
+   일정이 있는 칸은 내용만큼 늘어나므로 최소 높이만 낮춘다. */
+.professional-desk .calendar-grid > button { min-height: 62px; }
+
+/* 다가오는 일정이 비었을 때 200px 짜리 점선 상자를 두지 않는다 */
+.upcoming-agenda > div:empty { display: none; }
+.calendar-empty { padding: var(--s5) var(--s4); color: var(--muted); font-size: var(--t-body); text-align: center; }
+
+/* 안내문 안의 행동 단추 — 「저기서 찾으라」고 말했으면 갈 길도 함께 준다 */
+.notice-actions { display: inline-flex; margin-top: var(--s3); }
+
+/* ── 접힌 사이드바 ────────────────────────────────────────────
+   폭이 56px 인데 인장(36) + 접기 버튼(34) 을 한 줄에 두어, 인장은 왼쪽으로 7px 잘리고
+   버튼은 오른쪽으로 7px 튀어나와 본문을 덮었다(2026-09-03 대표님 지적).
+   접으면 세로로 쌓아 둘 다 폭 안에 들어오게 한다. */
+.professional-desk.nav-folded .brand {
+  height: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s2);
+  padding: var(--s3) 0;
+}
+.professional-desk.nav-folded .brand-seal { width: 34px; height: 34px; }
+.professional-desk.nav-folded .nav-fold-btn { width: 32px; height: 32px; margin: 0; }
+
+/* 메뉴 아이콘도 가운데로. 좌우 여백이 9px/3px 로 어긋나 있었다 */
+.professional-desk.nav-folded .sidebar nav { padding-inline: 6px; }
+.professional-desk.nav-folded .nav-group button { width: 44px; margin-inline: auto; }
+
+/* ── 인장 ─────────────────────────────────────────────────────
+   지금까지 접으면 로고와 무관한 일반 방패 그림이 나왔다. 사무소 표식이 사라지는 셈이다.
+   대표님 로고에서 오려낸 「치유」 도장을 쓴다(scripts/crop-brand-seal.mjs).
+   도장 획이 짙으므로 바탕은 밝게 둔다. */
+.professional-desk .brand-seal,
+.boot .brand-seal {
+  background-color: #dff0eb;
+  background-image: url('../../assets/brand-seal-chiyu.png');
+  background-size: 74%;
+  background-repeat: no-repeat;
+  background-position: center;
+  border-color: rgb(255 255 255 / 0.28);
+}
+
+/* ── 아카이브가 안 굴러가던 이유 ──────────────────────────────
+   목록과 원문이 자기 내용만큼(8,373px) 커지고 작업대가 546px 에서 잘라 버려,
+   화면 어디에서도 스크롤이 되지 않았다(2026-09-03 대표님 지적).
+   격자 자식은 기본이 min-height:auto 라 내용보다 작아지지 않는다 — 그것을 끊어야
+   부모 높이에 맞춰 줄어들고, 그제야 자기 안에서 구른다. */
+.professional-desk .archive-v3 .archive-research-shell { grid-template-rows: minmax(0, 1fr); }
+.professional-desk .archive-v3 .archive-research-shell > * { min-height: 0; }
+
+/* 결과 칸은 머리글 + 목록이다. 목록만 구르고 머리글은 붙어 있어야 한다 */
+.professional-desk .archive-v3 .archive-results-v2 {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.professional-desk .archive-v3 .archive-results-v2 > header { flex: 0 0 auto; }
+.professional-desk .archive-v3 .archive-results-v2 > .archive-pagination { flex: 0 0 auto; }
+
+/* ── 접었을 때 메뉴 이름 ──────────────────────────────────────
+   아이콘만으로는 어느 화면인지 알기 어렵다. 마우스를 올리거나 키보드로 짚으면
+   이름이 옆에 즉시 뜬다. 브라우저 기본 툴팁은 1초 이상 걸려 업무 속도에 맞지 않는다.
+   버튼 안에 이미 있는 이름(<b>)을 그대로 띄우므로 문구가 두 곳으로 갈라지지 않는다. */
+.professional-desk.nav-folded .sidebar nav button { position: relative; overflow: visible; }
+.professional-desk.nav-folded .sidebar nav button > b {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  translate: 0 -50%;
+  z-index: var(--z-tooltip);
+  display: block;
+  width: max-content;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius-sm);
+  background: var(--sidebar-raised);
+  color: var(--sidebar-ink);
+  font-size: var(--t-small);
+  font-weight: 550;
+  white-space: nowrap;
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fast) var(--ease);
+}
+.professional-desk.nav-folded .sidebar nav button:hover > b,
+.professional-desk.nav-folded .sidebar nav button:focus-visible > b { opacity: 1; }
+
+/* 이름표가 본문에 가리지 않도록 사이드바가 위에 오게 한다 */
+.professional-desk.nav-folded .sidebar { z-index: var(--z-dropdown); overflow: visible; }
+.professional-desk.nav-folded .sidebar nav { overflow: visible; }
+
+/* ── 사건 양식 칸 너비 ────────────────────────────────────────
+   설정에서 칸 너비를 1~4로 고를 수 있고, 화면은 field-w1~field-w4 를 붙인다.
+   그런데 그 클래스를 정의한 곳이 어디에도 없어, 너비를 바꿔도 화면이 그대로였다
+   (2026-09-04 독립 검수에서 발견 — 생산자만 있고 소비자가 없던 자리).
+   기본 양식 439칸에는 width 가 없지만 식에 기본값이 있어(긴 글 3칸, 나머지 1칸)
+   클래스 자체는 바르게 붙고 있었다. 없던 것은 그 클래스를 받는 규칙뿐이다. */
+.field-grid > .field-w1 { grid-column: span 1; }
+.field-grid > .field-w2 { grid-column: span 2; }
+.field-grid > .field-w3 { grid-column: span 3; }
+.field-grid > .field-w4 { grid-column: span 4; }
+
+/* 두 칸짜리 격자에서 3·4칸을 고르면 한 줄을 다 쓴다 — 넘쳐서 잘리면 안 된다 */
+.field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.field-grid > .field-w3, .field-grid > .field-w4 { grid-column: 1 / -1; }
