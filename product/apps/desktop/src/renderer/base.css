@@ -499,3 +499,41 @@ textarea { padding: var(--s2) var(--s3); line-height: 1.6; resize: vertical; }
    3px 짜리 색 곁줄(border-left)로 강조하던 자리다. 면을 나누는 선이 아니라
    장식이라 걷어내고, 배지와 바탕색이 이미 하던 일을 그대로 두었다. */
 .professional-desk .archive-linked-form-group > summary { border-left: 0; }
+
+/* ── ⑦ 일정: 반복과 범위 잡기 ─────────────────────────────────
+   Shift 를 누른 채 날짜를 훑으면 그 범위로 일정을 만든다(2026-09-08 요청).
+   훑는 동안 글자가 파랗게 잡히면 안 되므로 격자에서는 선택을 끈다. */
+.professional-desk .calendar-grid { user-select: none; }
+.professional-desk .calendar-grid > button.in-range {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.professional-desk .calendar-editor .repeat-fields {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-sunk);
+}
+.professional-desk .calendar-editor .repeat-fields label > span { margin-bottom: var(--s1); }
+
+/* 일정 한 줄의 조작부 — 고치기 · 이 회차만 빼기 · 통째로 취소 */
+.professional-desk .agenda-actions { display: flex; align-self: start; gap: 2px; }
+.professional-desk .agenda-actions button {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--subtle);
+  background: none;
+  cursor: pointer;
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.professional-desk .agenda-actions button:hover { border-color: var(--line); color: var(--ink); background: var(--surface); }
+.professional-desk .agenda-actions svg { width: 14px; height: 14px; }

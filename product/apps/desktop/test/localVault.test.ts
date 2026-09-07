@@ -336,4 +336,41 @@ describe('localVault core workflow', () => {
     expect(items[0]).toMatchObject({ source: '온라인', source_detail: '네이버 검색' });
     vault.close();
   });
+
+  // 반복 일정 — 규칙 한 줄로 회차를 펼치고, 한 회차만 빼고, 규칙을 고칠 수 있어야 한다.
+  it('repeats an event by rule, skips one occurrence and edits the rule', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    // 2026-09-07 은 월요일이다. 매주 월요일, 10월 5일까지.
+    const created = await vault.request('createCalendarEvent', { idempotencyKey: 'repeat-1', body: {
+      title: '주간 사건 점검', startsAt: '2026-09-07T09:00:00', priority: 'normal',
+      repeat: { freq: 'weekly', weekday: 1, until: '2026-10-05' }
+    } }) as { eventId: string };
+
+    const range = async () => (await vault.request('calendar', { from: '2026-09-01T00:00:00.000Z', to: '2026-10-31T00:00:00.000Z' }) as { items: Array<Record<string, unknown>> })
+      .items.filter((item) => item.master_event_id === created.eventId);
+
+    const first = await range();
+    expect(first.map((item) => item.occurrence_date)).toEqual(['2026-09-07', '2026-09-14', '2026-09-21', '2026-09-28', '2026-10-05']);
+
+    // 한 회차만 뺀다. 나머지는 남는다.
+    await vault.request('cancelCalendarEvent', { id: `${created.eventId}@2026-09-21` });
+    expect((await range()).map((item) => item.occurrence_date)).toEqual(['2026-09-07', '2026-09-14', '2026-09-28', '2026-10-05']);
+
+    // 회차를 열어 고쳐도 규칙 한 줄을 고친다. 매월 첫째 월요일로 바꾼다.
+    await vault.request('updateCalendarEvent', { id: `${created.eventId}@2026-09-14`, body: {
+      title: '월간 사건 점검', repeat: { freq: 'monthlyWeekday', weekday: 1, week: 1, until: '2026-12-31' }
+    } });
+    const monthly = await range();
+    expect(monthly.map((item) => item.occurrence_date)).toEqual(['2026-09-07', '2026-10-05']);
+    expect(monthly[0]?.title).toBe('월간 사건 점검');
+
+    // 끝나는 날이 없는 반복은 만들지 않는다.
+    await expect(vault.request('createCalendarEvent', { idempotencyKey: 'repeat-2', body: {
+      title: '끝없는 반복', startsAt: '2026-09-07T09:00:00', repeat: { freq: 'weekly', weekday: 1 }
+    } })).rejects.toThrow('반복 종료일');
+    vault.close();
+  });
 });

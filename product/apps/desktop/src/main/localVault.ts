@@ -119,7 +119,7 @@ const schema = `
   CREATE TABLE IF NOT EXISTS calendar_event(
     event_id TEXT PRIMARY KEY, case_id TEXT REFERENCES case_record(case_id), private_enc TEXT NOT NULL,
     starts_at TEXT NOT NULL, ends_at TEXT, all_day INTEGER NOT NULL DEFAULT 0, priority TEXT NOT NULL,
-    status TEXT NOT NULL, created_at TEXT NOT NULL, cancelled_at TEXT
+    status TEXT NOT NULL, created_at TEXT NOT NULL, cancelled_at TEXT, repeat_json TEXT, repeat_skip_json TEXT
   );
   CREATE INDEX IF NOT EXISTS calendar_range_idx ON calendar_event(starts_at, status);
   CREATE TABLE IF NOT EXISTS form_submission(
@@ -218,6 +218,55 @@ function optionalString(value: unknown, max = 4000): string | undefined {
  * 접수 날짜. 화면은 「2026-09-08」처럼 날짜만 준다. 날짜만 오면 그 날 0시로 읽는다.
  * 어제 받은 문의를 오늘 입력하는 일이 있어 손으로 고칠 수 있어야 한다.
  */
+/**
+ * 반복 일정 규칙. 사무소가 말한 네 가지만 받는다 — 매주 무슨 요일, 매월 며칠,
+ * 매월 몇째 무슨 요일, 매년 몇월 며칠. 끝나는 날(until)은 반드시 받는다.
+ * 끝을 정하지 않으면 잘못 만든 반복이 달력에 영원히 남는다.
+ */
+type CalendarRepeat =
+  | { freq: 'weekly'; weekday: number; until: string }
+  | { freq: 'monthlyDay'; monthDay: number; until: string }
+  | { freq: 'monthlyWeekday'; weekday: number; week: number; until: string }
+  | { freq: 'yearly'; month: number; monthDay: number; until: string };
+
+/** 그 컴퓨터가 보는 날짜(YYYY-MM-DD). 달력은 사용자가 사는 시간대로 읽는다. */
+function localDayKeyOf(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function wholeNumber(value: unknown, field: string, min: number, max: number): number {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < min || number > max) throw new LocalVaultError('VALIDATION_FAILED', `${field} 값을 확인해 주세요.`);
+  return number;
+}
+
+function parseRepeat(value: unknown): CalendarRepeat | null {
+  if (value === null || value === undefined || value === '') return null;
+  const rule = objectValue(value);
+  const untilText = requiredString(rule.until, '반복 종료일', 40);
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(untilText) ? untilText : localDayKeyOf(new Date(untilText));
+  if (Number.isNaN(new Date(`${until}T00:00:00`).valueOf())) throw new LocalVaultError('VALIDATION_FAILED', '반복 종료일을 확인해 주세요.');
+  const freq = requiredString(rule.freq, '반복 방식', 40);
+  if (freq === 'weekly') return { freq, weekday: wholeNumber(rule.weekday, '반복 요일', 0, 6), until };
+  if (freq === 'monthlyDay') return { freq, monthDay: wholeNumber(rule.monthDay, '반복 날짜', 1, 31), until };
+  if (freq === 'monthlyWeekday') return { freq, weekday: wholeNumber(rule.weekday, '반복 요일', 0, 6), week: wholeNumber(rule.week, '몇째 주', 1, 5), until };
+  if (freq === 'yearly') return { freq, month: wholeNumber(rule.month, '반복 월', 1, 12), monthDay: wholeNumber(rule.monthDay, '반복 날짜', 1, 31), until };
+  throw new LocalVaultError('VALIDATION_FAILED', '반복 방식을 확인해 주세요.');
+}
+
+/** 그 날이 규칙에 걸리는가. 달을 넘겨 버리는 날짜(2월 31일)는 걸리지 않는다. */
+function repeatMatches(rule: CalendarRepeat, date: Date): boolean {
+  if (rule.freq === 'weekly') return date.getDay() === rule.weekday;
+  if (rule.freq === 'monthlyDay') return date.getDate() === rule.monthDay;
+  if (rule.freq === 'yearly') return date.getMonth() + 1 === rule.month && date.getDate() === rule.monthDay;
+  if (date.getDay() !== rule.weekday) return false;
+  const nth = Math.floor((date.getDate() - 1) / 7) + 1;
+  if (rule.week < 5) return nth === rule.week;
+  // 마지막 주는 「그 요일이 이 달에 다시 오지 않는 날」이다.
+  const next = new Date(date); next.setDate(next.getDate() + 7);
+  return next.getMonth() !== date.getMonth();
+}
+
 function parseReceivedAt(value: unknown): string | null {
   const text = optionalString(value, 40);
   if (!text) return null;
@@ -505,6 +554,14 @@ class SqliteLocalVault implements LocalVault {
       }
       this.db.prepare("UPDATE local_meta SET value='4' WHERE key='schema_version'").run();
     });
+    // 반복 일정 규칙과 건너뛴 회차를 담을 칸을 만든다(2026-09-08).
+    if (version < 5) this.transaction(() => {
+      const columns = this.db.prepare('PRAGMA table_info(calendar_event)').all() as Record<string, unknown>[];
+      const names = new Set(columns.map((column) => String(column.name)));
+      if (!names.has('repeat_json')) this.db.exec('ALTER TABLE calendar_event ADD COLUMN repeat_json TEXT');
+      if (!names.has('repeat_skip_json')) this.db.exec('ALTER TABLE calendar_event ADD COLUMN repeat_skip_json TEXT');
+      this.db.prepare("UPDATE local_meta SET value='5' WHERE key='schema_version'").run();
+    });
   }
 
   private encrypt(value: unknown, aad: string): string { return encryptLocalValue(this.key, value, aad); }
@@ -769,10 +826,40 @@ class SqliteLocalVault implements LocalVault {
 
   private calendar(payload: Record<string, unknown>): Record<string, unknown> {
     const from = requiredString(payload.from, '조회 시작일', 40); const to = requiredString(payload.to, '조회 종료일', 40);
-    const manual = (this.db.prepare("SELECT * FROM calendar_event WHERE status='active' AND starts_at<? AND COALESCE(ends_at,starts_at)>=? ORDER BY starts_at").all(to, from) as Record<string, unknown>[]).map((row) => {
+    // 반복 일정은 행을 여러 개 만들지 않는다. 규칙 한 줄을 두고 조회 범위에서 회차를 펼친다.
+    // 회차마다 행을 만들면 규칙을 고칠 때 이미 만든 행과 어긋난다.
+    const manual: Record<string, unknown>[] = [];
+    const rows = this.db.prepare("SELECT * FROM calendar_event WHERE status='active' ORDER BY starts_at").all() as Record<string, unknown>[];
+    for (const row of rows) {
       const value = this.decrypt<PrivateCalendar>(row.private_enc, `calendar|${row.event_id}|private`);
-      return { event_id: row.event_id, case_id: row.case_id, title: value.title, memo: value.memo, location: value.location, address: value.address, starts_at: row.starts_at, ends_at: row.ends_at, all_day: Boolean(row.all_day), priority: row.priority, source_type: 'manual' };
-    });
+      const base = { case_id: row.case_id, title: value.title, memo: value.memo, location: value.location, address: value.address, all_day: Boolean(row.all_day), priority: row.priority, source_type: 'manual' };
+      const rule = row.repeat_json ? parseJson<CalendarRepeat | null>(row.repeat_json, null) : null;
+      if (!rule) {
+        if (String(row.starts_at) < to && String(row.ends_at ?? row.starts_at) >= from) {
+          manual.push({ event_id: row.event_id, master_event_id: row.event_id, ...base, starts_at: row.starts_at, ends_at: row.ends_at, repeat: null });
+        }
+        continue;
+      }
+      const skips = new Set(parseJson<string[]>(row.repeat_skip_json, []));
+      const start = new Date(String(row.starts_at));
+      const span = row.ends_at ? new Date(String(row.ends_at)).getTime() - start.getTime() : 0;
+      const untilEnd = new Date(`${rule.until}T23:59:59`).getTime();
+      const limit = new Date(to).getTime();
+      const day = new Date(Math.max(new Date(from).getTime(), start.getTime()));
+      day.setHours(0, 0, 0, 0);
+      for (; day.getTime() < limit && day.getTime() <= untilEnd; day.setDate(day.getDate() + 1)) {
+        if (!repeatMatches(rule, day)) continue;
+        const key = localDayKeyOf(day);
+        if (skips.has(key)) continue;
+        const occurrence = new Date(day);
+        occurrence.setHours(start.getHours(), start.getMinutes(), start.getSeconds(), 0);
+        if (occurrence.getTime() < start.getTime()) continue;
+        manual.push({
+          event_id: `${row.event_id}@${key}`, master_event_id: row.event_id, occurrence_date: key, ...base,
+          starts_at: occurrence.toISOString(), ends_at: span ? new Date(occurrence.getTime() + span).toISOString() : null, repeat: rule
+        });
+      }
+    }
     const cases = this.activeCases();
     const caseEvents = cases.filter((item) => item.due_at && String(item.due_at) >= from && String(item.due_at) < to).map((item) => ({ event_id: `case:${item.case_id}`, case_id: item.case_id, title: item.next_action || `${item.title} 기한`, starts_at: item.due_at, all_day: false, priority: 'high', source_type: 'case_deadline' }));
     const consultationEvents = this.inquiries().items.filter((item) => item.next_contact_at && String(item.next_contact_at) >= from && String(item.next_contact_at) < to && !['converted', 'closed', 'not_engaged'].includes(String(item.status))).map((item) => ({ event_id: `inquiry:${item.inquiry_id}`, title: `${item.display_name} 회신`, starts_at: item.next_contact_at, all_day: false, priority: 'normal', source_type: 'consultation' }));
@@ -786,17 +873,63 @@ class SqliteLocalVault implements LocalVault {
     const endsAt = optionalString(body.endsAt, 40) ?? null;
     if (endsAt !== null && Number.isNaN(new Date(endsAt).getTime())) throw new LocalVaultError('VALIDATION_FAILED', '일정 종료 날짜를 확인해 주세요.');
     if (endsAt !== null && new Date(endsAt).getTime() < new Date(startsAt).getTime()) throw new LocalVaultError('VALIDATION_FAILED', '일정이 끝나는 날이 시작하는 날보다 앞설 수 없습니다.');
+    const repeat = parseRepeat(body.repeat);
+    if (repeat && new Date(`${repeat.until}T23:59:59`).getTime() < new Date(startsAt).getTime()) throw new LocalVaultError('VALIDATION_FAILED', '반복 종료일이 첫 일정보다 앞설 수 없습니다.');
     const response = { eventId: id, createdAt: at };
     this.transaction(() => {
-      this.db.prepare('INSERT INTO calendar_event(event_id,case_id,private_enc,starts_at,ends_at,all_day,priority,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
-        .run(id, optionalString(body.caseId, 120) ?? null, this.encrypt({ title: requiredString(body.title, '일정 이름', 300), memo: optionalString(body.memo, 2000), location: optionalString(body.location, 300), address: optionalString(body.address, 300) }, `calendar|${id}|private`), startsAt, endsAt, body.allDay === true ? 1 : 0, optionalString(body.priority, 40) ?? 'normal', 'active', at);
+      this.db.prepare('INSERT INTO calendar_event(event_id,case_id,private_enc,starts_at,ends_at,all_day,priority,status,created_at,repeat_json) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(id, optionalString(body.caseId, 120) ?? null, this.encrypt({ title: requiredString(body.title, '일정 이름', 300), memo: optionalString(body.memo, 2000), location: optionalString(body.location, 300), address: optionalString(body.address, 300) }, `calendar|${id}|private`), startsAt, endsAt, body.allDay === true ? 1 : 0, optionalString(body.priority, 40) ?? 'normal', 'active', at, repeat ? JSON.stringify(repeat) : null);
       this.audit('calendar.created', 'calendar_event', id); this.remember('createCalendarEvent', requestKey, response);
     }); return response;
   }
 
   private cancelCalendarEvent(payload: Record<string, unknown>): Record<string, unknown> {
-    const id = requiredString(payload.id, '일정 ID'); const at = nowIso(); const result = this.db.prepare("UPDATE calendar_event SET status='cancelled',cancelled_at=? WHERE event_id=? AND status='active'").run(at, id);
-    if (!result.changes) throw new LocalVaultError('NOT_FOUND', '취소할 일정을 찾지 못했습니다.'); this.audit('calendar.cancelled', 'calendar_event', id); return { eventId: id, status: 'cancelled' };
+    // 반복 일정은 「그 날 한 번만」 빼는 일이 잦다(공휴일·연기). 회차 날짜를 주면 그 날만 건너뛴다.
+    const raw = requiredString(payload.id, '일정 ID');
+    const [id, occurrenceFromId] = raw.split('@');
+    const occurrence = optionalString(payload.occurrenceDate, 40) ?? occurrenceFromId;
+    const at = nowIso();
+    if (occurrence) {
+      const row = this.db.prepare("SELECT repeat_skip_json FROM calendar_event WHERE event_id=? AND status='active'").get(id!) as Record<string, unknown> | undefined;
+      if (!row) throw new LocalVaultError('NOT_FOUND', '취소할 일정을 찾지 못했습니다.');
+      const skips = new Set(parseJson<string[]>(row.repeat_skip_json, []));
+      skips.add(occurrence);
+      this.db.prepare('UPDATE calendar_event SET repeat_skip_json=? WHERE event_id=?').run(JSON.stringify([...skips]), id!);
+      this.audit('calendar.occurrence_cancelled', 'calendar_event', `${id}@${occurrence}`);
+      return { eventId: id, occurrenceDate: occurrence, status: 'skipped' };
+    }
+    const result = this.db.prepare("UPDATE calendar_event SET status='cancelled',cancelled_at=? WHERE event_id=? AND status='active'").run(at, id!);
+    if (!result.changes) throw new LocalVaultError('NOT_FOUND', '취소할 일정을 찾지 못했습니다.'); this.audit('calendar.cancelled', 'calendar_event', id!); return { eventId: id, status: 'cancelled' };
+  }
+
+  /** 일정 고치기. 반복 회차를 열어 고쳐도 규칙 한 줄(원본)을 고친다 — 회차만 따로 고치면 규칙과 어긋난다. */
+  private updateCalendarEvent(payload: Record<string, unknown>): Record<string, unknown> {
+    const id = requiredString(payload.id, '일정 ID').split('@')[0]!;
+    const body = objectValue(payload.body);
+    const row = this.db.prepare("SELECT * FROM calendar_event WHERE event_id=? AND status='active'").get(id) as Record<string, unknown> | undefined;
+    if (!row) throw new LocalVaultError('NOT_FOUND', '고칠 일정을 찾지 못했습니다.');
+    const current = this.decrypt<PrivateCalendar>(row.private_enc, `calendar|${id}|private`);
+    const startsAt = optionalString(body.startsAt, 40) ?? String(row.starts_at);
+    if (Number.isNaN(new Date(startsAt).getTime())) throw new LocalVaultError('VALIDATION_FAILED', '일정 날짜와 시간을 확인해 주세요.');
+    const endsAt = body.endsAt === null || body.endsAt === '' ? null : optionalString(body.endsAt, 40) ?? (row.ends_at ? String(row.ends_at) : null);
+    if (endsAt !== null && Number.isNaN(new Date(endsAt).getTime())) throw new LocalVaultError('VALIDATION_FAILED', '일정 종료 날짜를 확인해 주세요.');
+    if (endsAt !== null && new Date(endsAt).getTime() < new Date(startsAt).getTime()) throw new LocalVaultError('VALIDATION_FAILED', '일정이 끝나는 날이 시작하는 날보다 앞설 수 없습니다.');
+    const repeat = body.repeat === undefined ? (row.repeat_json ? parseJson<CalendarRepeat | null>(row.repeat_json, null) : null) : parseRepeat(body.repeat);
+    if (repeat && new Date(`${repeat.until}T23:59:59`).getTime() < new Date(startsAt).getTime()) throw new LocalVaultError('VALIDATION_FAILED', '반복 종료일이 첫 일정보다 앞설 수 없습니다.');
+    this.transaction(() => {
+      this.db.prepare('UPDATE calendar_event SET case_id=?,private_enc=?,starts_at=?,ends_at=?,all_day=?,priority=?,repeat_json=? WHERE event_id=?')
+        .run(optionalString(body.caseId, 120) ?? null,
+          this.encrypt({
+            title: requiredString(body.title ?? current.title, '일정 이름', 300),
+            memo: optionalString(body.memo ?? current.memo, 2000),
+            location: optionalString(body.location ?? current.location, 300),
+            address: optionalString(body.address ?? current.address, 300)
+          }, `calendar|${id}|private`),
+          startsAt, endsAt, body.allDay === undefined ? Number(row.all_day) : (body.allDay === true ? 1 : 0),
+          optionalString(body.priority, 40) ?? String(row.priority), repeat ? JSON.stringify(repeat) : null, id);
+      this.audit('calendar.updated', 'calendar_event', id);
+    });
+    return { eventId: id, updated: true };
   }
 
   private deadlines(): { summary: { overdue: number; urgent: number; this_week: number }; cases: Array<Record<string, unknown> & { urgency: string }>; consultations: Record<string, unknown>[] } {
@@ -1451,6 +1584,7 @@ class SqliteLocalVault implements LocalVault {
       case 'calendar': return this.calendar(payload);
       case 'createCalendarEvent': return this.createCalendarEvent(payload);
       case 'cancelCalendarEvent': return this.cancelCalendarEvent(payload);
+      case 'updateCalendarEvent': return this.updateCalendarEvent(payload);
       case 'deadlines': return this.deadlines();
       case 'archive': return this.archiveResponse(payload);
       case 'archiveAnalytics': return this.archiveResponse({ ...payload, limit: 1, offset: 0 }).facets;
