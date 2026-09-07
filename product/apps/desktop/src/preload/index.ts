@@ -14,5 +14,12 @@ contextBridge.exposeInMainWorld('chiyu', {
   openSensitive: (envelope:unknown) => ipcRenderer.invoke('vault:open',envelope),
   exportOperatorKey: (passphrase:string) => ipcRenderer.invoke('vault:export-key',passphrase),
   importOperatorKey: (passphrase:string) => ipcRenderer.invoke('vault:import-key',passphrase),
-  openExternalHttps: (url: string) => ipcRenderer.invoke('shell:open-https', url)
+  openExternalHttps: (url: string) => ipcRenderer.invoke('shell:open-https', url),
+  searchPlace: (query: string, kind: 'address'|'place') => ipcRenderer.invoke('place:search', { query, kind }),
+  marketingStatus: () => ipcRenderer.invoke('marketing:status'),
+  openMarketingArchive: () => ipcRenderer.invoke('marketing:archive-open'),
+  marketingSettingsStatus: () => ipcRenderer.invoke('marketing:settings-status'),
+  saveMarketingSettings: (patch: Record<string,string>) => ipcRenderer.invoke('marketing:settings-save', patch),
+  testMarketingSettings: () => ipcRenderer.invoke('marketing:settings-test'),
+  clearMarketingSettings: () => ipcRenderer.invoke('marketing:settings-clear')
 });

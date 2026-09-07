@@ -16,6 +16,13 @@ declare global {
       exportOperatorKey(passphrase:string):Promise<{saved:boolean;path?:string}>;
       importOperatorKey(passphrase:string):Promise<{imported:boolean;kid?:string}>;
       openExternalHttps(url:string): Promise<void>;
+      searchPlace(query:string,kind:'address'|'place'):Promise<PlaceSearchResult>;
+      marketingStatus():Promise<MarketingRuntimeStatus>;
+      openMarketingArchive():Promise<{opened:boolean;path:string;error?:string}>;
+      marketingSettingsStatus():Promise<MarketingSettingsStatus>;
+      saveMarketingSettings(patch:Record<string,string>):Promise<MarketingSettingsResult>;
+      testMarketingSettings():Promise<MarketingSettingsResult>;
+      clearMarketingSettings():Promise<MarketingSettingsResult>;
     };
   }
 
@@ -27,4 +34,14 @@ declare global {
     officeArchiveCount:number;
     lastBackupAt:string|null;
   };
+
+  type PlaceHit = {title:string;road:string;parcel:string;zipcode:string};
+  type PlaceSearchResult = {items:PlaceHit[];error?:string};
+
+  type MarketingRuntimeStatus = {state:'stopped'|'starting'|'ready'|'error';url?:string;archivePath:string;error?:string};
+  type MarketingSettingsStatus = {
+    encryptionAvailable:boolean;hasAny:boolean;searchAds:'missing'|'partial'|'configured';apiHub:'missing'|'partial'|'configured';safetyAccount:boolean;
+    fields:Record<string,{configured:boolean;hint:string}>;
+  };
+  type MarketingSettingsResult = {ok:boolean;error?:string;field?:string;status?:MarketingSettingsStatus;runtime?:MarketingRuntimeStatus;connections?:Record<string,unknown>};
 }

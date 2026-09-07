@@ -44,4 +44,39 @@ export function formatKoreanMobile(phone: string): string {
   return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`;
 }
 
+
+// 재해 유형별 사건 진행 단계.
+//
+// 출처는 사무소가 준 「산재 프로세스 정리본」(치유 프로그램 수정 및 기능 개발 요청사항.pdf 4쪽)
+// 하나뿐이다. 여기 없는 단계를 지어내지 않는다. 승인/불승인 뒤 두 갈래(보상금 지급 검토 ·
+// 심사 재심사 검토)는 둘 다 목록에 두고, 해당하는 쪽을 고른다.
+const CASE_PROCESS_TAIL = ['승인·불승인 결정', '평균임금·보상금 지급 검토', '심사·재심사 검토', '종결'] as const;
+const CASE_PROCESS_HEAD = ['상담', '약정', '산재 접수'] as const;
+
+export const CASE_PROCESSES = {
+  accident: { label: '업무상 사고', stages: [...CASE_PROCESS_HEAD, '의학자문', ...CASE_PROCESS_TAIL] },
+  hearing: { label: '소음성 난청', stages: [...CASE_PROCESS_HEAD, '특별진찰 예정', '특별진찰 중', '전문예정', '전문완료', '재특진', ...CASE_PROCESS_TAIL] },
+  review: { label: '전문조사·질병판정위원회', stages: [...CASE_PROCESS_HEAD, '전문조사 예정', '전문조사 완료', '질병판정위원회', ...CASE_PROCESS_TAIL] },
+  pneumoconiosis: { label: '진폐', stages: [...CASE_PROCESS_HEAD, '정밀검사 예정', '정밀완료', ...CASE_PROCESS_TAIL] }
+} as const;
+
+export type CaseProcessId = keyof typeof CASE_PROCESSES;
+
+// 정리본이 이름을 대는 재해는 그대로 잇는다. COPD·정신질환은 정리본에 없어서
+// 같은 질병판정위원회를 거치는 review 계열로 둔다. 사무소 확인이 필요한 지점이다.
+const DISEASE_PROCESS: Record<string, CaseProcessId> = {
+  acc: 'accident', hl: 'hearing', pneu: 'pneumoconiosis',
+  msk: 'review', cva: 'review', ca: 'review', copd: 'review', mh: 'review'
+};
+
+export function caseProcessFor(diseaseId: string): { id: CaseProcessId; label: string; stages: readonly string[] } {
+  const id = DISEASE_PROCESS[diseaseId] ?? 'review';
+  return { id, label: CASE_PROCESSES[id].label, stages: CASE_PROCESSES[id].stages };
+}
+
+/** 지금 단계가 그 재해의 진행표에서 몇 번째인지. 표에 없는 값이면 -1 이다(옛 자료·손으로 쓴 값). */
+export function caseStageIndex(diseaseId: string, stage: string): number {
+  return caseProcessFor(diseaseId).stages.indexOf(stage.trim());
+}
+
 export * from './archiveKnowledge.js';

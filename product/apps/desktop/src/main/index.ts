@@ -5,6 +5,8 @@ import path from 'node:path';
 import { createRecoveryPackage, importRecoveryPackage, openSensitiveData, operatorKeyStatus, sealSensitiveData } from './operatorVault.js';
 import { folderFor, prepareDataFolders, type DataFolderKind } from './dataFolders.js';
 import { LocalVaultError, openLocalVault, type LocalVault } from './localVault.js';
+import { createMarketingCredentialStore, marketingCredentialStatus, mergeMarketingCredentialPatch, MarketingCredentialValidationError } from './marketingCredentials.js';
+import { MarketingRuntime } from './marketingRuntime.js';
 
 app.setName('치유 업무 시스템');
 app.setAppUserModelId('kr.chiyu.worksystem');
@@ -14,6 +16,8 @@ app.setPath('userData', userDataOverride ? path.resolve(userDataOverride) : path
 
 let localVault: LocalVault | null = null;
 let localVaultError: Error | null = null;
+let marketingRuntime: MarketingRuntime | null = null;
+let marketingCredentials: ReturnType<typeof createMarketingCredentialStore> | null = null;
 
 let splashWindow: BrowserWindow | null = null;
 
@@ -73,6 +77,11 @@ function localKeyPath(): string {
   return path.join(app.getPath('userData'), '개인금고', 'local-key.vault');
 }
 
+// 국토교통부 브이월드 공개키. 지도 타일이 이미 쓰는 키라 따로 발급받을 것이 없다.
+function placeSearchKey(): string {
+  return process.env.CHIIYU_VWORLD_KEY?.trim() || 'A51F11C2-8E6B-322E-8B0B-703C5A465808';
+}
+
 async function loadOrCreateLocalKey(): Promise<Buffer> {
   if (!safeStorage.isEncryptionAvailable()) throw new LocalVaultError('OS_SECURE_STORAGE_UNAVAILABLE', 'Windows 보안 저장소를 사용할 수 없습니다. Windows 로그인을 확인한 뒤 다시 실행해 주세요.');
   try {
@@ -130,15 +139,24 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
 app.enableSandbox();
 
-app.on('before-quit', () => {
+let marketingShutdownStarted = false;
+app.on('before-quit', event => {
   localVault?.close();
   localVault = null;
+  if (marketingRuntime && !marketingShutdownStarted) {
+    event.preventDefault();
+    marketingShutdownStarted = true;
+    void marketingRuntime.stop().finally(() => app.quit());
+  }
 });
 
 app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return;
   await openSplash();
   await prepareLocalVault();
+  marketingCredentials = createMarketingCredentialStore(safeStorage, path.join(app.getPath('userData'), '마케팅', 'credentials.v1.enc'));
+  marketingRuntime = new MarketingRuntime(path.join(documentsPath(), '치유', '아카이브'), marketingCredentials);
+  await marketingRuntime.prepareArchive();
 
   ipcMain.handle('app:info', async () => ({
     version: app.getVersion(),
@@ -200,6 +218,70 @@ app.whenReady().then(async () => {
   ipcMain.handle('shell:open-https', async (_event, url: string) => {
     const parsed = new URL(url); if (parsed.protocol !== 'https:') throw new Error('HTTPS_ONLY'); return shell.openExternal(parsed.toString());
   });
+  // 주소·장소 찾기. 화면은 CSP 로 바깥을 부르지 못하므로(connect-src 'self') 여기서만 나간다.
+  // 나가는 것은 사용자가 친 검색어뿐이고, 사건·고객 자료는 보내지 않는다.
+  ipcMain.handle('place:search', async (_event, input: unknown) => {
+    const { query, kind } = (input ?? {}) as { query?: unknown; kind?: unknown };
+    const text = String(query ?? '').trim();
+    if (text.length < 2) return { items: [] };
+    const type = kind === 'place' ? 'place' : 'address';
+    const url = new URL('https://api.vworld.kr/req/search');
+    for (const [key, value] of Object.entries({
+      service: 'search', request: 'search', version: '2.0', crs: 'EPSG:4326', format: 'json', errorformat: 'json',
+      size: '10', page: '1', query: text, type, ...(type === 'address' ? { category: 'road' } : {}), key: placeSearchKey()
+    })) url.searchParams.set(key, value);
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+      if (!response.ok) return { items: [], error: `주소 검색 서버가 ${response.status} 를 돌려주었습니다.` };
+      const body = await response.json() as { response?: { status?: string; result?: { items?: unknown[] } } };
+      if (body.response?.status !== 'OK') return { items: [] };
+      const items = (body.response.result?.items ?? []).map((raw) => {
+        const item = raw as { title?: string; address?: { road?: string; parcel?: string; zipcode?: string; bldnm?: string } };
+        const road = item.address?.road ?? ''; const parcel = item.address?.parcel ?? '';
+        return { title: item.title ?? item.address?.bldnm ?? road, road, parcel, zipcode: item.address?.zipcode ?? '' };
+      }).filter((item) => item.road || item.parcel);
+      return { items };
+    } catch {
+      return { items: [], error: '주소 검색 서버에 닿지 못했습니다. 인터넷 연결을 확인해 주세요.' };
+    }
+  });
+  ipcMain.handle('marketing:status', async () => {
+    if (!marketingRuntime) throw new Error('MARKETING_RUNTIME_NOT_READY');
+    return marketingRuntime.ensureStarted();
+  });
+  ipcMain.handle('marketing:archive-open', async () => {
+    if (!marketingRuntime) throw new Error('MARKETING_RUNTIME_NOT_READY');
+    await marketingRuntime.prepareArchive();
+    const error = await shell.openPath(marketingRuntime.archivePath);
+    return { opened: !error, path: marketingRuntime.archivePath, ...(error ? { error } : {}) };
+  });
+  ipcMain.handle('marketing:settings-status', async () => {
+    if (!marketingCredentials) throw new Error('MARKETING_CREDENTIAL_STORE_NOT_READY');
+    return marketingCredentialStatus(await marketingCredentials.load(), await marketingCredentials.encryptionAvailable());
+  });
+  ipcMain.handle('marketing:settings-save', async (_event, patch: unknown) => {
+    if (!marketingCredentials || !marketingRuntime) throw new Error('MARKETING_RUNTIME_NOT_READY');
+    try {
+      const values = mergeMarketingCredentialPatch(await marketingCredentials.load(), patch);
+      await marketingCredentials.save(values);
+      const runtime = await marketingRuntime.restart();
+      const connections = await marketingRuntime.checkConnections(values);
+      return { ok: true, status: marketingCredentialStatus(values, await marketingCredentials.encryptionAvailable()), runtime, connections };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), field: error instanceof MarketingCredentialValidationError ? error.field : '' };
+    }
+  });
+  ipcMain.handle('marketing:settings-test', async () => {
+    if (!marketingCredentials || !marketingRuntime) throw new Error('MARKETING_RUNTIME_NOT_READY');
+    const values = await marketingCredentials.load();
+    return { ok: true, status: marketingCredentialStatus(values, await marketingCredentials.encryptionAvailable()), connections: await marketingRuntime.checkConnections(values) };
+  });
+  ipcMain.handle('marketing:settings-clear', async () => {
+    if (!marketingCredentials || !marketingRuntime) throw new Error('MARKETING_RUNTIME_NOT_READY');
+    await marketingCredentials.clear();
+    const runtime = await marketingRuntime.restart();
+    return { ok: true, status: marketingCredentialStatus({}, await marketingCredentials.encryptionAvailable()), runtime };
+  });
   ipcMain.handle('chiyu:request', async (_event, operation: string, payload: Record<string, unknown> = {}) => {
     try {
       if (!localVault) throw localVaultError ?? new LocalVaultError('LOCAL_VAULT_NOT_READY', '개인금고를 열지 못했습니다.');
@@ -214,6 +296,13 @@ app.whenReady().then(async () => {
     webPreferences: { preload: path.join(__dirname, '../preload/index.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, devTools: process.env.APP_ENV !== 'production' }
   });
   window.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'https:' && ['searchad.naver.com','console.ncloud.com','guide.ncloud-docs.com','kin.naver.com','search.naver.com'].includes(parsed.hostname)) void shell.openExternal(parsed.toString());
+    } catch { /* malformed links are denied */ }
+    return { action: 'deny' };
+  });
   splashStep('화면을 여는 중…');
   await window.loadFile(path.join(__dirname, '../../dist-renderer/index.html'));
   window.once('ready-to-show', () => {

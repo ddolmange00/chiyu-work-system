@@ -1,8 +1,20 @@
+import { app } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { backup as backupSqlite, DatabaseSync } from 'node:sqlite';
+// 공공 아카이브 조회는 서버와 같은 코드를 쓴다. 두 벌로 두면 화면마다 다른 결과가 나온다.
+import {
+  archiveFacetBundleRows, archiveFacetRows, archiveReasonFacetRows, archiveSummaryRow, countArchiveRows, detectArchiveCapabilities, mergeArchiveFacets,
+  queryArchiveRows, type ArchiveCapabilities, type ArchiveFilters, type ArchiveRow
+} from '@chiyu/archive-query';
+import { buildDefaultForms } from '@chiyu/case-forms';
+// 엑셀 삽입·추출 규칙도 서버와 같은 코드를 쓴다.
+import {
+  buildCaseWorkbook, mapRowToFormValues, matchWorkbookHeaders, parseCaseWorkbook, reviewImportRows,
+  type CaseExportMode, type CaseWorkbookRow
+} from '@chiyu/case-workbook';
 import { decryptLocalValue, encryptLocalValue, type LocalKeyProvider } from './localCrypto.js';
 
 export type LocalVaultPaths = {
@@ -35,7 +47,8 @@ export class LocalVaultError extends Error {
   }
 }
 
-type PrivateInquiry = { displayName: string; phone: string; consultationNote?: string };
+// 소개자명은 실제 사람 이름이라 유입 경로 문자열이 아니라 암호화 blob에 둔다.
+type PrivateInquiry = { displayName: string; phone: string; consultationNote?: string; referrerName?: string };
 type PrivateCustomer = {
   legalName: string;
   phone: string;
@@ -44,22 +57,14 @@ type PrivateCustomer = {
   occupation?: string;
   workplace?: string;
 };
-type PrivateCase = { title: string; nextAction?: string; facts: Record<string, unknown> };
+// 약정 금액은 사건마다 다르고 개인 거래 정보라 사건 암호blob 안에 둔다.
+// vat: 'excluded' = 부가세 별도(적은 금액에 10% 를 더해 받는다), 'included' = 부가세 포함.
+type CaseFee = { retainer?: number; vatOnRetainer?: 'included' | 'excluded'; contingency?: number; vatOnContingency?: 'included' | 'excluded'; note?: string };
+type PrivateCase = { title: string; nextAction?: string; facts: Record<string, unknown>; fee?: CaseFee };
+// 장소·주소는 방문지라 제목·메모와 같은 암호blob 에 둔다. 표 구조는 그대로 쓴다.
+type PrivateCalendar = { title: string; memo?: string; location?: string; address?: string };
 
-type ArchiveFilters = {
-  sourceSite: string[];
-  stage: string[];
-  diseaseId: string[];
-  outcome: string[];
-  bodyPart: string[];
-  tenureBand: string[];
-  benefitType: string[];
-  contentStatus: string[];
-  cardType: string[];
-  reviewed: string;
-};
 
-type ArchiveRow = Record<string, unknown>;
 type SqlInput = null | number | bigint | string | NodeJS.ArrayBufferView;
 type LocalTenureValue = { text: string; months: number; band: string; monthValues: number[] };
 type LocalTenureQuery = { minMonths: number; maxMonths: number; label: string; residualQuery: string };
@@ -152,6 +157,23 @@ const schema = `
     audit_id TEXT PRIMARY KEY, action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT NOT NULL,
     reason TEXT, at TEXT NOT NULL, previous_hash TEXT, entry_hash TEXT NOT NULL
   );
+  -- 이 프로그램을 쓰는 사람. 운영자는 사무소 대표 한 사람이고, 나머지는 운영자가 등록한다.
+  CREATE TABLE IF NOT EXISTS app_user(
+    user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL,
+    memo TEXT, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_seen_at TEXT
+  );
+  -- 이 프로그램이 설치된 컴퓨터. 사무소 밖에서 붙는 것을 운영자가 허용·차단한다.
+  CREATE TABLE IF NOT EXISTS app_device(
+    device_id TEXT PRIMARY KEY, device_name TEXT NOT NULL, user_id TEXT REFERENCES app_user(user_id),
+    status TEXT NOT NULL, network_zone TEXT NOT NULL, app_version TEXT,
+    first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, decided_at TEXT, decided_reason TEXT
+  );
+  CREATE INDEX IF NOT EXISTS app_device_status_idx ON app_device(status, last_seen_at DESC);
+  -- 사건 양식에서 사무소가 바꾼 부분만 담는다. 기본 양식은 코드가 정본이라
+  -- 프로그램을 새로 받아도 개선분이 그대로 오고, 사무소가 고친 것은 그 위에 남는다.
+  CREATE TABLE IF NOT EXISTS form_override(
+    disease_id TEXT PRIMARY KEY, definition_json TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
 `;
 
 function nowIso(): string { return new Date().toISOString(); }
@@ -161,6 +183,30 @@ function requiredString(value: unknown, field: string, max = 500): string {
   if (text.length > max) throw new LocalVaultError('VALIDATION_FAILED', `${field}이(가) 너무 깁니다.`);
   return text;
 }
+function optionalMoney(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null || String(value).trim() === '') return undefined;
+  const amount = Number(String(value).replace(/[,\s]/g, ''));
+  if (!Number.isFinite(amount) || amount < 0) throw new LocalVaultError('VALIDATION_FAILED', `${field}은(는) 0 이상의 숫자로 넣어 주세요.`);
+  if (amount > 1_000_000_000_000) throw new LocalVaultError('VALIDATION_FAILED', `${field}이(가) 너무 큽니다.`);
+  return Math.round(amount);
+}
+function optionalVat(value: unknown): 'included' | 'excluded' | undefined {
+  const text = String(value ?? '').trim();
+  return text === 'included' || text === 'excluded' ? text : undefined;
+}
+function readCaseFee(value: unknown): CaseFee | undefined {
+  if (value === undefined || value === null) return undefined;
+  const body = objectValue(value);
+  const fee: CaseFee = {
+    ...(optionalMoney(body.retainer, '착수금') !== undefined ? { retainer: optionalMoney(body.retainer, '착수금')! } : {}),
+    ...(optionalVat(body.vatOnRetainer) ? { vatOnRetainer: optionalVat(body.vatOnRetainer)! } : {}),
+    ...(optionalMoney(body.contingency, '성공보수') !== undefined ? { contingency: optionalMoney(body.contingency, '성공보수')! } : {}),
+    ...(optionalVat(body.vatOnContingency) ? { vatOnContingency: optionalVat(body.vatOnContingency)! } : {}),
+    ...(optionalString(body.note, 1000) ? { note: optionalString(body.note, 1000)! } : {})
+  };
+  return Object.keys(fee).length ? fee : undefined;
+}
+
 function optionalString(value: unknown, max = 4000): string | undefined {
   const text = String(value ?? '').trim();
   return text ? text.slice(0, max) : undefined;
@@ -313,12 +359,75 @@ const defaultForm = {
   }
 };
 
+// 재해마다 채워야 하는 칸이 다르다. 난청은 청력검사 다섯 값과 특진 회차가, 근골격계는 부위·직력과
+// 질병판정위원회 일정이 있어야 한다. 노무사님 로우데이터가 재해별로 시트를 나눠 둔 것과 같은 구조다.
+// 사무소가 이미 쓰는 여섯 양식을 그대로 쓰고, 해당 재해가 없으면 공통 양식으로 물러선다.
+// 한 번만 만들어 두 색인이 같은 객체를 가리키게 한다. 두 번 부르면 같은 양식의 사본이
+// 둘 생겨, 한쪽으로 고친 값이 다른 쪽에 안 보인다(2026-09-04 독립 검수에서 지적).
+const defaultForms = buildDefaultForms();
+const diseaseFormsBySchema = new Map(defaultForms.map((form) => [form.schemaId, form]));
+const diseaseFormByDisease = new Map(defaultForms.map((form) => [form.diseaseId, form]));
+
+// 사무소가 고친 부분(이름·폭·순서·숨김·추가 칸)을 기본 양식 위에 얹는다.
+// 화면은 완성된 양식만 받는다 — 겹치는 규칙이 화면에도 있으면 두 곳이 어긋난다.
+type CaseFormOverride = {
+  fields?: Record<string, { label?: string; width?: number; hidden?: boolean; order?: number; placeholder?: string }>;
+  added?: Array<Record<string, unknown>>;
+};
+
+function applyFormOverride(fields: Array<Record<string, unknown>>, override: CaseFormOverride) {
+  const patches = override.fields ?? {};
+  const merged: Array<Record<string, unknown>> = fields.map((field, index) => {
+    const patch = patches[String(field.fieldKey)] ?? {};
+    return {
+      ...field,
+      ...(patch.label ? { label: patch.label } : {}),
+      ...(patch.placeholder !== undefined ? { placeholder: patch.placeholder } : {}),
+      width: Math.min(4, Math.max(1, Number(patch.width ?? field.width ?? 1))),
+      hidden: patch.hidden === true,
+      order: Number.isFinite(Number(patch.order)) ? Number(patch.order) : index
+    };
+  });
+  // 사무소가 새로 만든 칸. 보호 등급은 주지 않는다 — 봉투가 필요한 정보는 기본 양식에만 둔다.
+  for (const [index, extra] of (override.added ?? []).entries()) {
+    const key = String(extra.fieldKey ?? '');
+    if (!key || merged.some((field) => field.fieldKey === key)) continue;
+    merged.push({
+      fieldKey: key, label: String(extra.label ?? key), type: String(extra.type ?? 'short_text'),
+      group: String(extra.group ?? '사무소 추가'), requiredAt: 'never', sensitivityTier: 'A',
+      llmAllowed: false, retentionPolicy: 'case_plus_3y', analysisAllowed: false, legalTags: [],
+      ...(extra.placeholder ? { placeholder: String(extra.placeholder) } : {}),
+      ...(Array.isArray(extra.options) && extra.options.length ? { options: extra.options.map(String) } : {}),
+      width: Math.min(4, Math.max(1, Number(extra.width ?? 1))), hidden: false,
+      order: Number.isFinite(Number(extra.order)) ? Number(extra.order) : fields.length + index,
+      addedByOffice: true
+    });
+  }
+  return merged
+    .filter((field) => !field.hidden)
+    .sort((a, b) => Number(a.order) - Number(b.order));
+}
+
+function caseFormFor(diseaseId?: string | null, override?: CaseFormOverride) {
+  const matched = diseaseFormByDisease.get(String(diseaseId ?? ''));
+  if (!matched) return defaultForm;
+  const fields = override
+    ? applyFormOverride(matched.fields as Array<Record<string, unknown>>, override)
+    : matched.fields;
+  return {
+    schema_id: matched.schemaId,
+    version: matched.version,
+    title: matched.title,
+    status: matched.status,
+    customized: Boolean(override),
+    definition: { sourceSheet: matched.sourceSheet, fields }
+  };
+}
+
 class SqliteLocalVault implements LocalVault {
   private readonly db: DatabaseSync;
   private readonly publicDb: DatabaseSync;
-  private publicHasSummaryFlags = false;
-  private publicHasTenureIndex = false;
-  private publicHasFacetTable = false;
+  private publicCapabilities: ArchiveCapabilities = { hasFacetTable: false, hasTenureIndex: false, hasSummaryFlags: false, hasReasonIndex: false, hasClaimantType: false };
   private lastBackupAt: string | null;
   private closed = false;
 
@@ -327,17 +436,12 @@ class SqliteLocalVault implements LocalVault {
     this.db.exec(schema);
     this.db.prepare("INSERT OR IGNORE INTO local_meta(key,value) VALUES('schema_version','1')").run();
     this.migrateLocalSchema();
+    this.registerThisComputer();
     this.publicDb = new DatabaseSync(paths.publicArchive, { readOnly: true });
     const publicProbe = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_item'").get() as Record<string, unknown>;
     if (Number(publicProbe.tables ?? 0) !== 1) throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브 파일을 열지 못했습니다. 프로그램을 다시 설치해 주세요.');
     const publicRows = this.publicDb.prepare('SELECT count(*) AS count FROM archive_item').get() as Record<string, unknown>;
-    const publicColumns = this.publicDb.prepare('PRAGMA table_info(archive_item)').all() as Array<Record<string, unknown>>;
-    const publicColumnNames = new Set(publicColumns.map((column) => String(column.name)));
-    this.publicHasSummaryFlags = publicColumnNames.has('has_reason') && publicColumnNames.has('has_legal');
-    const tenureIndexTable = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_tenure_month'").get() as Record<string, unknown>;
-    this.publicHasTenureIndex = Number(tenureIndexTable.tables ?? 0) === 1;
-    const facetTable = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_facet'").get() as Record<string, unknown>;
-    this.publicHasFacetTable = Number(facetTable.tables ?? 0) === 1;
+    this.publicCapabilities = detectArchiveCapabilities(this.publicDb);
     if (Number(publicRows.count ?? 0) < 1) throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브에 자료가 없습니다. 프로그램을 다시 설치해 주세요.');
     this.lastBackupAt = (this.db.prepare("SELECT value FROM local_meta WHERE key='last_backup_at'").get() as Record<string, unknown> | undefined)?.value as string ?? null;
   }
@@ -388,7 +492,7 @@ class SqliteLocalVault implements LocalVault {
 
   private presentInquiry(row: Record<string, unknown>): Record<string, unknown> {
     const value = this.decrypt<PrivateInquiry>(row.private_enc, `inquiry|${row.inquiry_id}|private`);
-    return { ...row, private_enc: undefined, display_name: value.displayName, phone_display: value.phone, consultation_note: value.consultationNote, pii_masked: false };
+    return { ...row, private_enc: undefined, display_name: value.displayName, phone_display: value.phone, consultation_note: value.consultationNote, referrer_name: value.referrerName, pii_masked: false };
   }
 
   private presentCase(row: Record<string, unknown>): Record<string, unknown> {
@@ -400,7 +504,7 @@ class SqliteLocalVault implements LocalVault {
       intake_at: row.intake_at, owner: row.owner, display_alias: `고객-${String(row.customer_id).slice(0, 6)}`,
       display_name: customer.legalName, phone_last4: row.phone_last4, phone_display: customer.phone, pii_masked: false,
       age_band: customer.ageBand, residence_region: customer.residenceRegion, occupation: customer.occupation,
-      workplace: customer.workplace, facts: caseValue.facts
+      workplace: customer.workplace, facts: caseValue.facts, fee: caseValue.fee
     };
   }
 
@@ -425,7 +529,7 @@ class SqliteLocalVault implements LocalVault {
     const response = { inquiryId: id, status, createdAt: at };
     this.transaction(() => {
       this.db.prepare(`INSERT INTO inquiry(inquiry_id,display_alias,private_enc,phone_last4,source,occupation_hint,disease_hint,status,next_contact_at,owner,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, `문의-${id.slice(0, 6)}`, this.encrypt({ displayName, phone, consultationNote: optionalString(body.consultationNote, 8000) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, status, null, ownerName, at, at);
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, `문의-${id.slice(0, 6)}`, this.encrypt({ displayName, phone, consultationNote: optionalString(body.consultationNote, 8000), referrerName: optionalString(body.referrerName, 120) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, status, null, ownerName, at, at);
       this.audit('inquiry.created', 'inquiry', id);
       this.remember('createInquiry', requestKey, response);
     });
@@ -441,7 +545,7 @@ class SqliteLocalVault implements LocalVault {
     const nextContact: string | null = body.nextContactAt === null || body.nextContactAt === '' ? null : optionalString(body.nextContactAt, 40) ?? (row.next_contact_at ? String(row.next_contact_at) : null);
     this.transaction(() => {
       this.db.prepare(`UPDATE inquiry SET private_enc=?,phone_last4=?,source=?,occupation_hint=?,disease_hint=?,next_contact_at=?,updated_at=? WHERE inquiry_id=?`)
-        .run(this.encrypt({ displayName: requiredString(body.displayName ?? current.displayName, '문의자 이름', 120), phone, consultationNote: optionalString(body.consultationNote ?? current.consultationNote, 8000) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source ?? row.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, nextContact, nowIso(), id);
+        .run(this.encrypt({ displayName: requiredString(body.displayName ?? current.displayName, '문의자 이름', 120), phone, consultationNote: optionalString(body.consultationNote ?? current.consultationNote, 8000), referrerName: optionalString(body.referrerName ?? current.referrerName, 120) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source ?? row.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, nextContact, nowIso(), id);
       this.audit('inquiry.updated', 'inquiry', id);
     });
     return { inquiryId: id, updated: true };
@@ -482,7 +586,8 @@ class SqliteLocalVault implements LocalVault {
       ...(optionalString(body.occupation, 180) ? { occupation: optionalString(body.occupation, 180)! } : {}),
       ...(optionalString(body.workplace, 240) ? { workplace: optionalString(body.workplace, 240)! } : {})
     };
-    const caseValue: PrivateCase = { title: requiredString(body.caseTitle, '사건 이름', 500), nextAction: '초기 자료 확인', facts: objectValue(body.caseFacts) };
+    const engagementFee = readCaseFee(body.fee);
+    const caseValue: PrivateCase = { title: requiredString(body.caseTitle, '사건 이름', 500), nextAction: '초기 자료 확인', facts: objectValue(body.caseFacts), ...(engagementFee ? { fee: engagementFee } : {}) };
     this.transaction(() => {
       this.db.prepare('INSERT INTO customer(customer_id,private_enc,phone_last4,created_at,updated_at) VALUES(?,?,?,?,?)')
         .run(customerId, this.encrypt(customer, `customer|${customerId}|private`), customer.phone.replace(/\D/g, '').slice(-4), at, at);
@@ -508,10 +613,9 @@ class SqliteLocalVault implements LocalVault {
     const events = this.db.prepare('SELECT event_id,kind,occurred_at FROM case_event WHERE case_id=? ORDER BY occurred_at DESC').all(id);
     const submissionRow = this.db.prepare('SELECT * FROM form_submission WHERE case_id=? ORDER BY created_at DESC LIMIT 1').get(id) as Record<string, unknown> | undefined;
     const formSubmission = submissionRow ? { submission_id: submissionRow.submission_id, created_at: submissionRow.created_at, values: this.decrypt(submissionRow.values_enc, `form-submission|${submissionRow.submission_id}|values`) } : null;
-    const related = this.archiveResponse({ dataset: 'public', diseaseId: String(presented.disease_id), limit: 6, offset: 0 }).items;
     const customerCaseCount = Number((this.db.prepare('SELECT COUNT(*) AS count FROM case_record WHERE customer_id=? AND deleted_at IS NULL').get(String(row.customer_id)) as Record<string, unknown>).count);
     const facts = objectValue(presented.facts); const missing = !facts.bodyPart ? '불편·재해 부위를 확인해 주세요.' : !facts.workPeriod ? '해당 업무 기간을 확인해 주세요.' : !facts.incidentOutline ? '초기 사고·노출 개요를 확인해 주세요.' : null;
-    return { ...presented, events, form: defaultForm, formSubmission, related, relatedStage: String(presented.stage), nextQuestion: missing, latestOutcomeAssessment: null, customer_case_count: customerCaseCount };
+    return { ...presented, events, form: caseFormFor(presented.disease_id as string, this.formOverrideFor(String(presented.disease_id ?? ''))), formSubmission, nextQuestion: missing, customer_case_count: customerCaseCount };
   }
 
   private updateCase(payload: Record<string, unknown>): Record<string, unknown> {
@@ -529,7 +633,8 @@ class SqliteLocalVault implements LocalVault {
       ...(optionalString(body.workplace, 240) ? { workplace: optionalString(body.workplace, 240)! } : {})
     };
     const nextAction = optionalString(body.nextAction, 1000);
-    const caseValue: PrivateCase = { title: requiredString(body.title ?? currentCase.title, '사건 이름', 500), ...(nextAction ? { nextAction } : {}), facts: body.caseFacts ? objectValue(body.caseFacts) : currentCase.facts };
+    // 수정 폼은 자기가 아는 칸만 보낸다. 통째로 갈아끼우면 폼에 없는 사실이 저장 한 번에 사라진다.
+    const caseValue: PrivateCase = { title: requiredString(body.title ?? currentCase.title, '사건 이름', 500), ...(nextAction ? { nextAction } : {}), facts: body.caseFacts ? { ...currentCase.facts, ...objectValue(body.caseFacts) } : currentCase.facts, ...((body.fee !== undefined ? readCaseFee(body.fee) : currentCase.fee) ? { fee: (body.fee !== undefined ? readCaseFee(body.fee) : currentCase.fee)! } : {}) };
     const at = nowIso();
     this.transaction(() => {
       this.db.prepare('UPDATE customer SET private_enc=?,phone_last4=?,updated_at=? WHERE customer_id=?').run(this.encrypt(customer, `customer|${row.customer_id}|private`), customer.phone.replace(/\D/g, '').slice(-4), at, String(row.customer_id));
@@ -613,9 +718,9 @@ class SqliteLocalVault implements LocalVault {
 
   private calendar(payload: Record<string, unknown>): Record<string, unknown> {
     const from = requiredString(payload.from, '조회 시작일', 40); const to = requiredString(payload.to, '조회 종료일', 40);
-    const manual = (this.db.prepare("SELECT * FROM calendar_event WHERE status='active' AND starts_at>=? AND starts_at<? ORDER BY starts_at").all(from, to) as Record<string, unknown>[]).map((row) => {
-      const value = this.decrypt<{ title: string; memo?: string }>(row.private_enc, `calendar|${row.event_id}|private`);
-      return { event_id: row.event_id, case_id: row.case_id, title: value.title, memo: value.memo, starts_at: row.starts_at, ends_at: row.ends_at, all_day: Boolean(row.all_day), priority: row.priority, source_type: 'manual' };
+    const manual = (this.db.prepare("SELECT * FROM calendar_event WHERE status='active' AND starts_at<? AND COALESCE(ends_at,starts_at)>=? ORDER BY starts_at").all(to, from) as Record<string, unknown>[]).map((row) => {
+      const value = this.decrypt<PrivateCalendar>(row.private_enc, `calendar|${row.event_id}|private`);
+      return { event_id: row.event_id, case_id: row.case_id, title: value.title, memo: value.memo, location: value.location, address: value.address, starts_at: row.starts_at, ends_at: row.ends_at, all_day: Boolean(row.all_day), priority: row.priority, source_type: 'manual' };
     });
     const cases = this.activeCases();
     const caseEvents = cases.filter((item) => item.due_at && String(item.due_at) >= from && String(item.due_at) < to).map((item) => ({ event_id: `case:${item.case_id}`, case_id: item.case_id, title: item.next_action || `${item.title} 기한`, starts_at: item.due_at, all_day: false, priority: 'high', source_type: 'case_deadline' }));
@@ -627,10 +732,13 @@ class SqliteLocalVault implements LocalVault {
     const body = objectValue(payload.body); const requestKey = requiredString(payload.idempotencyKey, '중복 방지 키', 200); const replay = this.replay<Record<string, unknown>>('createCalendarEvent', requestKey); if (replay) return replay;
     const id = randomUUID(); const at = nowIso(); const startsAt = requiredString(body.startsAt, '일정 시각', 40);
     if (Number.isNaN(new Date(startsAt).getTime())) throw new LocalVaultError('VALIDATION_FAILED', '일정 날짜와 시간을 확인해 주세요.');
+    const endsAt = optionalString(body.endsAt, 40) ?? null;
+    if (endsAt !== null && Number.isNaN(new Date(endsAt).getTime())) throw new LocalVaultError('VALIDATION_FAILED', '일정 종료 날짜를 확인해 주세요.');
+    if (endsAt !== null && new Date(endsAt).getTime() < new Date(startsAt).getTime()) throw new LocalVaultError('VALIDATION_FAILED', '일정이 끝나는 날이 시작하는 날보다 앞설 수 없습니다.');
     const response = { eventId: id, createdAt: at };
     this.transaction(() => {
       this.db.prepare('INSERT INTO calendar_event(event_id,case_id,private_enc,starts_at,ends_at,all_day,priority,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
-        .run(id, optionalString(body.caseId, 120) ?? null, this.encrypt({ title: requiredString(body.title, '일정 이름', 300), memo: optionalString(body.memo, 2000) }, `calendar|${id}|private`), startsAt, optionalString(body.endsAt, 40) ?? null, body.allDay === true ? 1 : 0, optionalString(body.priority, 40) ?? 'normal', 'active', at);
+        .run(id, optionalString(body.caseId, 120) ?? null, this.encrypt({ title: requiredString(body.title, '일정 이름', 300), memo: optionalString(body.memo, 2000), location: optionalString(body.location, 300), address: optionalString(body.address, 300) }, `calendar|${id}|private`), startsAt, endsAt, body.allDay === true ? 1 : 0, optionalString(body.priority, 40) ?? 'normal', 'active', at);
       this.audit('calendar.created', 'calendar_event', id); this.remember('createCalendarEvent', requestKey, response);
     }); return response;
   }
@@ -649,132 +757,88 @@ class SqliteLocalVault implements LocalVault {
     return { summary: { overdue: cases.filter((item) => item.urgency === 'overdue').length, urgent: cases.filter((item) => item.urgency === 'urgent').length, this_week: cases.filter((item) => { const time = new Date(String(item.due_at)).getTime(); return time >= now && time <= week; }).length }, cases, consultations };
   }
 
-  private archiveWhere(filters: ArchiveFilters, query: { textQuery: string; tenure: LocalTenureQuery | null }, isPublic: boolean): { joins: string; where: string; bindings: SqlInput[] } {
-    const bindings: SqlInput[] = []; const clauses: string[] = [];
-    let joins = '';
-    if (query.textQuery) {
-      if (isPublic) { joins = 'JOIN archive_fts ON archive_fts.rowid=a.rowid'; clauses.push('archive_fts MATCH ?'); bindings.push(query.textQuery.split(/\s+/).filter(Boolean).map((token) => `"${token.replace(/"/g, '""')}"`).join(' AND ')); }
-      else { joins = 'JOIN office_archive_fts f ON f.archive_id=a.archive_id'; clauses.push('office_archive_fts MATCH ?'); bindings.push(query.textQuery.split(/\s+/).filter(Boolean).map((token) => `"${token.replace(/"/g, '""')}"`).join(' AND ')); }
-    }
-    if (query.tenure) {
-      clauses.push(isPublic && this.publicHasTenureIndex
-        ? 'a.archive_id IN (SELECT m.archive_id FROM archive_tenure_month m WHERE m.months BETWEEN ? AND ?)'
-        : 'EXISTS (SELECT 1 FROM json_each(a.tenure_month_values_json) tenure_value WHERE CAST(tenure_value.value AS INTEGER) BETWEEN ? AND ?)');
-      bindings.push(query.tenure.minMonths, query.tenure.maxMonths);
-    }
-    for (const [column, values] of [['a.source_site', filters.sourceSite], ['a.procedure_stage', filters.stage], ['a.disease_id', filters.diseaseId], ['a.outcome', filters.outcome], ['a.body_part', filters.bodyPart], ['a.tenure_band', filters.tenureBand], ['a.benefit_type', filters.benefitType], ['a.content_status', filters.contentStatus], ['a.card_type', filters.cardType]] as Array<[string, string[]]>) {
-      const clause = sqlList(column, values, bindings); if (clause) clauses.push(clause);
-    }
-    if (filters.reviewed === 'true' || filters.reviewed === 'false') { clauses.push('a.reviewed=?'); bindings.push(filters.reviewed === 'true' ? 1 : 0); }
-    return { joins, where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', bindings };
-  }
-
   private parseArchiveRequest(payload: Record<string, unknown>): { dataset: 'all' | 'public' | 'office'; filters: ArchiveFilters; query: { textQuery: string; tenure: LocalTenureQuery | null }; limit: number; offset: number } {
     const dataset = ['all', 'public', 'office'].includes(String(payload.dataset)) ? String(payload.dataset) as 'all' | 'public' | 'office' : 'all';
-    const filters: ArchiveFilters = { sourceSite: commaList(payload.sourceSite), stage: commaList(payload.stage), diseaseId: commaList(payload.diseaseId), outcome: commaList(payload.outcome), bodyPart: commaList(payload.bodyPart), tenureBand: commaList(payload.tenureBand), benefitType: commaList(payload.benefitType), contentStatus: commaList(payload.contentStatus), cardType: commaList(payload.cardType), reviewed: String(payload.reviewed ?? '') };
+    const filters: ArchiveFilters = { sourceSite: commaList(payload.sourceSite), stage: commaList(payload.stage), diseaseId: commaList(payload.diseaseId), outcome: commaList(payload.outcome), bodyPart: commaList(payload.bodyPart), tenureBand: commaList(payload.tenureBand), benefitType: commaList(payload.benefitType), contentStatus: commaList(payload.contentStatus), cardType: commaList(payload.cardType), claimantType: commaList(payload.claimantType), reasonCode: commaList(payload.reasonCode), reviewed: String(payload.reviewed ?? '') };
     const rawQuery = String(payload.q ?? '').trim(); const tenure = parseLocalTenureQuery(rawQuery);
     const textQuery = tenure?.residualQuery ?? rawQuery;
     return { dataset, filters, query: { textQuery, tenure }, limit: Math.min(10000, Math.max(1, Number(payload.limit ?? 40))), offset: Math.max(0, Number(payload.offset ?? 0)) };
   }
 
-  private queryArchiveRows(db: DatabaseSync, table: string, isPublic: boolean, request: ReturnType<SqliteLocalVault['parseArchiveRequest']>, fetchLimit: number): { rows: ArchiveRow[]; total: number } {
-    const built = this.archiveWhere(request.filters, request.query, isPublic); const total = Number((db.prepare(`SELECT ${this.archiveCountExpression(built.joins)} AS count FROM ${this.archiveScanTable(table, isPublic)} a ${built.joins} ${built.where}`).get(...built.bindings) as Record<string, unknown>).count);
-    const scanTable = this.archiveScanTable(table, isPublic);
-    const sortExpression = scanTable === 'archive_facet'
-      ? 'a.has_reason DESC,COALESCE(a.decided_on,a.collected_at) DESC,a.title'
-      : "CASE WHEN a.decision_reason IS NULL OR a.decision_reason='' THEN 1 ELSE 0 END,COALESCE(a.decided_on,a.collected_at) DESC,a.title";
-    const uniqueRows = this.archiveCountExpression(built.joins) === 'COUNT(*)';
-    const identifierSql = uniqueRows
-      ? `SELECT a.archive_id AS archive_id FROM ${scanTable} a ${built.joins} ${built.where} ORDER BY ${sortExpression} LIMIT ?`
-      : `SELECT a.archive_id AS archive_id FROM ${scanTable} a ${built.joins} ${built.where} GROUP BY a.archive_id ORDER BY ${sortExpression} LIMIT ?`;
-    const identifiers = (db.prepare(identifierSql).all(...built.bindings, fetchLimit) as Array<Record<string, unknown>>).map((row) => String(row.archive_id));
-    const rowsById = new Map<string, ArchiveRow>();
-    if (identifiers.length) {
-      const slots = identifiers.map(() => '?').join(',');
-      for (const row of db.prepare(`SELECT * FROM ${table} WHERE archive_id IN (${slots})`).all(...identifiers) as ArchiveRow[])
-        rowsById.set(String((row as Record<string, unknown>).archive_id), row);
-    }
-    const rows = identifiers.flatMap((id) => { const row = rowsById.get(id); return row ? [row] : []; });
-    return { rows: rows.map((row) => this.presentArchive(row)), total };
-  }
-
-  private presentArchive(row: ArchiveRow): ArchiveRow {
-    const payload = parseJson<Record<string, unknown>>(row.payload_json, {});
-    return {
-      ...payload, ...row,
-      reviewed: Boolean(row.reviewed),
-      reason_codes: parseJson<string[]>(row.reason_codes_json, []), legal_citations: parseJson<string[]>(row.legal_citations_json, []),
-      tenure_month_values: parseJson<number[]>(row.tenure_month_values_json, []), document_sections: parseJson<unknown[]>(row.document_sections_json, []),
-      work_profile: parseJson<Record<string, unknown>>(row.work_profile_json, {}), extraction_warnings: parseJson<string[]>(row.extraction_warnings_json, []),
-      structure_version: row.structure_version || 'source-parse-v15',
-      reason_codes_json: undefined, legal_citations_json: undefined, tenure_month_values_json: undefined,
-      document_sections_json: undefined, work_profile_json: undefined, extraction_warnings_json: undefined, payload_json: undefined
-    };
-  }
-
-  private facetRows(db: DatabaseSync, table: string, isPublic: boolean, request: ReturnType<SqliteLocalVault['parseArchiveRequest']>, column: string, key: string): Array<Record<string, unknown>> {
-    const built = this.archiveWhere(request.filters, request.query, isPublic);
-    return (db.prepare(`SELECT a.${column} AS value,${this.archiveCountExpression(built.joins)} AS count FROM ${this.archiveScanTable(table, isPublic)} a ${built.joins} ${built.where}${built.where ? ' AND' : ' WHERE'} a.${column} IS NOT NULL AND a.${column}<>'' GROUP BY a.${column} ORDER BY count DESC,value LIMIT 80`).all(...built.bindings) as Record<string, unknown>[]).map((row) => ({ [key]: row.value, count: Number(row.count) }));
-  }
-
-  /** 집계·정렬은 좁은 동반 표에서 수행한다. 본문 표는 화면에 낼 행만 읽는다. */
-  private archiveScanTable(table: string, isPublic: boolean): string {
-    return isPublic && this.publicHasFacetTable ? 'archive_facet' : table;
-  }
-
-  private archiveCountExpression(joins: string): string {
-    const trimmed = joins.trim();
-    // 전문검색 조인은 rowid/archive_id 동등 조인이라 1:1 이다. 중복이 생기지 않으므로
-    // COUNT(DISTINCT) 대신 COUNT(*) 로 세면 색인만으로 끝난다.
-    if (!trimmed || /^JOIN (?:archive_fts ON archive_fts\.rowid=a\.rowid|office_archive_fts f ON f\.archive_id=a\.archive_id)$/.test(trimmed)) return 'COUNT(*)';
-    return 'COUNT(DISTINCT a.archive_id)';
-  }
-
-  private archiveSummary(db: DatabaseSync, table: string, isPublic: boolean, request: ReturnType<SqliteLocalVault['parseArchiveRequest']>): Record<string, number> {
-    const built = this.archiveWhere(request.filters, request.query, isPublic);
-    const row = db.prepare(`SELECT ${this.archiveCountExpression(built.joins)} AS total,
-      COALESCE(SUM(CASE WHEN a.reviewed=1 THEN 1 ELSE 0 END),0) AS reviewed,
-      COALESCE(SUM(CASE WHEN a.content_status='metadata_only' THEN 1 ELSE 0 END),0) AS metadata_only,
-      COALESCE(SUM(CASE WHEN ${isPublic && this.publicHasSummaryFlags ? 'a.has_reason=1' : "a.decision_reason IS NOT NULL AND a.decision_reason<>''"} THEN 1 ELSE 0 END),0) AS with_reason,
-      COALESCE(SUM(CASE WHEN ${isPublic && this.publicHasSummaryFlags ? 'a.has_legal=1' : "a.legal_citations_json IS NOT NULL AND a.legal_citations_json<>'[]'"} THEN 1 ELSE 0 END),0) AS with_legal,
-      COALESCE(SUM(CASE WHEN a.reviewed=1 AND a.outcome IS NOT NULL AND a.outcome<>'' THEN 1 ELSE 0 END),0) AS decision_ready
-      FROM ${this.archiveScanTable(table, isPublic)} a ${built.joins} ${built.where}`).get(...built.bindings) as Record<string, unknown>;
-    return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)]));
-  }
-
-  private mergeFacets(rows: Array<Array<Record<string, unknown>>>, key: string): Array<Record<string, unknown>> {
-    const counts = new Map<string, number>(); for (const group of rows) for (const row of group) counts.set(String(row[key]), (counts.get(String(row[key])) ?? 0) + Number(row.count));
-    return [...counts].map(([value, count]) => ({ [key]: value, count })).sort((a, b) => Number(b.count) - Number(a.count) || String(a[key]).localeCompare(String(b[key]), 'ko'));
-  }
-
   private archiveResponse(payload: Record<string, unknown>): Record<string, any> {
     const request = this.parseArchiveRequest(payload); const fetchLimit = request.offset + request.limit;
-    const publicResult = request.dataset === 'office' ? { rows: [], total: 0 } : this.queryArchiveRows(this.publicDb, 'archive_item', true, request, fetchLimit);
-    const officeResult = request.dataset === 'public' ? { rows: [], total: 0 } : this.queryArchiveRows(this.db, 'office_archive', false, request, fetchLimit);
+    // 화면은 목록과 분류 집계를 따로 부른다. 목록 요청에까지 집계를 다 돌리면
+    // 149,008건에서 조건을 바꿀 때마다 쓰지도 않는 계산을 몇 초씩 기다리게 된다.
+    const mode = String(payload.mode ?? '');
+    const wantsFacets = mode !== 'results';
+    const compactOnly = mode === 'compact';
+    // 자체 금고에는 동반 표·색인이 없다. 본문 표를 직접 훑는다.
+    const officeCapabilities: ArchiveCapabilities = { hasFacetTable: false, hasTenureIndex: false, hasSummaryFlags: false, hasReasonIndex: false, hasClaimantType: false };
+    // compact 는 화면의 분류·범위 건수 전용이다. 쓰지 않는 목록을 다시 정렬하고 본문까지
+    // 읽지 않으며, 아래 집계에서 이미 얻은 total 을 재사용한다.
+    const publicResult = request.dataset === 'office' || compactOnly ? { rows: [], total: 0 } : queryArchiveRows(this.publicDb, 'archive_item', true, request, this.publicCapabilities, fetchLimit);
+    const officeResult = request.dataset === 'public' || compactOnly ? { rows: [], total: 0 } : queryArchiveRows(this.db, 'office_archive', false, request, officeCapabilities, fetchLimit);
     const items = [...publicResult.rows, ...officeResult.rows].sort(archiveSort).slice(request.offset, request.offset + request.limit)
       .map((item) => ({ ...item, search_evidence: findLocalArchiveSearchEvidence(item, request.query.textQuery, request.query.tenure) }));
     const facetSources: Array<{ db: DatabaseSync; table: string; public: boolean }> = [];
     if (request.dataset !== 'office') facetSources.push({ db: this.publicDb, table: 'archive_item', public: true });
     if (request.dataset !== 'public') facetSources.push({ db: this.db, table: 'office_archive', public: false });
-    const facet = (column: string, key: string) => this.mergeFacets(facetSources.map((source) => this.facetRows(source.db, source.table, source.public, request, column, key)), key);
-    const total = publicResult.total + officeResult.total;
+    const hasFacetRestrictions = Boolean(request.query.textQuery || request.query.tenure
+      || Object.values(request.filters).some((value) => Array.isArray(value) ? value.length : Boolean(value)));
+    // 검색·필터가 있으면 같은 조건을 분류마다 반복하지 않고 좁혀진 행을 한 번만 읽는다.
+    const facetBundles = wantsFacets && hasFacetRestrictions
+      ? facetSources.map((source) => ({ source, bundle: archiveFacetBundleRows(source.db, source.table, source.public, request, source.public ? this.publicCapabilities : officeCapabilities) }))
+      : [];
+    const facet = (column: string, key: string) => !wantsFacets ? [] : mergeArchiveFacets(
+      facetBundles.length
+        ? facetBundles.map(({ bundle }) => bundle.facets[key] ?? [])
+        : facetSources.map((source) => archiveFacetRows(source.db, source.table, source.public, request, source.public ? this.publicCapabilities : officeCapabilities, column, key)), key);
     const stages = facet('procedure_stage', 'stage'); const diseases = facet('disease_id', 'disease_id'); const outcomes = facet('outcome', 'outcome');
     const bodyParts = facet('body_part', 'body_part'); const tenureBands = facet('tenure_band', 'tenure_band'); const benefitTypes = facet('benefit_type', 'benefit_type');
     const sourceTypes = facet('source_type', 'source_type'); const cardTypes = facet('card_type', 'card_type'); const sites = facet('source_site', 'source_site');
+    // 청구인 구분은 공공 자료에만 있는 열이다. 자체 아카이브에 같은 질의를 돌리면 그 자리서 실패한다.
+    const publicFacetSources = facetSources.filter((source) => source.public);
+    const claimantTypes = !wantsFacets || !this.publicCapabilities.hasClaimantType ? [] : mergeArchiveFacets(
+      facetBundles.length
+        ? facetBundles.filter(({ source }) => source.public).map(({ bundle }) => bundle.facets.claimant_type ?? [])
+        : publicFacetSources.map((source) => archiveFacetRows(source.db, source.table, true, request, this.publicCapabilities, 'claimant_type', 'claimant_type')), 'claimant_type');
+    // 판단 쟁점은 색인 표가 있어야 화면이 기다릴 만한 속도로 집계된다.
+    // 색인이 없는 저장소에서는 목록을 비워 보내고, 화면은 그 조건을 아예 내지 않는다.
+    const reasonCodes = !wantsFacets ? [] : this.publicCapabilities.hasReasonIndex || request.dataset === 'office'
+      ? mergeArchiveFacets(facetSources.map((source) => archiveReasonFacetRows(source.db, source.table, source.public, request, source.public ? this.publicCapabilities : officeCapabilities)), 'reason_code')
+      : [];
     const sourceSites = sites.map((row) => ({ ...row, id: row.source_site, label: archiveSiteMeta[String(row.source_site)]?.label ?? row.source_site, host: archiveSiteMeta[String(row.source_site)]?.host ?? '' }));
-    const summaries = facetSources.map((source) => this.archiveSummary(source.db, source.table, source.public, request));
+    const summaryEntries = !wantsFacets ? [] : facetBundles.length
+      ? facetBundles.map(({ source, bundle }) => ({ source, summary: bundle.summary }))
+      : facetSources.map((source) => ({ source, summary: archiveSummaryRow(source.db, source.table, source.public, request, source.public ? this.publicCapabilities : officeCapabilities) }));
+    const summaries = summaryEntries.map(({ summary }) => summary);
     const sum = (key: string) => summaries.reduce((total, row) => total + Number(row[key] ?? 0), 0);
-    const datasets = {
-      public: request.dataset === 'office' ? this.queryArchiveRows(this.publicDb, 'archive_item', true, request, 1).total : publicResult.total,
-      office: request.dataset === 'public' ? this.queryArchiveRows(this.db, 'office_archive', false, request, 1).total : officeResult.total,
-      all: 0
-    }; datasets.all = datasets.public + datasets.office;
+    const total = compactOnly ? sum('total') : publicResult.total + officeResult.total;
+    // 범위별 건수도 목록 요청에는 필요 없다. 화면은 집계 요청에서 받아 둔다.
+    const compactSourceTotal = (isPublic: boolean) => {
+      const summarized = summaryEntries.find(({ source }) => source.public === isPublic);
+      if (summarized) return Number(summarized.summary.total ?? 0);
+      return isPublic
+        ? countArchiveRows(this.publicDb, 'archive_item', true, request, this.publicCapabilities)
+        : countArchiveRows(this.db, 'office_archive', false, request, officeCapabilities);
+    };
+    const datasets = compactOnly
+      ? { public: compactSourceTotal(true), office: compactSourceTotal(false), all: 0 }
+      : {
+        public: request.dataset === 'office' ? (wantsFacets ? countArchiveRows(this.publicDb, 'archive_item', true, request, this.publicCapabilities) : 0) : publicResult.total,
+        office: request.dataset === 'public' ? (wantsFacets ? countArchiveRows(this.db, 'office_archive', false, request, officeCapabilities) : 0) : officeResult.total,
+        all: 0
+      };
+    datasets.all = datasets.public + datasets.office;
     return {
       items, total, totalShown: items.length, limit: request.limit, offset: request.offset, dataset: request.dataset, datasets,
       search: { textQuery: request.query.textQuery, tenure: request.query.tenure ? { minMonths: request.query.tenure.minMonths, maxMonths: request.query.tenure.maxMonths, label: request.query.tenure.label } : null },
       facets: {
         summary: { total, reviewed: sum('reviewed'), metadata_only: sum('metadata_only'), with_reason: sum('with_reason'), with_legal: sum('with_legal'), own_lessons: datasets.office, decision_ready: sum('decision_ready') },
-        stages, diseases, outcomes, bodyParts, tenureBands, benefitTypes, sourceSites, sourceTypes, cardTypes
+        stages, diseases, outcomes, bodyParts, tenureBands, benefitTypes, sourceSites, sourceTypes, cardTypes,
+        claimantTypes, reasonCodes, reasonIndexReady: this.publicCapabilities.hasReasonIndex,
+        // 목록 요청에서는 집계를 돌리지 않는다. 빈 목록을 「분류가 없다」로 읽지 않도록 표시해 둔다.
+        omitted: !wantsFacets
       }
     };
   }
@@ -797,9 +861,40 @@ class SqliteLocalVault implements LocalVault {
     if (!result.changes) throw new LocalVaultError('NOT_FOUND', '검수할 자체 판단 카드를 찾지 못했습니다.'); this.audit('archive.office.reviewed', 'office_archive', id); return { item: { archive_id: id, reviewed: true, content_status: 'human_reviewed' } };
   }
 
+  // 「오늘 할 일」은 아침에 처음 여는 화면이다. 착수한 사건만 보면 방금 들어온 문의가
+  // 여기에 나타나지 않아, 회신하지 않은 문의가 쌓여도 화면은 「할 일 없음」이라고 답한다
+  // (2026-09-03 발견 — 문의 3건이 미회신인데 빈 화면이었다).
+  // 그래서 아직 사건이 되지 않은 문의도 같은 목록에 올린다.
   private dashboard(): Record<string, unknown> {
-    const cases = this.activeCases(); const week = Date.now() + 7 * 86_400_000;
-    return { tasks: cases.filter((item) => !item.due_at || new Date(String(item.due_at)).getTime() <= week).sort((a, b) => String(a.due_at ?? '9999').localeCompare(String(b.due_at ?? '9999'))).slice(0, 12) };
+    const week = Date.now() + 7 * 86_400_000;
+    const dueSoon = (value: unknown) => !value || new Date(String(value)).getTime() <= week;
+
+    const cases = this.activeCases()
+      .filter((item) => dueSoon(item.due_at))
+      .map((item) => ({ ...item, task_kind: 'case' as const, task_due_at: item.due_at ?? null }));
+
+    // 회신 약속이 있으면 그 시각이, 없으면 접수 순서가 기준이다.
+    const waiting = new Set(['new', 'scheduled', 'consulted', 'engagement_review']);
+    const inquiries = this.inquiries().items
+      .filter((item) => waiting.has(String(item.status)))
+      .filter((item) => dueSoon(item.next_contact_at))
+      .map((item) => ({ ...item, task_kind: 'inquiry' as const, task_due_at: item.next_contact_at ?? null }));
+
+    const tasks = [...cases, ...inquiries]
+      .sort((a, b) => String(a.task_due_at ?? '9999').localeCompare(String(b.task_due_at ?? '9999')))
+      .slice(0, 12);
+
+    // 「경영 분석」 화면은 caseStages 를 읽는데 이 통로가 준 적이 없어 늘 0으로 보였다
+    // (2026-09-03 발견 — 사건이 있어도 모든 단계가 0건). 진행 중 사건을 단계별로 센다.
+    // 기한이 임박한 것만 세면 안 된다. 경영 지표는 진행 중 전체가 대상이다.
+    const stageCount = new Map<string, number>();
+    for (const item of this.activeCases()) {
+      const stage = String(item.stage ?? '').trim() || '단계 미지정';
+      stageCount.set(stage, (stageCount.get(stage) ?? 0) + 1);
+    }
+    const caseStages = [...stageCount.entries()].map(([stage, count]) => ({ stage, count }));
+
+    return { tasks, caseStages, counts: { cases: cases.length, inquiries: inquiries.length } };
   }
 
   private aiBriefing(): Record<string, unknown> {
@@ -809,11 +904,6 @@ class SqliteLocalVault implements LocalVault {
     if (newInquiries) priorities.push(`새 고객문의 ${newInquiries}건에 회신합니다.`);
     if (!priorities.length) priorities.push('임박한 기한이 없습니다. 진행 사건의 다음 행동을 확인합니다.');
     return { headline: priorities[0], priorities, provider: 'local-rules', model: '로컬 규칙' };
-  }
-
-  private aiCaseAssist(payload: Record<string, unknown>): Record<string, unknown> {
-    const detail = this.caseDetail(payload); const facts = objectValue(detail.facts); const missingFacts = [!facts.bodyPart ? '불편·재해 부위' : '', !facts.workPeriod ? '해당 업무 기간' : '', !facts.incidentOutline ? '초기 사고·노출 개요' : ''].filter(Boolean);
-    return { summary: missingFacts.length ? `${missingFacts.length}개 핵심 사실을 더 확인해야 합니다.` : '기본 사건 사실이 기록되어 있습니다.', missingFacts, nextSteps: missingFacts.map((item) => `${item}을(를) 확인해 사건 기록에 저장합니다.`), strengths: [], weaknesses: [], archiveNotes: [], provider: 'rules', model: '로컬 규칙', warning: '자동 정리는 검토용이며 원자료 확인이 필요합니다.', assessment: null };
   }
 
   private exportData(payload: Record<string, unknown>): Record<string, unknown> {
@@ -829,6 +919,446 @@ class SqliteLocalVault implements LocalVault {
         response.items.map((row: ArchiveRow) => [row.source_layer, row.case_no, row.title, row.summary, row.disease_name_ko ?? row.disease_name, row.disease_type ?? row.disease_group ?? row.disease_id, row.body_part, row.occupation, row.tenure_text, row.tenure_months, row.outcome, row.why_win, row.why_lose, row.decided_on, row.source_url])
       )
     };
+  }
+
+  // ── 사건 양식 편집 ───────────────────────────────────────────────
+  private formOverrideFor(diseaseId: string): CaseFormOverride | undefined {
+    const row = this.db.prepare('SELECT definition_json FROM form_override WHERE disease_id=?').get(diseaseId) as Record<string, unknown> | undefined;
+    if (!row) return undefined;
+    try { return JSON.parse(String(row.definition_json)) as CaseFormOverride; }
+    catch { return undefined; }
+  }
+
+  private formTemplates(payload: Record<string, unknown>): Record<string, unknown> {
+    const diseaseId = optionalString(payload.diseaseId, 80);
+    const forms = buildDefaultForms();
+    const list = forms.map((form) => {
+      const override = this.formOverrideFor(form.diseaseId);
+      return {
+        diseaseId: form.diseaseId, schemaId: form.schemaId, title: form.title, sheet: form.sourceSheet,
+        fieldCount: form.fields.length, customized: Boolean(override),
+        // 숨긴 칸과 새로 만든 칸의 수를 알려 준다. 「무엇이 달라졌나」가 목록에서 바로 보여야 한다.
+        hiddenCount: Object.values(override?.fields ?? {}).filter((patch) => patch.hidden === true).length,
+        addedCount: (override?.added ?? []).length
+      };
+    });
+    if (!diseaseId) return { templates: list };
+
+    const form = forms.find((item) => item.diseaseId === diseaseId);
+    if (!form) throw new LocalVaultError('NOT_FOUND', '해당 재해 양식을 찾지 못했습니다.');
+    const override = this.formOverrideFor(diseaseId) ?? {};
+    const patches = override.fields ?? {};
+    // 편집 화면에는 숨긴 칸도 보여야 한다. 숨겼다고 목록에서 사라지면 되돌릴 방법이 없다.
+    const base = (form.fields as Array<Record<string, unknown>>).map((field, index) => {
+      const patch = patches[String(field.fieldKey)] ?? {};
+      return {
+        fieldKey: field.fieldKey, defaultLabel: field.label, label: patch.label ?? field.label,
+        type: field.type, group: field.group, sensitivityTier: field.sensitivityTier,
+        sourceHeader: field.sourceHeader ?? null,
+        width: Number(patch.width ?? 1), hidden: patch.hidden === true,
+        order: Number.isFinite(Number(patch.order)) ? Number(patch.order) : index,
+        addedByOffice: false, protectedField: ['B1', 'B2'].includes(String(field.sensitivityTier))
+      };
+    });
+    const added = (override.added ?? []).map((extra, index) => ({
+      fieldKey: extra.fieldKey, defaultLabel: extra.label, label: extra.label,
+      type: extra.type ?? 'short_text', group: extra.group ?? '사무소 추가', sensitivityTier: 'A',
+      sourceHeader: null, width: Number(extra.width ?? 1), hidden: false,
+      order: Number.isFinite(Number(extra.order)) ? Number(extra.order) : form.fields.length + index,
+      addedByOffice: true, protectedField: false
+    }));
+    return {
+      templates: list,
+      selected: {
+        diseaseId, title: form.title, sheet: form.sourceSheet, customized: Boolean(this.formOverrideFor(diseaseId)),
+        groups: [...new Set(form.fields.map((field) => String(field.group ?? '기타')))],
+        fields: [...base, ...added].sort((a, b) => Number(a.order) - Number(b.order))
+      }
+    };
+  }
+
+  private saveFormTemplate(payload: Record<string, unknown>): Record<string, unknown> {
+    const diseaseId = requiredString(payload.diseaseId, '재해 유형', 80);
+    const form = buildDefaultForms().find((item) => item.diseaseId === diseaseId);
+    if (!form) throw new LocalVaultError('NOT_FOUND', '해당 재해 양식을 찾지 못했습니다.');
+    const known = new Set(form.fields.map((field) => String(field.fieldKey)));
+    const protectedKeys = new Set(form.fields.filter((field) => ['B1', 'B2'].includes(String(field.sensitivityTier))).map((field) => String(field.fieldKey)));
+
+    const incoming = Array.isArray(payload.fields) ? payload.fields as Array<Record<string, unknown>> : [];
+    const fields: NonNullable<CaseFormOverride['fields']> = {};
+    const added: Array<Record<string, unknown>> = [];
+    for (const [index, entry] of incoming.entries()) {
+      const key = requiredString(entry.fieldKey, '칸 ID', 120);
+      const label = requiredString(entry.label, '칸 이름', 120);
+      const width = Math.min(4, Math.max(1, Number(entry.width ?? 1)));
+      const hidden = entry.hidden === true;
+      if (known.has(key)) {
+        // 주민번호처럼 봉투에 들어가는 칸은 숨길 수는 있어도 이름·성격을 바꾸지 못하게 한다.
+        if (protectedKeys.has(key) && label !== String(form.fields.find((field) => field.fieldKey === key)?.label)) {
+          throw new LocalVaultError('PROTECTED_FIELD', '보호 등급 칸의 이름은 바꿀 수 없습니다.');
+        }
+        fields[key] = { label, width, hidden, order: index };
+      } else {
+        added.push({
+          fieldKey: key, label, width, order: index,
+          type: ['short_text', 'long_text', 'date', 'integer', 'money', 'boolean', 'code'].includes(String(entry.type)) ? String(entry.type) : 'short_text',
+          group: optionalString(entry.group, 60) ?? '사무소 추가',
+          ...(optionalString(entry.placeholder, 200) ? { placeholder: optionalString(entry.placeholder, 200) } : {}),
+          ...(Array.isArray(entry.options) ? { options: entry.options.map(String).slice(0, 40) } : {})
+        });
+      }
+    }
+    if (!Object.keys(fields).length && !added.length) throw new LocalVaultError('VALIDATION_FAILED', '저장할 칸이 없습니다.');
+
+    const at = nowIso();
+    this.db.prepare(`INSERT INTO form_override(disease_id,definition_json,updated_at) VALUES(?,?,?)
+      ON CONFLICT(disease_id) DO UPDATE SET definition_json=excluded.definition_json,updated_at=excluded.updated_at`)
+      .run(diseaseId, JSON.stringify({ fields, added }), at);
+    this.audit('form_template.saved', 'form_override', diseaseId);
+    return { diseaseId, savedAt: at, fieldCount: Object.keys(fields).length, addedCount: added.length };
+  }
+
+  private resetFormTemplate(payload: Record<string, unknown>): Record<string, unknown> {
+    const diseaseId = requiredString(payload.diseaseId, '재해 유형', 80);
+    this.db.prepare('DELETE FROM form_override WHERE disease_id=?').run(diseaseId);
+    this.audit('form_template.reset', 'form_override', diseaseId);
+    return { diseaseId, reset: true };
+  }
+
+  // ── 사용자·프로그램 ─────────────────────────────────────────────
+  // 이 컴퓨터는 프로그램을 열 때마다 스스로 등록하고 접속 시각을 남긴다.
+  // 운영자가 「누가 어느 컴퓨터에서 쓰고 있나」를 목록으로 볼 수 있어야
+  // 나중에 사무소 밖 접속을 허용·차단할 수 있다.
+  private registerThisComputer(): void {
+    const at = nowIso();
+    // 검사·스크립트는 Electron 밖에서 이 금고를 여니 app 이 없다. 판번호를 못 읽는다고
+    // 금고가 안 열리면 안 되므로 그때는 「개발 중」으로 적는다.
+    const appVersion = typeof app?.getVersion === 'function' ? app.getVersion() : '개발 중';
+    const owner = this.db.prepare('SELECT user_id FROM app_user WHERE role=? LIMIT 1').get('owner') as Record<string, unknown> | undefined;
+    let ownerId = owner ? String(owner.user_id) : '';
+    if (!ownerId) {
+      ownerId = actorId;
+      this.db.prepare('INSERT INTO app_user(user_id,display_name,role,memo,status,created_at,updated_at,last_seen_at) VALUES(?,?,?,?,?,?,?,?)')
+        .run(ownerId, ownerName, 'owner', '프로그램을 처음 설치한 사람입니다.', 'active', at, at, at);
+    } else {
+      this.db.prepare('UPDATE app_user SET last_seen_at=? WHERE user_id=?').run(at, ownerId);
+    }
+    const deviceId = 'local-computer';
+    const deviceName = process.env.COMPUTERNAME ?? '이 컴퓨터';
+    const existing = this.db.prepare('SELECT device_id FROM app_device WHERE device_id=?').get(deviceId);
+    if (existing) {
+      this.db.prepare('UPDATE app_device SET device_name=?,last_seen_at=?,app_version=? WHERE device_id=?')
+        .run(deviceName, at, appVersion, deviceId);
+    } else {
+      // 프로그램을 설치한 컴퓨터는 처음부터 허용이다. 자기 컴퓨터를 자기가 승인하게 하지 않는다.
+      this.db.prepare(`INSERT INTO app_device(device_id,device_name,user_id,status,network_zone,app_version,first_seen_at,last_seen_at,decided_at,decided_reason)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`)
+        .run(deviceId, deviceName, ownerId, 'allowed', 'local-only', appVersion, at, at, at, '프로그램을 설치한 컴퓨터입니다.');
+    }
+  }
+
+  private accessOverview(): Record<string, unknown> {
+    const users = this.db.prepare('SELECT * FROM app_user ORDER BY CASE role WHEN ? THEN 0 ELSE 1 END, created_at').all('owner') as Record<string, unknown>[];
+    const devices = this.db.prepare('SELECT * FROM app_device ORDER BY CASE status WHEN ? THEN 0 ELSE 1 END, last_seen_at DESC').all('pending') as Record<string, unknown>[];
+    const byUser = new Map(users.map((row) => [String(row.user_id), String(row.display_name)]));
+    return {
+      users: users.map((row) => ({
+        userId: row.user_id, displayName: row.display_name, role: row.role, memo: row.memo,
+        status: row.status, createdAt: row.created_at, lastSeenAt: row.last_seen_at,
+        deviceCount: devices.filter((device) => device.user_id === row.user_id).length
+      })),
+      devices: devices.map((row) => ({
+        deviceId: row.device_id, deviceName: row.device_name, userId: row.user_id,
+        userName: row.user_id ? byUser.get(String(row.user_id)) ?? '삭제된 사용자' : '연결된 사용자 없음',
+        status: row.status, networkZone: row.network_zone, appVersion: row.app_version,
+        firstSeenAt: row.first_seen_at, lastSeenAt: row.last_seen_at,
+        decidedAt: row.decided_at, decidedReason: row.decided_reason,
+        isThisComputer: row.device_id === 'local-computer'
+      })),
+      pendingCount: devices.filter((row) => row.status === 'pending').length,
+      // 지금은 이 컴퓨터 한 대만 쓰는 구조다. 여러 대를 관리하는 것처럼 보이면 안 된다.
+      remoteAccess: { enabled: false, reason: '아직 업무 서버를 켜지 않아 다른 컴퓨터가 접속할 수 없습니다. 서버를 연결하면 접속 요청이 이 목록에 「승인 대기」로 올라옵니다.' }
+    };
+  }
+
+  private saveUser(payload: Record<string, unknown>): Record<string, unknown> {
+    const displayName = requiredString(payload.displayName, '이름', 80);
+    const role = ['staff', 'reviewer'].includes(String(payload.role)) ? String(payload.role) : 'staff';
+    const memo = optionalString(payload.memo, 300);
+    const at = nowIso();
+    const userId = optionalString(payload.userId, 80);
+    if (userId) {
+      const current = this.db.prepare('SELECT role FROM app_user WHERE user_id=?').get(userId) as Record<string, unknown> | undefined;
+      if (!current) throw new LocalVaultError('NOT_FOUND', '수정할 사용자를 찾지 못했습니다.');
+      // 운영자는 사무소를 책임지는 자리다. 화면에서 역할을 바꾸거나 지우지 못하게 한다.
+      if (current.role === 'owner') throw new LocalVaultError('OWNER_PROTECTED', '운영자 계정은 이 화면에서 바꿀 수 없습니다.');
+      this.db.prepare('UPDATE app_user SET display_name=?,role=?,memo=?,updated_at=? WHERE user_id=?')
+        .run(displayName, role, memo ?? null, at, userId);
+      this.audit('app_user.updated', 'app_user', userId);
+      return { userId };
+    }
+    const id = randomUUID();
+    this.db.prepare('INSERT INTO app_user(user_id,display_name,role,memo,status,created_at,updated_at,last_seen_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(id, displayName, role, memo ?? null, 'active', at, at, null);
+    this.audit('app_user.created', 'app_user', id);
+    return { userId: id };
+  }
+
+  private removeUser(payload: Record<string, unknown>): Record<string, unknown> {
+    const userId = requiredString(payload.userId, '사용자 ID', 80);
+    const row = this.db.prepare('SELECT role FROM app_user WHERE user_id=?').get(userId) as Record<string, unknown> | undefined;
+    if (!row) throw new LocalVaultError('NOT_FOUND', '삭제할 사용자를 찾지 못했습니다.');
+    if (row.role === 'owner') throw new LocalVaultError('OWNER_PROTECTED', '운영자 계정은 삭제할 수 없습니다.');
+    this.transaction(() => {
+      // 사용자를 지워도 그 사람이 쓰던 컴퓨터 기록은 남긴다. 누가 언제 접속했는지는 지워지면 안 된다.
+      this.db.prepare("UPDATE app_device SET user_id=NULL,status='blocked',decided_at=?,decided_reason=? WHERE user_id=?")
+        .run(nowIso(), '연결된 사용자가 삭제되었습니다.', userId);
+      this.db.prepare('DELETE FROM app_user WHERE user_id=?').run(userId);
+      this.audit('app_user.deleted', 'app_user', userId);
+    });
+    return { removed: true };
+  }
+
+  private setDeviceStatus(payload: Record<string, unknown>): Record<string, unknown> {
+    const deviceId = requiredString(payload.deviceId, '프로그램 ID', 120);
+    const status = String(payload.status);
+    if (!['allowed', 'blocked'].includes(status)) throw new LocalVaultError('VALIDATION_FAILED', '허용 또는 차단만 지정할 수 있습니다.');
+    const row = this.db.prepare('SELECT device_id,status FROM app_device WHERE device_id=?').get(deviceId) as Record<string, unknown> | undefined;
+    if (!row) throw new LocalVaultError('NOT_FOUND', '해당 프로그램을 찾지 못했습니다.');
+    // 지금 쓰고 있는 컴퓨터를 차단하면 스스로 문을 잠그는 셈이 된다.
+    if (deviceId === 'local-computer' && status === 'blocked') {
+      throw new LocalVaultError('SELF_BLOCK_REFUSED', '지금 사용 중인 이 컴퓨터는 차단할 수 없습니다.');
+    }
+    this.db.prepare('UPDATE app_device SET status=?,decided_at=?,decided_reason=? WHERE device_id=?')
+      .run(status, nowIso(), optionalString(payload.reason, 200) ?? (status === 'allowed' ? '운영자가 허용했습니다.' : '운영자가 차단했습니다.'), deviceId);
+    this.audit(`app_device.${status}`, 'app_device', deviceId);
+    return { deviceId, status };
+  }
+
+  private removeDevice(payload: Record<string, unknown>): Record<string, unknown> {
+    const deviceId = requiredString(payload.deviceId, '프로그램 ID', 120);
+    if (deviceId === 'local-computer') throw new LocalVaultError('SELF_REMOVE_REFUSED', '지금 사용 중인 이 컴퓨터는 목록에서 뺄 수 없습니다.');
+    const row = this.db.prepare('SELECT device_id FROM app_device WHERE device_id=?').get(deviceId);
+    if (!row) throw new LocalVaultError('NOT_FOUND', '해당 프로그램을 찾지 못했습니다.');
+    this.db.prepare('DELETE FROM app_device WHERE device_id=?').run(deviceId);
+    this.audit('app_device.removed', 'app_device', deviceId);
+    return { removed: true };
+  }
+
+  // 상담 중 옆에서 보여 줄 것. 「비슷한 조건에서 무엇이 자주 문제됐나」를 집계로만 낸다.
+  // 사람이 적은 부위 표기(양측 어깨)를 아카이브가 쓰는 값(어깨)으로 맞춰야 조건이 걸린다.
+  private archiveBodyParts: string[] | null = null;
+  private matchBodyPart(text: string): string | null {
+    const value = String(text ?? '').replace(/\s+/g, '');
+    if (!value) return null;
+    if (!this.archiveBodyParts) {
+      this.archiveBodyParts = (this.publicDb.prepare(
+        `SELECT body_part AS value FROM ${this.publicCapabilities.hasFacetTable ? 'archive_facet' : 'archive_item'}
+         WHERE body_part IS NOT NULL AND body_part<>'' GROUP BY body_part ORDER BY COUNT(*) DESC LIMIT 60`
+      ).all() as Record<string, unknown>[]).map((row) => String(row.value));
+    }
+    // 긴 이름이 먼저 걸리게 한다 — 「손목」이 「손가락」보다 앞서면 안 된다.
+    return [...this.archiveBodyParts].sort((a, b) => b.length - a.length)
+      .find((part) => value.includes(part.replace(/\s+/g, ''))) ?? null;
+  }
+
+  private consultationInsight(payload: Record<string, unknown>): Record<string, unknown> {
+    const diseaseId = optionalString(payload.diseaseId, 80) ?? '';
+    if (!diseaseId) return { state: 'need_disease', reason: '재해 유형을 고르면 비슷한 사례를 찾습니다.' };
+    const bodyPart = this.matchBodyPart(String(payload.bodyPart ?? ''));
+    const tenureText = String(payload.tenureText ?? '').trim();
+
+    // 사업주가 보험료를 다투는 사건은 상담 참고가 되지 않는다. 근로자 청구만 본다.
+    const request: Record<string, unknown> = { dataset: 'public', diseaseId, claimantType: 'worker', limit: 5, offset: 0 };
+    if (bodyPart) request.bodyPart = bodyPart;
+    if (tenureText) request.q = tenureText;
+
+    let response = this.archiveResponse(request) as Record<string, any>;
+    // 조건을 다 걸어 표본이 너무 적으면 판단 근거가 되지 못한다. 근속부터 풀고 그다음 부위를 푼다.
+    const relaxed: string[] = [];
+    if (Number(response.total) < 20 && tenureText) {
+      relaxed.push('근속기간');
+      const { q: _dropped, ...withoutTenure } = request;
+      response = this.archiveResponse(withoutTenure) as Record<string, any>;
+    }
+    if (Number(response.total) < 20 && bodyPart) {
+      relaxed.push('부위');
+      response = this.archiveResponse({ dataset: 'public', diseaseId, claimantType: 'worker', limit: 5, offset: 0 }) as Record<string, any>;
+    }
+
+    const outcomes = (response.facets?.outcomes ?? []) as Array<{ outcome: string; count: number }>;
+    const classified = outcomes.reduce((sum, row) => sum + Number(row.count), 0);
+    const codes = (response.facets?.reasonCodes ?? []) as Array<{ reason_code: string; count: number }>;
+    const directed = codes.filter((row) => /_(?:YES|NO)$/.test(row.reason_code));
+    const pick = (suffix: string) => directed.filter((row) => row.reason_code.endsWith(suffix))
+      .slice(0, 3).map((row) => ({ code: row.reason_code, count: row.count, share: classified ? Math.round((row.count / classified) * 100) : 0 }));
+
+    return {
+      state: 'ready',
+      matched: { diseaseId, bodyPart, tenureText: tenureText || null, relaxed },
+      total: Number(response.total ?? 0),
+      outcomes: outcomes.slice(0, 6),
+      losing: pick('_NO'), winning: pick('_YES'),
+      cases: (response.items ?? []).map((item: Record<string, unknown>) => ({
+        archive_id: item.archive_id, title: item.title, outcome: item.outcome, decided_on: item.decided_on,
+        body_part: item.body_part, tenure_text: item.tenure_text, occupation: item.occupation,
+        procedure_stage: item.procedure_stage, source_url: item.source_url,
+        why_lose: item.why_lose, why_win: item.why_win
+      }))
+    };
+  }
+
+  // 엑셀로 뽑을 수 있는 재해는 양식이 정한다. 화면이 목록을 따로 들고 있으면
+  // 양식이 늘어도 화면은 모르고, 시트가 없는 재해를 내놓게 된다.
+  private caseWorkbookOptions(): Record<string, unknown> {
+    return { diseases: buildDefaultForms().map((form) => ({ diseaseId: form.diseaseId, sheet: form.sourceSheet, fieldCount: form.fields.length })) };
+  }
+
+  // ── 엑셀 추출 ────────────────────────────────────────────────────
+  // 재해 하나 / 전부 / 분석용 세 가지. 분석용은 사람을 특정하는 열을 뺀다.
+  private exportCaseWorkbook(payload: Record<string, unknown>): Record<string, unknown> {
+    const mode = (['disease', 'all', 'analysis'].includes(String(payload.mode)) ? String(payload.mode) : 'all') as CaseExportMode;
+    const diseaseId = optionalString(payload.diseaseId, 80);
+    if (mode === 'disease' && !diseaseId) throw new LocalVaultError('VALIDATION_FAILED', '내보낼 재해 유형을 골라 주세요.');
+
+    const rows = this.db.prepare(`SELECT c.*,c.private_enc AS case_private_enc,u.private_enc AS customer_private_enc,u.phone_last4
+      FROM case_record c JOIN customer u ON u.customer_id=c.customer_id
+      WHERE c.deleted_at IS NULL ${mode === 'disease' ? 'AND c.disease_id=?' : ''} ORDER BY c.intake_at DESC`)
+      .all(...(mode === 'disease' && diseaseId ? [diseaseId] : [])) as Record<string, unknown>[];
+
+    const valuesStatement = this.db.prepare('SELECT submission_id,values_enc FROM form_submission WHERE case_id=? ORDER BY created_at DESC LIMIT 1');
+    const records = rows.map((row) => {
+      const presented = this.presentCase(row);
+      const submission = valuesStatement.get(String(row.case_id)) as Record<string, unknown> | undefined;
+      const values = submission ? objectValue(this.decrypt(submission.values_enc, `form-submission|${submission.submission_id}|values`)) : {};
+      return {
+        diseaseId: String(row.disease_id),
+        caseReference: String(values['case.reference'] ?? presented.case_id ?? ''),
+        displayName: String(presented.display_name ?? ''),
+        phone: String(presented.phone_display ?? ''),
+        values: values as Record<string, string | number | boolean | null | undefined>
+      };
+    });
+
+    const built = buildCaseWorkbook({ mode, ...(diseaseId ? { diseaseId } : {}), records });
+    const label = mode === 'analysis' ? '분석용' : mode === 'disease' ? (built.sheets[0]?.sheet ?? '사건') : '전체';
+    this.audit('case.workbook_exported', 'case_record', `${mode}:${records.length}`);
+    return {
+      filename: `치유_사건_${label}_${nowIso().slice(0, 10)}.xlsx`,
+      base64: Buffer.from(built.bytes).toString('base64'),
+      sheets: built.sheets, mode: built.mode, caseCount: records.length,
+      // 봉투 안 정보는 파일에 담지 않는다. 담지 않았다는 사실을 화면이 말할 수 있게 알려 준다.
+      protectedOmitted: built.omittedProtected,
+      notice: mode === 'analysis'
+        ? '이름·연락처·주민번호를 뺀 분석용 파일입니다.'
+        : '주민번호는 봉투에 남고 파일에는 담기지 않습니다.'
+    };
+  }
+
+  // ── 엑셀 삽입: 확정 전 미리보기 ─────────────────────────────────
+  // 맞추지 못한 열과 확인이 필요한 줄을 먼저 보여 준다. 조용히 버리지 않는다.
+  private previewCaseWorkbook(payload: Record<string, unknown>): Record<string, unknown> {
+    const parsed = this.readWorkbookPayload(payload);
+    const review = reviewImportRows(parsed.rows);
+    return {
+      sheets: parsed.sheetSummary.filter((summary) => summary.rows > 0),
+      skippedSheets: parsed.skippedSheets,
+      columns: matchWorkbookHeaders(parsed.rows),
+      rows: review,
+      totalRows: review.length,
+      needsReviewCount: review.filter((row) => row.needsReview).length
+    };
+  }
+
+  private readWorkbookPayload(payload: Record<string, unknown>): ReturnType<typeof parseCaseWorkbook> {
+    const base64 = requiredString(payload.base64, '엑셀 파일', 200_000_000);
+    let bytes: Buffer;
+    try { bytes = Buffer.from(base64, 'base64'); }
+    catch { throw new LocalVaultError('VALIDATION_FAILED', '엑셀 파일을 읽지 못했습니다.'); }
+    try { return parseCaseWorkbook(new Uint8Array(bytes)); }
+    catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith('NO_IMPORTABLE_ROWS')) throw new LocalVaultError('NO_IMPORTABLE_ROWS', '넣을 수 있는 줄을 찾지 못했습니다. 시트 이름과 열 제목 줄을 확인해 주세요.');
+      throw new LocalVaultError('WORKBOOK_UNREADABLE', '엑셀 파일을 여는 데 실패했습니다. 파일이 손상되지 않았는지 확인해 주세요.');
+    }
+  }
+
+  // ── 엑셀 삽입: 확정 ─────────────────────────────────────────────
+  private importCaseWorkbook(payload: Record<string, unknown>): Record<string, unknown> {
+    const requestKey = requiredString(payload.idempotencyKey, '중복 방지 키', 200);
+    const replay = this.replay<Record<string, unknown>>('importCaseWorkbook', requestKey); if (replay) return replay;
+    const parsed = this.readWorkbookPayload(payload);
+
+    // 사용자가 고른 줄만 넣는다. 고르지 않았으면 확인이 필요 없는 줄만 넣는다.
+    const selected = Array.isArray(payload.selected) ? new Set(payload.selected.map((value) => String(value))) : null;
+    const review = new Map(reviewImportRows(parsed.rows).map((row) => [`${row.sheet}|${row.rowNumber}`, row]));
+    const chosen = parsed.rows.filter((row) => {
+      const key = `${row.sheetName}|${row.rowNumber}`;
+      return selected ? selected.has(key) : !review.get(key)?.needsReview;
+    });
+    if (!chosen.length) throw new LocalVaultError('VALIDATION_FAILED', '넣을 줄을 하나도 고르지 않았습니다.');
+
+    const formByDisease = new Map(buildDefaultForms().map((form) => [form.diseaseId, form]));
+    // 이미 있는 연번은 다시 넣지 않는다. 같은 파일을 두 번 넣어도 사건이 겹치지 않아야 한다.
+    const existingReferences = new Set(
+      (this.db.prepare('SELECT case_id FROM case_record WHERE deleted_at IS NULL').all() as Record<string, unknown>[])
+        .flatMap((row) => {
+          const submission = this.db.prepare('SELECT submission_id,values_enc FROM form_submission WHERE case_id=? ORDER BY created_at DESC LIMIT 1').get(String(row.case_id)) as Record<string, unknown> | undefined;
+          if (!submission) return [];
+          const values = objectValue(this.decrypt(submission.values_enc, `form-submission|${submission.submission_id}|values`));
+          const reference = String(values['case.reference'] ?? '').trim();
+          return reference ? [reference] : [];
+        })
+    );
+
+    const created: Array<{ sheet: string; rowNumber: number; caseId: string }> = [];
+    const skipped: Array<{ sheet: string; rowNumber: number; reason: string }> = [];
+    const at = nowIso();
+
+    this.transaction(() => {
+      for (const row of chosen) {
+        if (row.caseReference && existingReferences.has(row.caseReference)) {
+          skipped.push({ sheet: row.sheetName, rowNumber: row.rowNumber, reason: `연번 ${row.caseReference}은(는) 이미 있는 사건입니다.` });
+          continue;
+        }
+        const form = formByDisease.get(row.diseaseId);
+        if (!form) { skipped.push({ sheet: row.sheetName, rowNumber: row.rowNumber, reason: '이 시트에 맞는 사건 양식이 없습니다.' }); continue; }
+
+        const customerId = randomUUID(); const caseId = randomUUID();
+        const phone = row.phone || '';
+        const customer: PrivateCustomer = {
+          legalName: row.displayName || `연번 ${row.caseReference || row.rowNumber}`,
+          phone, ageBand: '미확인'
+        };
+        const caseValue: PrivateCase = { title: row.caseTitle || `${row.sheetName} 사건`, nextAction: '엑셀에서 넣은 사건 확인', facts: {} };
+        const values = mapRowToFormValues(row, form);
+        if (row.caseReference) values['case.reference'] = row.caseReference;
+
+        this.db.prepare('INSERT INTO customer(customer_id,private_enc,phone_last4,created_at,updated_at) VALUES(?,?,?,?,?)')
+          .run(customerId, this.encrypt(customer, `customer|${customerId}|private`), phone.replace(/\D/g, '').slice(-4), at, at);
+        this.db.prepare(`INSERT INTO case_record(case_id,customer_id,inquiry_id,private_enc,disease_id,stage,due_at,agreement_at,intake_at,owner,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(caseId, customerId, null, this.encrypt(caseValue, `case|${caseId}|private`), row.diseaseId, row.agencyStage || '약정 완료', null, row.contractDate ?? at, at, ownerName, at, at);
+        const submissionId = randomUUID();
+        this.db.prepare('INSERT INTO form_submission(submission_id,case_id,schema_id,schema_version,values_enc,created_at) VALUES(?,?,?,?,?,?)')
+          .run(submissionId, caseId, form.schemaId, Number(form.version ?? 1), this.encrypt(values, `form-submission|${submissionId}|values`), at);
+        this.db.prepare('INSERT INTO case_event(event_id,case_id,kind,details_enc,occurred_at) VALUES(?,?,?,?,?)')
+          .run(randomUUID(), caseId, 'case.created', this.encrypt({ source: 'workbook', sheet: row.sheetName, rowNumber: row.rowNumber }, `case-event|${caseId}|case.created|${at}`), at);
+
+        if (row.caseReference) existingReferences.add(row.caseReference);
+        created.push({ sheet: row.sheetName, rowNumber: row.rowNumber, caseId });
+      }
+      this.audit('case.workbook_imported', 'case_record', `${created.length}건`);
+    });
+
+    const response = {
+      createdCount: created.length, created, skipped,
+      // 주민번호는 파일에서 읽어도 봉투 없이 저장하지 않는다.
+      rrnRowCount: chosen.filter((row) => row.rrn).length,
+      notice: chosen.some((row) => row.rrn) ? '주민번호가 적힌 줄이 있어 사건은 만들었지만 주민번호는 저장하지 않았습니다. 사건 화면에서 따로 넣어 주세요.' : null
+    };
+    this.remember('importCaseWorkbook', requestKey, response);
+    return response;
   }
 
   status(): LocalVaultStatus {
@@ -851,6 +1381,9 @@ class SqliteLocalVault implements LocalVault {
     switch (operation) {
       case 'session': return { actor: { id: actorId, displayName: ownerName, role: 'owner' }, device: { id: 'local-computer', name: process.env.COMPUTERNAME ?? '이 컴퓨터', status: 'active', networkZone: 'local-only' }, vault: { status: 'connected', aLayer: 'local-aes-256-gcm', bLayer: 'windows-dpapi' } };
       case 'dashboard': return this.dashboard();
+      // 답변 모델이 붙었는지 화면이 물어본다. 아직 없으면 「없다」고 답한다.
+      // 없는데 있는 척하면 화면이 빈 답변을 정상처럼 보여 주게 된다.
+      case 'aiStatus': return { state: 'not_configured', model: null, reason: '답변 모델을 아직 연결하지 않았습니다.' };
       case 'inquiries': return this.inquiries();
       case 'createInquiry': return this.createInquiry(payload);
       case 'updateInquiry': return this.updateInquiry(payload);
@@ -874,8 +1407,20 @@ class SqliteLocalVault implements LocalVault {
       case 'reviewArchiveItem': return this.reviewArchiveItem(payload);
       case 'structureArchiveItem': throw new LocalVaultError('LOCAL_ARCHIVE_READ_ONLY', '설치된 공공자료는 읽기 전용입니다. 최신 원문은 공식 사이트에서 확인해 주세요.');
       case 'aiBriefing': return this.aiBriefing();
-      case 'aiCaseAssist': return this.aiCaseAssist(payload);
       case 'exportData': return this.exportData(payload);
+      case 'formTemplates': return this.formTemplates(payload);
+      case 'saveFormTemplate': return this.saveFormTemplate(payload);
+      case 'resetFormTemplate': return this.resetFormTemplate(payload);
+      case 'accessOverview': return this.accessOverview();
+      case 'saveUser': return this.saveUser(payload);
+      case 'removeUser': return this.removeUser(payload);
+      case 'setDeviceStatus': return this.setDeviceStatus(payload);
+      case 'removeDevice': return this.removeDevice(payload);
+      case 'consultationInsight': return this.consultationInsight(payload);
+      case 'caseWorkbookOptions': return this.caseWorkbookOptions();
+      case 'exportCaseWorkbook': return this.exportCaseWorkbook(payload);
+      case 'previewCaseWorkbook': return this.previewCaseWorkbook(payload);
+      case 'importCaseWorkbook': return this.importCaseWorkbook(payload);
       case 'localVaultStatus': return this.status();
       case 'backupLocalVault': return this.backup();
       default: throw new LocalVaultError('OPERATION_NOT_ALLOWED', '이 로컬 버전에서 지원하지 않는 작업입니다.');

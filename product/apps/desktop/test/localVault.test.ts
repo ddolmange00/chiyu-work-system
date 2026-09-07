@@ -131,4 +131,123 @@ describe('localVault core workflow', () => {
     expect(result.items[0]).toMatchObject({ tenure_text: '21년', tenure_band: '20년 이상', tenure_months: 252, tenure_month_values: [252] });
     vault.close();
   });
+
+  // 사건 수정 폼은 자기가 아는 칸만 보낸다. 저장이 나머지 사실을 지우면 안 되고,
+  // 상세 응답의 키 이름은 수정 폼이 읽는 이름과 같아야 한다(둘이 어긋나 값이 사라진 적이 있다).
+  it('keeps case facts the edit form does not send, and answers with the keys that form reads', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    const inquiry = await vault.request('createInquiry', { idempotencyKey: 'facts-inquiry', body: { displayName: '사실보존고객', phone: '010-2222-3333', source: '소개' } }) as { inquiryId: string };
+    const converted = await vault.request('convertInquiry', { id: inquiry.inquiryId, idempotencyKey: 'facts-convert', body: { contractConfirmed: true, privacyNoticeConfirmed: true, sensitiveDataBasisConfirmed: true, legalName: '사실보존고객', phone: '010-2222-3333', ageBand: '50대', caseTitle: '어깨 초기 검토', diseaseId: 'msk', caseFacts: { bodyPart: '양측 어깨', workPeriod: '12년', incidentOutline: '반복 용접 작업', legacyReference: 'A-2019-0007' } } }) as { caseId: string };
+
+    const opened = await vault.request('caseDetail', { id: converted.caseId }) as { facts: Record<string, unknown> };
+    expect(opened.facts).toMatchObject({ bodyPart: '양측 어깨', workPeriod: '12년', incidentOutline: '반복 용접 작업' });
+
+    await vault.request('updateCase', { id: converted.caseId, body: { legalName: '사실보존고객', phone: '010-2222-3333', ageBand: '50대', title: '어깨 사건', diseaseId: 'msk', stage: '접수 준비', caseFacts: { bodyPart: '우측 어깨', workPeriod: '12년', incidentOutline: '반복 용접 작업' } } });
+    const afterEdit = await vault.request('caseDetail', { id: converted.caseId }) as { facts: Record<string, unknown> };
+    expect(afterEdit.facts.bodyPart).toBe('우측 어깨');
+    expect(afterEdit.facts.legacyReference).toBe('A-2019-0007');
+    vault.close();
+  });
+
+  // 상담 완료 뒤에도 이전 단계로 되돌릴 수 있어야 한다.
+  it('moves an inquiry between consultation states in both directions', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    const inquiry = await vault.request('createInquiry', { idempotencyKey: 'status-inquiry', body: { displayName: '상태전이고객', phone: '010-4444-5555', source: '워킹' } }) as { inquiryId: string };
+    for (const status of ['consulted', 'scheduled', 'consulted', 'engagement_review', 'consulted', 'new', 'not_engaged', 'consulted']) {
+      await vault.request('setInquiryStatus', { id: inquiry.inquiryId, body: { status } });
+      const items = (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items;
+      expect(items[0]?.status).toBe(status);
+    }
+    vault.close();
+  });
+
+  // 소개자명은 유입 경로 문자열이 아니라 암호화 blob에 남는다.
+  it('stores a referral name encrypted and keeps it through an update', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    const inquiry = await vault.request('createInquiry', { idempotencyKey: 'referral-1', body: { displayName: '소개받은고객', phone: '010-6666-7777', source: '소개', referrerName: '김소개' } }) as { inquiryId: string };
+    const listed = (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items[0];
+    expect(listed).toMatchObject({ source: '소개', referrer_name: '김소개' });
+
+    await vault.request('updateInquiry', { id: inquiry.inquiryId, body: { occupationHint: '용접공' } });
+    expect((await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items[0]?.referrer_name).toBe('김소개');
+
+    await vault.request('updateInquiry', { id: inquiry.inquiryId, body: { source: '워킹', referrerName: '' } });
+    const cleared = (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items[0];
+    expect(cleared?.source).toBe('워킹');
+    expect(cleared?.referrer_name).toBeUndefined();
+
+    const databaseBytes = await readFile(vault.status().databasePath);
+    expect(databaseBytes.includes(Buffer.from('김소개'))).toBe(false);
+    vault.close();
+  });
+
+  // 9/10~9/12 일정은 9/11 에도 잡혀야 한다. 장소는 표가 아니라 암호blob 에 남는다.
+  it('keeps a multi-day event visible on the days it spans and stores its place encrypted', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    const startsAt = '2026-09-10T01:00:00.000Z'; const endsAt = '2026-09-12T09:00:00.000Z';
+    const event = await vault.request('createCalendarEvent', { idempotencyKey: 'span-1', body: { title: '특별진찰 동행', startsAt, endsAt, location: '근로복지공단 서울관악지사', address: '서울특별시 동작구 보라매로5길 23', priority: 'high' } }) as { eventId: string };
+
+    const middleDay = await vault.request('calendar', { from: '2026-09-11T00:00:00.000Z', to: '2026-09-12T00:00:00.000Z' }) as { items: Array<Record<string, unknown>> };
+    const spanned = middleDay.items.find((item) => item.event_id === event.eventId);
+    expect(spanned).toBeTruthy();
+    expect(spanned).toMatchObject({ location: '근로복지공단 서울관악지사', address: '서울특별시 동작구 보라매로5길 23', ends_at: endsAt });
+
+    const after = await vault.request('calendar', { from: '2026-09-13T00:00:00.000Z', to: '2026-09-14T00:00:00.000Z' }) as { items: Array<Record<string, unknown>> };
+    expect(after.items.some((item) => item.event_id === event.eventId)).toBe(false);
+
+    await expect(vault.request('createCalendarEvent', { idempotencyKey: 'span-bad', body: { title: '거꾸로 일정', startsAt: endsAt, endsAt: startsAt } })).rejects.toThrow('앞설 수 없습니다');
+
+    const databaseBytes = await readFile(vault.status().databasePath);
+    expect(databaseBytes.includes(Buffer.from('보라매로5길'))).toBe(false);
+    vault.close();
+  });
+
+  // 공단 관할·담당자는 수정 폼이 보내는 다른 사실과 같은 자리에 병합돼야 한다.
+  it('stores the COMWEL branch and officer alongside the other case facts', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    const inquiry = await vault.request('createInquiry', { idempotencyKey: 'comwel-inquiry', body: { displayName: '관할확인고객', phone: '010-8888-9999', source: '워킹' } }) as { inquiryId: string };
+    const converted = await vault.request('convertInquiry', { id: inquiry.inquiryId, idempotencyKey: 'comwel-convert', body: { contractConfirmed: true, privacyNoticeConfirmed: true, sensitiveDataBasisConfirmed: true, legalName: '관할확인고객', phone: '010-8888-9999', ageBand: '60대', caseTitle: '난청 검토', diseaseId: 'hl', caseFacts: { bodyPart: '양측 귀', workPeriod: '25년', incidentOutline: '조선소 소음' } } }) as { caseId: string };
+
+    await vault.request('updateCase', { id: converted.caseId, body: { legalName: '관할확인고객', phone: '010-8888-9999', ageBand: '60대', title: '난청 검토', diseaseId: 'hl', stage: '산재 접수', caseFacts: { comwelBranch: '서울관악지사', comwelOfficer: '김주무관' } } });
+    const detail = await vault.request('caseDetail', { id: converted.caseId }) as { facts: Record<string, unknown> };
+    expect(detail.facts).toMatchObject({ bodyPart: '양측 귀', workPeriod: '25년', comwelBranch: '서울관악지사', comwelOfficer: '김주무관' });
+    vault.close();
+  });
+
+  // 약정 금액은 착수에서 받고 수정에서 고칠 수 있어야 하며, 안 보내면 있던 값이 남아야 한다.
+  it('keeps the engagement fee through an update that does not mention it', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+
+    const inquiry = await vault.request('createInquiry', { idempotencyKey: 'fee-inquiry', body: { displayName: '약정고객', phone: '010-5555-6666', source: '소개', referrerName: '박소개' } }) as { inquiryId: string };
+    const converted = await vault.request('convertInquiry', { id: inquiry.inquiryId, idempotencyKey: 'fee-convert', body: { contractConfirmed: true, privacyNoticeConfirmed: true, sensitiveDataBasisConfirmed: true, legalName: '약정고객', phone: '010-5555-6666', ageBand: '40대', caseTitle: '어깨 검토', diseaseId: 'msk', caseFacts: { bodyPart: '어깨' }, fee: { retainer: '1,000,000', vatOnRetainer: 'excluded', contingency: '3000000', vatOnContingency: 'included', note: '보상금의 10%' } } }) as { caseId: string };
+
+    const opened = await vault.request('caseDetail', { id: converted.caseId }) as { fee: Record<string, unknown> };
+    expect(opened.fee).toMatchObject({ retainer: 1_000_000, vatOnRetainer: 'excluded', contingency: 3_000_000, vatOnContingency: 'included', note: '보상금의 10%' });
+
+    // 약정을 언급하지 않는 수정에서는 값이 남는다.
+    await vault.request('updateCase', { id: converted.caseId, body: { legalName: '약정고객', phone: '010-5555-6666', ageBand: '40대', title: '어깨 검토', diseaseId: 'msk', stage: '산재 접수' } });
+    const kept = await vault.request('caseDetail', { id: converted.caseId }) as { fee: Record<string, unknown> };
+    expect(kept.fee).toMatchObject({ retainer: 1_000_000, contingency: 3_000_000 });
+
+    // 숫자가 아닌 값은 조용히 0 으로 만들지 않고 거절한다.
+    await expect(vault.request('updateCase', { id: converted.caseId, body: { title: '어깨 검토', fee: { retainer: '백만원' } } })).rejects.toThrow('착수금');
+    vault.close();
+  });
 });

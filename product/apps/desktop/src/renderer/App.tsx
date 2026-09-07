@@ -3,7 +3,7 @@ import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, CalendarClock,
   Check, CheckCircle2, ChevronRight, Database, FilePenLine, FileSpreadsheet, House, Inbox, KeyRound,
   LayoutDashboard, LockKeyhole, MapPin, Megaphone, Menu, Newspaper, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Settings,
-  ShieldCheck, Trash2, Upload, UserRound, UsersRound, X
+  ShieldCheck, Sparkles, Trash2, Upload, UserRound, UsersRound, X
 } from 'lucide-react';
 import { formatKoreanMobile } from '@chiyu/domain';
 import { requestApi, ApiRequestError } from './api.js';
@@ -14,13 +14,19 @@ import {
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
 
 type MarketingSection = 'overview'|'keywords'|'banners'|'news';
-type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'marketing-overview'|'marketing-keywords'|'marketing-banners'|'marketing-news'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
+type MarketingView = 'console'|'report'|'settings';
+type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'ai-ask'|'marketing-overview'|'marketing-keywords'|'marketing-banners'|'marketing-news'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
 type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'|'reviewer'};device:{id:string;name:string;status:string;networkZone:string};vault:{status:string;aLayer:string;bLayer:string}};
-type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
+type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
 type CaseRow = {case_id:string;title:string;disease_id:string;stage:string;next_action?:string;due_at?:string;agreement_at:string;intake_at:string;customer_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;owner:string};
 
 const statusLabels:Record<string,string>={new:'새 문의',scheduled:'상담 예정',consulted:'상담 완료',engagement_review:'착수 검토',converted:'착수 전환',not_engaged:'미착수',closed:'종료',posted:'게시 중',reserved:'예약',available:'공석',expired:'만료',review:'검토 대기',overdue:'기한 경과',urgent:'임박',planned:'예정',due:'미수',paid:'수납 완료',refunded:'환불',active:'정상',completed:'완료'};
 const diseaseLabels:Record<string,string>={msk:'근골격계',hl:'소음성 난청',cva:'뇌심혈관',pneu:'진폐',copd:'COPD',ca:'직업성 암',acc:'업무상 사고·기타',mh:'정신질환'};
+// 유입 경로 보기는 새 문의 폼과 수정 폼이 같아야 한다. 한 곳에서만 고친다.
+const inquirySources=['온라인','네이버 검색','소개','광고','현수막','워킹','기타'];
+const REFERRAL_SOURCE='소개';
+// 문의가 밟는 상태. 착수 전환(converted)은 사건이 실제로 생겼다는 뜻이라 손으로 고르지 않는다.
+const inquiryStatusChoices=['new','scheduled','consulted','engagement_review','not_engaged','closed'];
 type CaseStageRow={stage:string;count:number|string};
 type CaseStageGroupId='intake'|'review'|'decision'|'appeal'|'other';
 const caseStageGroups:Array<{id:CaseStageGroupId;label:string;description:string}>=[
@@ -49,6 +55,12 @@ const groupCaseStages=(rows:CaseStageRow[])=>{
   return caseStageGroups.map(group=>{const stages=[...grouped.get(group.id)!.entries()].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label,'ko'));return{...group,stages,count:stages.reduce((sum,row)=>sum+row.count,0)}}).filter(group=>group.id!=='other'||group.count>0);
 };
 const formatDate=(value?:string)=>value?new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value)):'일정 없음';
+// 문의가 며칠 묵었는지. 날짜만 있으면 오래된 것이 눈에 띄지 않는다.
+const elapsedLabel=(value?:string)=>{
+  if(!value)return '';
+  const days=Math.floor((Date.now()-new Date(value).getTime())/86_400_000);
+  return days<=0?'오늘 접수':days===1?'어제 접수':`${days}일 지남`;
+};
 const formatShortDate=(value?:string)=>value?new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'short',day:'numeric'}).format(new Date(value)):'미정';
 const localDateTimeValue=(value?:string)=>{if(!value)return'';const date=new Date(value);if(Number.isNaN(date.getTime()))return'';const local=new Date(date.getTime()-date.getTimezoneOffset()*60_000);return local.toISOString().slice(0,16)};
 type CaseAttention='all'|'overdue'|'urgent'|'missing-action';
@@ -82,31 +94,82 @@ function Loading(){return <div className="skeleton-stack" aria-label="불러오�
 function ErrorState({error,retry}:{error:ApiRequestError;retry:()=>void}){return <div className="state-page"><AlertTriangle/><h2>자료를 불러오지 못했습니다</h2><p>{error.message}</p><code>요청 ID {error.requestId}</code><Button variant="secondary" icon={<RefreshCw/>} onClick={retry}>다시 시도</Button></div>}
 function Empty({title,description,action}:{title:string;description:string;action?:ReactNode}){return <div className="empty"><Database/><strong>{title}</strong><p>{description}</p>{action}</div>}
 
+// 좌측 메뉴는 다섯 묶음, 화면 아홉. 시안 확정본(2026-09-02)을 그대로 따른다.
+// 불복 대응은 독립 메뉴가 아니라 사건 상세 안에서 열리고, AI 는 전용 화면과 각 화면의 옆 패널 양쪽에 붙는다.
 const navGroups=[
-  {label:'업무',items:[['today','오늘 업무',House],['consultations','문의·상담',Inbox],['cases','사건 운영',BriefcaseBusiness],['deadlines','기한·일정',CalendarClock]]},
-  {label:'판례·사무소 지식',items:[['archive','판례·판정 아카이브',Search]]},
-  {label:'내 컴퓨터',owner:true,items:[['system','데이터 관리·백업',Settings]]}
+  {label:'업무',items:[['today','오늘 할 일',House],['consultations','문의·상담',Inbox],['cases','사건 운영',BriefcaseBusiness],['deadlines','기한·일정',CalendarClock]]},
+  {label:'지식',items:[['archive','아카이브',Search],['ai-ask','AI 질문',Sparkles]]},
+  {label:'성장',items:[['marketing-overview','마케팅',Megaphone]]},
+  {label:'경영',items:[['analytics-revenue','경영 분석',BarChart3]]},
+  {label:'관리',owner:true,items:[['system','설정',Settings]]}
 ] as const;
+
+// Ctrl+1~9 가 가리키는 화면. 사이드바에 보이는 순서와 같아야 하므로 여기서 한 번만 정한다.
+const shortcutPages=navGroups.flatMap(group=>group.items.map(item=>item[0])) as readonly Page[];
 
 export function App(){
   const[page,setPage]=useState<Page>('today');const[selectedInquiry,setSelectedInquiry]=useState<Inquiry|null>(null);const[selectedCase,setSelectedCase]=useState<string|null>(null);const[navOpen,setNavOpen]=useState(false);
   const[navFolded,setNavFolded]=useState(()=>localStorage.getItem('chiyu.nav.folded')==='1');
+  const[marketingView,setMarketingView]=useState<MarketingView>('console');
+  const[archiveSeed,setArchiveSeed]=useState('');
   const session=useRemote<Session>('session');
+
+  // ── Windows 단축키 ────────────────────────────────────────────
+  // 사무용 Windows 프로그램의 관습을 그대로 따른다. 개발자용 vim 식(J/K)은 쓰지 않는다.
+  //   Ctrl+1~9 화면 이동 · Ctrl+B 사이드바 · Ctrl+K 아카이브 검색 · Alt+← 뒤로 · F1 단축키 안내
+  // 입력 중에는 가로채지 않는다. 글을 쓰다 화면이 바뀌면 사고가 된다.
+  const[shortcutHelp,setShortcutHelp]=useState(false);
+  useEffect(()=>{
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.key==='F1'){event.preventDefault();setShortcutHelp(current=>!current);return}
+      if(event.key==='Escape'&&shortcutHelp){setShortcutHelp(false);return}
+      if(event.altKey&&event.key==='ArrowLeft'){event.preventDefault();setPage(current=>current==='consultation-detail'||current==='new-inquiry'||current==='engagement'?'consultations':current==='case-detail'?'cases':current);return}
+      if(!event.ctrlKey||event.altKey||event.metaKey)return;
+      if(event.key==='b'||event.key==='B'){event.preventDefault();setNavFolded(current=>{localStorage.setItem('chiyu.nav.folded',current?'0':'1');return!current});return}
+      if(event.key==='k'||event.key==='K'){
+        event.preventDefault();setPage('archive');
+        window.setTimeout(()=>document.getElementById('archive-query-input')?.focus(),80);
+        return;
+      }
+      if(event.key>='1'&&event.key<='9'){
+        const target=shortcutPages[Number(event.key)-1];
+        if(target){event.preventDefault();setPage(target)}
+      }
+    };
+    window.addEventListener('keydown',onKey);
+    return()=>window.removeEventListener('keydown',onKey);
+  },[shortcutHelp]);
+
   if(session.loading)return <div className="boot"><div className="brand-seal" aria-hidden="true"/><strong>개인금고를 여는 중</strong><span>이 컴퓨터의 암호화 업무자료를 확인합니다.</span></div>;
   if(session.error)return <LocalVaultGate error={session.error}/>;
   const role=session.data!.actor.role;
-  const navigate=(next:Page)=>{setPage(next);setNavOpen(false);};
+  const navigate=(next:Page)=>{if(next==='marketing-overview')setMarketingView('console');setPage(next);setNavOpen(false);};
   const openConsultation=(item:Inquiry)=>{setSelectedInquiry(item);navigate('consultation-detail')};
   const openEngagement=(item:Inquiry)=>{setSelectedInquiry(item);navigate('engagement')};
   const openCase=(id:string)=>{setSelectedCase(id);navigate('case-detail')};
   const toggleNav=()=>setNavFolded(current=>{localStorage.setItem('chiyu.nav.folded',current?'0':'1');return!current});
+  const shortcutSheet=shortcutHelp?<div className="shortcut-sheet" role="dialog" aria-modal="true" aria-label="단축키" onClick={()=>setShortcutHelp(false)}>
+    <div className="shortcut-card" onClick={event=>event.stopPropagation()}>
+      <header><h2>단축키</h2><button type="button" onClick={()=>setShortcutHelp(false)} aria-label="닫기"><X/></button></header>
+      <dl>
+        <div><dt>Ctrl + 1 ~ 9</dt><dd>왼쪽 메뉴 순서대로 화면 이동</dd></div>
+        <div><dt>Ctrl + K</dt><dd>아카이브를 열고 검색창으로</dd></div>
+        <div><dt>Ctrl + B</dt><dd>왼쪽 메뉴 접기·펴기</dd></div>
+        <div><dt>Alt + ←</dt><dd>목록으로 돌아가기</dd></div>
+        <div><dt>Tab / Shift + Tab</dt><dd>다음·이전 입력칸</dd></div>
+        <div><dt>Esc</dt><dd>열린 것 닫기</dd></div>
+        <div><dt>F1</dt><dd>이 목록 열기·닫기</dd></div>
+      </dl>
+      <p>글을 쓰는 중에는 Ctrl+1~9 가 동작하지 않습니다.</p>
+    </div>
+  </div>:null;
   return <div className={`app professional-desk${navFolded?' nav-folded':''}`}>
-    <aside className={`sidebar ${navOpen?'open':''}`}><div className="brand"><div className="brand-seal" aria-hidden="true"/><div className="brand-text"><strong>치유 업무 시스템</strong><span>산재 사건 운영 금고</span></div><button className="mobile-close" aria-label="메뉴 닫기" onClick={()=>setNavOpen(false)}><X/></button><button type="button" className="nav-fold-btn" aria-label={navFolded?'카테고리 펼치기':'카테고리 접기'} aria-pressed={navFolded} onClick={toggleNav}>{navFolded?<PanelLeftOpen/>:<PanelLeftClose/>}</button></div>
-      <nav aria-label="주요 메뉴">{navGroups.map(group=>('owner' in group&&group.owner)&&role!=='owner'?null:<div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
+    <aside className={`sidebar ${navOpen?'open':''}`}><div className="brand"><div className="brand-seal" aria-hidden="true"/><div className="brand-logo" role="img" aria-label="노동법률사무소 치유"/><button className="mobile-close" aria-label="메뉴 닫기" onClick={()=>setNavOpen(false)}><X/></button><button type="button" className="nav-fold-btn" aria-label={navFolded?'카테고리 펼치기':'카테고리 접기'} aria-pressed={navFolded} onClick={toggleNav}>{navFolded?<PanelLeftOpen/>:<PanelLeftClose/>}</button></div>
+      <nav aria-label="주요 메뉴">{navGroups.map(group=>('owner' in group&&group.owner)&&role!=='owner'?null:<div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={shortcutPages.indexOf(id as Page)<9?`${label} (Ctrl+${shortcutPages.indexOf(id as Page)+1})`:label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
       <div className="vault-state"><span className="signal"/><div><strong>이 컴퓨터에 저장</strong><small>{session.data!.device.name} · 외부 서버 없음</small></div></div>
     </aside>
-    <main className="workspace"><header className="topbar"><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button><div className="connection"><Database/><span>개인금고</span><b>암호화 정상</b></div><div className="top-spacer"/><div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
-      <div className="content">
+    <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}><header className={`topbar${page==='marketing-overview'?' marketing-topbar':''}`}><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>{page==='marketing-overview'?<div className="marketing-page-title"><Megaphone/><h1>마케팅</h1></div>:<div className="connection"><Database/><b>암호화 정상</b></div>}<div className="top-spacer"/>{page==='marketing-overview'&&<div className="marketing-topbar-actions" aria-label="마케팅 보조 도구"><button type="button" className={marketingView==='console'?'active':''} aria-pressed={marketingView==='console'} onClick={()=>setMarketingView('console')}><BarChart3/>분석 화면</button><button type="button" className={marketingView==='report'?'active':''} aria-pressed={marketingView==='report'} onClick={()=>setMarketingView('report')}><Newspaper/>분석 리포트</button><button type="button" className={marketingView==='settings'?'active':''} aria-pressed={marketingView==='settings'} onClick={()=>setMarketingView('settings')}><KeyRound/>API 설정</button><button type="button" onClick={()=>void window.chiyu?.openMarketingArchive()}><Database/>아카이브</button></div>}<div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
+      <div className={`content${page==='marketing-overview'?` marketing-content marketing-content-${marketingView}`:''}`}>
         {page==='today'&&<Today onOpenCase={openCase} onNew={()=>navigate('new-inquiry')} onDeadlines={()=>navigate('deadlines')} onConsultations={()=>navigate('consultations')} actorId={session.data!.actor.id}/>}
         {page==='consultations'&&<Consultations onNew={()=>navigate('new-inquiry')} onOpen={openConsultation} onEngagement={openEngagement}/>} 
         {page==='consultation-detail'&&selectedInquiry&&<ConsultationDetail inquiry={selectedInquiry} role={role} onBack={()=>navigate('consultations')} onDeleted={()=>{setSelectedInquiry(null);navigate('consultations')}} onEngagement={openEngagement}/>} 
@@ -115,11 +178,15 @@ export function App(){
         {page==='cases'&&<Cases onOpen={openCase}/>} 
         {page==='case-detail'&&selectedCase&&<IntegratedCaseDetail id={selectedCase} role={role} onBack={()=>navigate('cases')} onDeleted={()=>{setSelectedCase(null);navigate('cases')}}/>} 
         {page==='deadlines'&&<Deadlines onOpenCase={openCase}/>} 
-        {page==='archive'&&<IntegratedArchive role={role} onOpenCase={openCase}/>} 
+        {page==='archive'&&<IntegratedArchive key={archiveSeed} role={role} onOpenCase={openCase} initialQuery={archiveSeed}/>}
+        {page==='ai-ask'&&<AiAsk onOpenArchive={query=>{setArchiveSeed(query);navigate('archive')}}/>}
+        {page==='analytics-revenue'&&<BusinessAnalytics/>}
+        {page==='marketing-overview'&&<MarketingConsole view={marketingView} onViewChange={setMarketingView}/>}
         {page==='system'&&<LocalDataManagement/>} 
       </div>
-      <footer className="version-bar"><span>치유 0.6.2-local</span><span>서버·포트 없음</span><span>개인 컴퓨터용</span><b>{session.data!.vault.status==='connected'?'개인금고 정상':'금고 확인 필요'}</b></footer>
+      {page!=='marketing-overview'&&<footer className="version-bar"><span>치유 0.7.3-local</span><span>외부 업무 서버 없음</span><span>개인 컴퓨터용</span><b>{session.data!.vault.status==='connected'?'개인금고 정상':'금고 확인 필요'}</b></footer>}
     </main>
+    {shortcutSheet}
   </div>;
 }
 
@@ -129,12 +196,287 @@ function LocalVaultGate({error}:{error:ApiRequestError}){
   return <div className="connection-gate"><section><div className="gate-mark"><Database/></div><h1>개인금고를 열지 못했습니다</h1><p>{error.message}</p><ol><li>프로그램을 완전히 종료한 뒤 다시 실행합니다.</li><li>Windows 로그인 계정이 바뀌지 않았는지 확인합니다.</li><li>계속되면 위 오류 문구와 함께 설치 담당자에게 전달합니다.</li></ol>{message&&<p className="pair-result">{message}</p>}<Button variant="secondary" icon={<RefreshCw/>} disabled={busy} onClick={retry}>{busy?'다시 여는 중':'개인금고 다시 열기'}</Button></section></div>
 }
 
+// AI 질문 — 읽는 범위는 아카이브(공공 판례 + 검수된 자체 카드)뿐이다.
+// 실명·주민번호·경위 원문에는 접근 경로 자체를 두지 않는다. 모든 주장에 출처를 붙이고,
+// 출처를 못 붙이는 문장은 내지 않는다. 모델이 없으면 「없다」고 말하고 검색 결과만 보여 준다.
+function AiAsk({onOpenArchive}:{onOpenArchive:(q:string)=>void}){
+  const[question,setQuestion]=useState('');
+  const[asked,setAsked]=useState('');
+  const status=useRemote<{state?:string;model?:string}>('aiStatus');
+  const ready=status.data?.state==='ready';
+  return <>
+    <PageTitle title="AI 질문" description="아카이브에 쌓인 판례와 검수된 우리 판단만 읽습니다. 고객 실명·주민번호·재해 경위는 읽지 않습니다."/>
+    <form className="surface ai-ask-form" onSubmit={(event:FormEvent)=>{event.preventDefault();setAsked(question.trim())}}>
+      <label className="sr-only" htmlFor="ai-question">질문</label>
+      <input id="ai-question" value={question} onChange={event=>setQuestion(event.target.value)}
+        placeholder="예: 야간 교대근무 뇌출혈 건에서 과로가 인정된 기준이 뭔가요"/>
+      <Button type="submit" icon={<Sparkles/>} disabled={!question.trim()}>묻기</Button>
+    </form>
+    {!ready&&<Notice tone="warning" title="답변 모델이 아직 연결되지 않았습니다">
+      모델을 연결하면 이 자리에서 답변합니다. 그때까지는 아카이브에서 같은 조건으로 직접 찾으실 수 있습니다 — 공공 판단자료 149,008건이 이미 들어와 있습니다.
+      <span className="notice-actions"><Button variant="secondary" icon={<Search/>} onClick={()=>onOpenArchive(question.trim())}>{question.trim()?'이 질문으로 아카이브 찾기':'아카이브 열기'}</Button></span>
+    </Notice>}
+    {asked&&<section className="surface ai-answer">
+      <header className="section-head"><div><h2>읽은 범위</h2><p>이 질문에 답하려고 무엇을 읽었는지 먼저 밝힙니다.</p></div></header>
+      <div className="ai-scope">
+        <div><span>공공 판례</span><strong>아카이브 전체</strong></div>
+        <div><span>우리 판단 카드</span><strong>검수 통과분만</strong></div>
+        <div><span>읽지 않는 것</span><strong>실명 · 주민번호 · 경위 원문 · 검수 안 된 카드</strong></div>
+      </div>
+      <Notice tone="info" title="아직 답변을 만들지 않습니다">
+        근거를 찾아 인용을 붙이는 통로가 준비되는 대로 이 자리에 답변이 나옵니다. 출처를 붙이지 못하는 문장은 내지 않습니다.
+      </Notice>
+    </section>}
+  </>;
+}
+
+// 경영 분석 — 마케팅 화면과 같은 숫자를 본다. 자체 사건과 공개 표본을 한 비율로 합치지 않는다.
+function BusinessAnalytics(){
+  const dash=useRemote<any>('dashboard');
+  if(dash.loading)return <Loading/>;
+  if(dash.error)return <ErrorState error={dash.error} retry={dash.reload}/>;
+  const stages:CaseStageRow[]=dash.data?.caseStages??[];
+  const groups=groupCaseStages(stages);
+  const totalCases=groups.reduce((sum,group)=>sum+group.count,0);
+  return <>
+    <PageTitle title="경영 분석" description="문의가 어디서 오고 어떻게 사건이 되는지 봅니다. 표본이 작으면 비율 대신 건수로 보여 드립니다."/>
+    <div className="metric-strip">
+      <div><span>진행 중 사건</span><strong>{totalCases}</strong><small>단계별 합계</small></div>
+      {groups.slice(0,3).map(group=><div key={group.id}><span>{group.label}</span><strong>{group.count}</strong><small>{group.description}</small></div>)}
+    </div>
+    <section className="surface">
+      <header className="section-head"><div><h2>사건 진행 단계</h2><p>공단 절차 기준입니다. 영업 퍼널과 섞지 않습니다.</p></div></header>
+      {groups.length?<table><thead><tr><th>단계</th><th>세부</th><th>건수</th></tr></thead><tbody>
+        {groups.map(group=><tr key={group.id}><td><strong>{group.label}</strong><small>{group.description}</small></td>
+          <td>{group.stages.slice(0,CASE_GROUP_PREVIEW_SIZE).map(stage=>stage.label).join(' · ')||'—'}</td>
+          <td>{group.count}</td></tr>)}
+      </tbody></table>:<Empty title="아직 집계할 사건이 없습니다" description="사건을 등록하면 단계별 분포가 여기에 쌓입니다."/>}
+    </section>
+    <Notice tone="info" title="매출·수납과 유입 분석은 서버 연결 뒤에 채웁니다">
+      계약금액과 실입금을 다른 줄로 보여 주고, 경로별 착수 전환을 마케팅 화면과 같은 숫자로 잇습니다. 지금은 사건 진행만 집계합니다.
+    </Notice>
+  </>;
+}
+
+type TemplateSummary={diseaseId:string;title:string;sheet:string;fieldCount:number;customized:boolean;hiddenCount:number;addedCount:number};
+type TemplateField={fieldKey:string;defaultLabel:string;label:string;type:string;group:string;sourceHeader:string|null;width:number;hidden:boolean;order:number;addedByOffice:boolean;protectedField:boolean};
+type TemplateDetail={diseaseId:string;title:string;sheet:string;customized:boolean;groups:string[];fields:TemplateField[]};
+type TemplateResponse={templates:TemplateSummary[];selected?:TemplateDetail};
+
+const templateWidthLabels:Record<number,string>={1:'좁게',2:'보통',3:'넓게',4:'한 줄 전체'};
+
+// 사건 양식 편집. 칸 이름·폭·순서를 사무소가 정하고, 필요한 칸을 새로 만든다.
+// 기본 양식은 프로그램이 갖고 있고 여기서 바꾼 것만 얹히므로, 언제든 되돌릴 수 있다.
+function FormTemplateEditor(){
+  const[data,setData]=useState<TemplateResponse|null>(null);
+  const[diseaseId,setDiseaseId]=useState('');
+  const[fields,setFields]=useState<TemplateField[]>([]);
+  const[busy,setBusy]=useState(false);
+  const[message,setMessage]=useState<{tone:'success'|'danger';text:string}|null>(null);
+  const[dirty,setDirty]=useState(false);
+  const[adding,setAdding]=useState(false);
+
+  const load=useCallback(async(target:string)=>{
+    try{
+      const next=await requestApi<TemplateResponse>('formTemplates',target?{diseaseId:target}:{});
+      setData(next);
+      if(next.selected){setFields(next.selected.fields);setDirty(false)}
+    }catch(error){setMessage({tone:'danger',text:(error as ApiRequestError).message})}
+  },[]);
+  useEffect(()=>{void load(diseaseId)},[load,diseaseId]);
+
+  const patch=(fieldKey:string,change:Partial<TemplateField>)=>{
+    setFields(current=>current.map(field=>field.fieldKey===fieldKey?{...field,...change}:field));setDirty(true);
+  };
+  const move=(index:number,step:number)=>{
+    setFields(current=>{
+      const next=[...current];const target=index+step;
+      if(target<0||target>=next.length)return current;
+      [next[index],next[target]]=[next[target]!,next[index]!];
+      return next.map((field,order)=>({...field,order}));
+    });
+    setDirty(true);
+  };
+  const addField=(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();
+    const form=event.currentTarget;const fd=new FormData(form);
+    const label=String(fd.get('label')??'').trim();
+    if(!label)return;
+    const key=`office.${Date.now().toString(36)}`;
+    setFields(current=>[...current,{fieldKey:key,defaultLabel:label,label,type:String(fd.get('type')??'short_text'),group:String(fd.get('group')??'사무소 추가'),sourceHeader:null,width:1,hidden:false,order:current.length,addedByOffice:true,protectedField:false}]);
+    setDirty(true);form.reset();setAdding(false);
+  };
+  const save=async()=>{
+    setBusy(true);setMessage(null);
+    try{
+      const result=await requestApi<{fieldCount:number;addedCount:number}>('saveFormTemplate',{diseaseId,fields:fields.map((field,order)=>({fieldKey:field.fieldKey,label:field.label,width:field.width,hidden:field.hidden,order,type:field.type,group:field.group}))});
+      await load(diseaseId);
+      setMessage({tone:'success',text:`저장했습니다. 고친 칸 ${result.fieldCount}개 · 새로 만든 칸 ${result.addedCount}개`});
+    }catch(error){setMessage({tone:'danger',text:(error as ApiRequestError).message})}
+    finally{setBusy(false)}
+  };
+  const reset=async()=>{
+    if(!window.confirm('이 재해의 양식을 기본값으로 되돌릴까요? 사무소가 만든 칸도 함께 사라집니다.'))return;
+    setBusy(true);setMessage(null);
+    try{await requestApi('resetFormTemplate',{diseaseId});await load(diseaseId);setMessage({tone:'success',text:'기본 양식으로 되돌렸습니다.'})}
+    catch(error){setMessage({tone:'danger',text:(error as ApiRequestError).message})}
+    finally{setBusy(false)}
+  };
+
+  if(!data)return <section className="surface access-panel"><header><FilePenLine/><div><h2>사건 양식</h2><Status value="확인 중"/></div></header><p className="access-empty">불러오는 중입니다…</p></section>;
+
+  const visible=fields.filter(field=>!field.hidden).length;
+  return <section className="surface access-panel" aria-labelledby="template-title">
+    <header><FilePenLine/><div><h2 id="template-title">사건 양식</h2><Status value={data.templates.some(item=>item.customized)?'수정됨':'active'}/></div></header>
+    {message&&<Notice tone={message.tone} title={message.tone==='success'?'저장 결과':'저장하지 못했습니다'}>{message.text}</Notice>}
+
+    <div className="access-block">
+      <div className="access-block-head"><div><h3>재해별 양식</h3><p>재해마다 채우는 칸이 다릅니다. 고칠 양식을 고르세요.</p></div></div>
+      <div className="template-picker">{data.templates.map(item=>
+        <button type="button" key={item.diseaseId} className={diseaseId===item.diseaseId?'active':''} aria-pressed={diseaseId===item.diseaseId} onClick={()=>setDiseaseId(item.diseaseId)}>
+          <strong>{diseaseLabels[item.diseaseId]??item.title}</strong>
+          <small>{item.sheet} 시트 · {item.fieldCount}칸</small>
+          {item.customized&&<em>{item.hiddenCount?`숨김 ${item.hiddenCount} `:''}{item.addedCount?`추가 ${item.addedCount}`:''}{!item.hiddenCount&&!item.addedCount?'수정됨':''}</em>}
+        </button>)}
+      </div>
+    </div>
+
+    {data.selected&&<div className="access-block">
+      <div className="access-block-head">
+        <div><h3>{data.selected.title}의 칸</h3><p>보이는 칸 {visible}개 / 전체 {fields.length}개 · 순서와 폭을 정하고 필요 없는 칸은 숨깁니다.</p></div>
+        <div className="template-actions">
+          <Button variant="secondary" icon={<Plus/>} disabled={busy} onClick={()=>setAdding(current=>!current)}>{adding?'접기':'칸 추가'}</Button>
+          {data.selected.customized&&<Button variant="secondary" disabled={busy} onClick={()=>void reset()}>기본값으로</Button>}
+          <Button icon={<Check/>} disabled={busy||!dirty} onClick={()=>void save()}>{busy?'저장 중…':dirty?'저장':'변경 없음'}</Button>
+        </div>
+      </div>
+
+      {adding&&<form className="access-add-form" onSubmit={addField}>
+        <label><span>칸 이름</span><input name="label" required maxLength={80} placeholder="예: 현장 방문일"/></label>
+        <label><span>입력 방식</span><select name="type" defaultValue="short_text"><option value="short_text">한 줄 글</option><option value="long_text">여러 줄 글</option><option value="date">날짜</option><option value="integer">숫자</option><option value="money">금액</option><option value="boolean">예·아니오</option></select></label>
+        <label><span>묶음</span><select name="group" defaultValue="사무소 추가">{[...new Set([...data.selected.groups,'사무소 추가'])].map(group=><option key={group} value={group}>{group}</option>)}</select></label>
+        <Button type="submit">칸 만들기</Button>
+      </form>}
+
+      <table className="access-table template-table"><thead><tr><th>순서</th><th>칸 이름</th><th>묶음</th><th>폭</th><th>보이기</th><th>엑셀 열</th></tr></thead><tbody>
+        {fields.map((field,index)=><tr key={field.fieldKey} className={field.hidden?'template-hidden':''}>
+          <td className="template-order">
+            <button type="button" aria-label={`${field.label} 위로`} disabled={index===0} onClick={()=>move(index,-1)}>↑</button>
+            <button type="button" aria-label={`${field.label} 아래로`} disabled={index===fields.length-1} onClick={()=>move(index,1)}>↓</button>
+          </td>
+          <td>
+            <input value={field.label} maxLength={80} disabled={field.protectedField}
+              onChange={event=>patch(field.fieldKey,{label:event.target.value})}/>
+            {field.protectedField&&<small>보호 등급 칸이라 이름을 바꿀 수 없습니다.</small>}
+            {field.addedByOffice&&<small>사무소가 만든 칸</small>}
+            {!field.protectedField&&!field.addedByOffice&&field.label!==field.defaultLabel&&<small>원래 이름 · {field.defaultLabel}</small>}
+          </td>
+          <td>{field.group}</td>
+          <td>
+            <select value={field.width} onChange={event=>patch(field.fieldKey,{width:Number(event.target.value)})}>
+              {[1,2,3,4].map(width=><option key={width} value={width}>{templateWidthLabels[width]}</option>)}
+            </select>
+          </td>
+          <td>
+            <label className="template-toggle"><input type="checkbox" checked={!field.hidden} onChange={event=>patch(field.fieldKey,{hidden:!event.target.checked})}/><span>{field.hidden?'숨김':'보임'}</span></label>
+          </td>
+          <td>{field.sourceHeader ?? <span className="access-locked">없음</span>}</td>
+        </tr>)}
+      </tbody></table>
+      <p className="access-note">엑셀 열 이름이 있는 칸은 삽입·추출이 그 이름으로 연결됩니다. 사무소가 만든 칸은 칸 이름 그대로 엑셀에 나갑니다.</p>
+    </div>}
+  </section>;
+}
+
+type AccessUser={userId:string;displayName:string;role:string;memo?:string;status:string;createdAt:string;lastSeenAt?:string;deviceCount:number};
+type AccessDevice={deviceId:string;deviceName:string;userName:string;status:string;networkZone:string;appVersion?:string;firstSeenAt:string;lastSeenAt:string;decidedAt?:string;decidedReason?:string;isThisComputer:boolean};
+type AccessOverview={users:AccessUser[];devices:AccessDevice[];pendingCount:number;remoteAccess:{enabled:boolean;reason:string}};
+
+const accessRoleLabels:Record<string,string>={owner:'운영자',staff:'직원',reviewer:'검수자'};
+const accessDeviceStatus:Record<string,string>={allowed:'허용',pending:'승인 대기',blocked:'차단'};
+
+// 이 프로그램을 누가 어느 컴퓨터에서 쓰는지. 운영자가 허용·차단·삭제한다.
+function AccessControl(){
+  const[data,setData]=useState<AccessOverview|null>(null);
+  const[busy,setBusy]=useState(false);
+  const[message,setMessage]=useState<{tone:'success'|'danger';text:string}|null>(null);
+  const[adding,setAdding]=useState(false);
+  const load=useCallback(async()=>{try{setData(await requestApi<AccessOverview>('accessOverview'))}catch(error){setMessage({tone:'danger',text:(error as Error).message})}},[]);
+  useEffect(()=>{void load()},[load]);
+
+  const act=async(run:()=>Promise<unknown>,done:string)=>{
+    setBusy(true);setMessage(null);
+    try{await run();await load();setMessage({tone:'success',text:done})}
+    catch(error){setMessage({tone:'danger',text:(error as ApiRequestError).message})}
+    finally{setBusy(false)}
+  };
+  const addUser=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();
+    const form=event.currentTarget;const fd=new FormData(form);
+    await act(()=>requestApi('saveUser',{displayName:fd.get('displayName'),role:fd.get('role'),memo:fd.get('memo')}),'사용자를 등록했습니다.');
+    form.reset();setAdding(false);
+  };
+
+  if(!data)return <section className="surface access-panel"><header><UsersRound/><div><h2>사용자·프로그램</h2><Status value="확인 중"/></div></header><p className="access-empty">불러오는 중입니다…</p></section>;
+
+  return <section className="surface access-panel" aria-labelledby="access-title">
+    <header><UsersRound/><div><h2 id="access-title">사용자·프로그램</h2><Status value={data.pendingCount?'승인 대기':'active'}/></div></header>
+    {message&&<Notice tone={message.tone} title={message.tone==='success'?'변경 완료':'변경하지 못했습니다'}>{message.text}</Notice>}
+
+    <div className="access-block">
+      <div className="access-block-head">
+        <div><h3>이 프로그램을 쓰는 사람</h3><p>운영자가 직원을 등록하고 역할을 정합니다.</p></div>
+        <Button variant="secondary" icon={<Plus/>} disabled={busy} onClick={()=>setAdding(current=>!current)}>{adding?'접기':'사용자 추가'}</Button>
+      </div>
+      {adding&&<form className="access-add-form" onSubmit={addUser}>
+        <label><span>이름</span><input name="displayName" required maxLength={80} placeholder="예: 김노무"/></label>
+        <label><span>역할</span><select name="role" defaultValue="staff"><option value="staff">직원 — 사건과 문의를 처리합니다</option><option value="reviewer">검수자 — 자체 아카이브를 확인합니다</option></select></label>
+        <label><span>메모</span><input name="memo" maxLength={300} placeholder="담당 업무 등"/></label>
+        <Button type="submit" disabled={busy}>등록</Button>
+      </form>}
+      <table className="access-table"><thead><tr><th>이름</th><th>역할</th><th>등록</th><th>마지막 사용</th><th>컴퓨터</th><th><span className="sr-only">관리</span></th></tr></thead><tbody>
+        {data.users.map(user=><tr key={user.userId}>
+          <td><strong>{user.displayName}</strong>{user.memo&&<small>{user.memo}</small>}</td>
+          <td><span className={`access-role access-role-${user.role}`}>{accessRoleLabels[user.role]??user.role}</span></td>
+          <td>{formatShortDate(user.createdAt)}</td>
+          <td>{user.lastSeenAt?formatShortDate(user.lastSeenAt):'아직 없음'}</td>
+          <td>{user.deviceCount}대</td>
+          <td>{user.role==='owner'
+            ?<span className="access-locked">삭제 불가</span>
+            :<button type="button" className="access-danger" disabled={busy} onClick={()=>void act(()=>requestApi('removeUser',{userId:user.userId}),`${user.displayName} 님을 삭제했습니다.`)}><Trash2/>삭제</button>}</td>
+        </tr>)}
+      </tbody></table>
+    </div>
+
+    <div className="access-block">
+      <div className="access-block-head"><div><h3>연결된 프로그램</h3><p>사무소 밖에서 붙는 컴퓨터는 운영자가 허용해야 자료를 볼 수 있습니다.</p></div></div>
+      {!data.remoteAccess.enabled&&<p className="access-note">{data.remoteAccess.reason}</p>}
+      <table className="access-table"><thead><tr><th>컴퓨터</th><th>사용자</th><th>상태</th><th>마지막 접속</th><th>판</th><th><span className="sr-only">관리</span></th></tr></thead><tbody>
+        {data.devices.map(device=><tr key={device.deviceId} className={device.status==='pending'?'access-pending':''}>
+          <td><strong>{device.deviceName}</strong><small>{device.isThisComputer?'지금 쓰고 있는 컴퓨터':device.networkZone==='local-only'?'사무소 안':'사무소 밖'}</small></td>
+          <td>{device.userName}</td>
+          <td><span className={`access-device-status access-device-${device.status}`}>{accessDeviceStatus[device.status]??device.status}</span>{device.decidedReason&&<small>{device.decidedReason}</small>}</td>
+          <td>{formatShortDate(device.lastSeenAt)}</td>
+          <td>{device.appVersion??'미기록'}</td>
+          <td className="access-device-actions">
+            {device.isThisComputer?<span className="access-locked">차단 불가</span>:<>
+              {device.status!=='allowed'&&<button type="button" disabled={busy} onClick={()=>void act(()=>requestApi('setDeviceStatus',{deviceId:device.deviceId,status:'allowed'}),`${device.deviceName}을(를) 허용했습니다.`)}><Check/>허용</button>}
+              {device.status!=='blocked'&&<button type="button" disabled={busy} onClick={()=>void act(()=>requestApi('setDeviceStatus',{deviceId:device.deviceId,status:'blocked'}),`${device.deviceName}을(를) 차단했습니다.`)}><LockKeyhole/>차단</button>}
+              <button type="button" className="access-danger" disabled={busy} onClick={()=>void act(()=>requestApi('removeDevice',{deviceId:device.deviceId}),`${device.deviceName}을(를) 목록에서 뺐습니다.`)}><Trash2/>삭제</button>
+            </>}
+          </td>
+        </tr>)}
+      </tbody></table>
+    </div>
+  </section>;
+}
+
 function LocalDataManagement(){
   const[status,setStatus]=useState<LocalVaultStatus|null>(null);const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
   const load=async()=>{if(!window.chiyu)return;setStatus(await window.chiyu.localVaultStatus())};
   useEffect(()=>{void load()},[]);
   const backup=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.backupLocalVault();setMessage(`백업을 저장했습니다: ${result.path}`);await load()}catch(reason){setMessage((reason as Error).message)}finally{setBusy(false)}};
-  return <><PageTitle title="데이터 관리·백업" description="고객문의·사건·일정·자체 아카이브는 이 컴퓨터의 암호화 개인금고에만 저장됩니다." actions={<Button icon={<Database/>} disabled={busy} onClick={backup}>{busy?'백업 중':'지금 백업'}</Button>}/>{message&&<Notice tone={message.includes('저장했습니다')?'success':'danger'} title="백업 결과">{message}</Notice>}<div className="system-ledger local-ledger"><section className="surface"><header><Database/><div><h2>개인 업무 원장</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>저장 위치</dt><dd>{status?.databasePath??'확인 중'}</dd><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd><dt>서버·포트</dt><dd>사용하지 않음</dd></dl></section><section className="surface"><header><Search/><div><h2>판례·판정 아카이브</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></dl></section><section className="surface"><header><ShieldCheck/><div><h2>백업</h2><Status value={status?.lastBackupAt?'completed':'대기'}/></div></header><dl><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd><dt>백업 폴더</dt><dd>문서\치유 업무자료\백업</dd><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></dl><Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button></section></div><Notice tone="info" title="기존 설치 데이터는 보존합니다">이 버전은 새 개인금고를 사용하며, 이전 PostgreSQL 폴더를 자동 삭제하거나 덮어쓰지 않습니다.</Notice></>;
+  return <><PageTitle title="설정" description="사무소·직원, 금고와 백업, 사건 양식, 자료와 연결을 관리합니다." actions={<Button icon={<Database/>} disabled={busy} onClick={backup}>{busy?'백업 중':'지금 백업'}</Button>}/>{message&&<Notice tone={message.includes('저장했습니다')?'success':'danger'} title="백업 결과">{message}</Notice>}<div className="system-ledger local-ledger"><section className="surface"><header><Database/><div><h2>개인 업무 원장</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>저장 위치</dt><dd>{status?.databasePath??'확인 중'}</dd><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></dl></section><section className="surface"><header><Search/><div><h2>판례·판정 아카이브</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></dl></section><section className="surface"><header><ShieldCheck/><div><h2>백업</h2><Status value={status?.lastBackupAt?'completed':'대기'}/></div></header><dl><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd><dt>백업 폴더</dt><dd>문서\치유 업무자료\백업</dd><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></dl><Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button></section></div><FormTemplateEditor/><AccessControl/><Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice></>;
 }
 
 const localDayKey=(date:Date)=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
@@ -143,8 +485,8 @@ function DdayStrip({summary,loading,onOpen}:{summary:any;loading:boolean;onOpen:
   if(loading)return <div className="dday-strip" aria-hidden="true"><i/><i/><i/></div>;
   if(!summary)return null;
   const chips=[
-    {tone:'danger',value:summary.overdue,label:'기한 경과',hint:summary.overdue?'즉시 확인 필요':'경과 없음'},
-    {tone:'warn',value:summary.urgent,label:'48시간 내',hint:'오늘 우선 처리'},
+    {tone:summary.overdue?'danger':'calm',value:summary.overdue,label:'기한 경과',hint:summary.overdue?'즉시 확인 필요':'경과 없음'},
+    {tone:summary.urgent?'warn':'calm',value:summary.urgent,label:'48시간 내',hint:summary.urgent?'오늘 우선 처리':'해당 없음'},
     {tone:'calm',value:summary.this_week,label:'7일 내',hint:'이번 주 계획'}
   ];
   return <div className="dday-strip" role="group" aria-label="기한 현황">
@@ -226,12 +568,28 @@ function Today({onOpenCase,onNew,onDeadlines,onConsultations,actorId}:{onOpenCas
   if(dash.loading)return <Loading/>;
   if(dash.error)return <ErrorState error={dash.error} retry={dash.reload}/>;
   return <>
-  <PageTitle title="오늘 업무" description="기한·할 일·일정과 메모를 아침 순서로 한 화면에 정리했습니다." actions={<Button icon={<Plus/>} onClick={onNew}>새 문의 받기</Button>}/>
+  <PageTitle title="오늘 할 일" description="지금 눌러야 하는 것만 순서대로 모았습니다." actions={<Button icon={<Plus/>} onClick={onNew}>새 문의 받기</Button>}/>
   <TodayBriefing/>
   <DdayStrip summary={dead.data?.summary} loading={dead.loading} onOpen={onDeadlines}/>
   <div className="home-grid">
-    <section className="widget span7 surface-flat" aria-labelledby="today-work-title"><header className="widget-head"><h2 id="today-work-title">오늘 할 일</h2><span className="widget-meta">{dash.data.tasks.length}건 · 기한순</span></header>
-      <div className="work-list">{dash.data.tasks.length?dash.data.tasks.map((item:any)=><button key={item.case_id} className="work-row" onClick={()=>onOpenCase(item.case_id)}><span className="date-block"><b>{item.due_at?new Date(item.due_at).getDate():'–'}</b><small>{item.due_at?`${new Date(item.due_at).getMonth()+1}월`:'미정'}</small></span><div><strong>{item.next_action||'다음 행동 확인'}</strong><p>{visibleName(item)} · {item.title}</p></div><Status value={item.stage}/><span className="owner">{item.owner}</span><ChevronRight/></button>):<Empty title="오늘 처리할 사건이 없습니다" description="새 문의를 확인하거나 다음 주 일정을 검토해 주세요."/>}</div></section>
+    <section className="widget span7 surface-flat" aria-labelledby="today-work-title"><header className="widget-head"><h2 id="today-work-title">지금 처리할 것</h2><span className="widget-meta">{dash.data.tasks.length}건 · 기한순</span></header>
+      <div className="work-list">{dash.data.tasks.length?dash.data.tasks.map((item:any)=>{
+        // 아직 사건이 되지 않은 문의와 진행 중인 사건이 한 목록에 섞인다. 무엇을 누르는지
+        // 모르면 안 되므로 표식과 다음 행동 문구를 종류에 맞게 나눈다.
+        const isInquiry=item.task_kind==='inquiry';
+        // 회신 약속이 없는 문의를 「미정」으로만 두면 날짜 칸이 전부 같아져 아무 정보도 주지 않는다.
+        // 그때는 접수한 날을 보여 준다 — 오래 묵은 문의가 눈에 띄어야 한다.
+        const due=item.task_due_at??(isInquiry?item.created_at:null);
+        const dueIsPromise=Boolean(item.task_due_at);
+        const day=due?new Date(due):null;
+        return <button key={isInquiry?item.inquiry_id:item.case_id} className={`work-row${isInquiry?' work-row-inquiry':''}`}
+          onClick={()=>isInquiry?onConsultations():onOpenCase(item.case_id)}>
+          <span className="date-block"><b>{day?day.getDate():'–'}</b><small>{day?(dueIsPromise?`${day.getMonth()+1}월`:'접수'):'미정'}</small></span>
+          <div><strong>{isInquiry?'상담 회신':item.next_action||'다음 행동 확인'}</strong>
+            <p>{visibleName(item)} · {isInquiry?`${item.occupation_hint||'직종 미상'} · ${diseaseLabels[item.disease_hint]??'유형 확인 전'}`:item.title}</p></div>
+          <Status value={isInquiry?item.status:item.stage}/>
+          <span className="owner">{isInquiry?'문의':item.owner}</span><ChevronRight/></button>;
+      }):<Empty title="지금 처리할 것이 없습니다" description="새 문의도, 이번 주 기한도 없습니다."/>}</div></section>
     <MiniCalendar onOpenFull={onDeadlines}/>
     <ReplyOverdue items={dead.data?.consultations} onOpen={onConsultations}/>
     <MemoPad actorId={actorId}/>
@@ -245,28 +603,158 @@ function Consultations({onNew,onOpen,onEngagement}:{onNew:()=>void;onOpen:(item:
   if(loading)return<Loading/>;if(error)return<ErrorState error={error} retry={()=>location.reload()}/>;
   const items=data!.items.filter(i=>filter==='all'||i.status===filter);
   return <><PageTitle title="문의·상담" description="상담 단계와 정식 착수 뒤 고객·사건을 명확히 분리합니다." actions={<Button icon={<Plus/>} onClick={onNew}>새 문의 받기</Button>}/>
-    <div className="workflow inquiry-to-knowledge"><div className="current"><span>1</span><b>문의 접수</b><small>최소정보</small></div><i/><div><span>2</span><b>상담 진행</b><small>사실 확인</small></div><i/><div><span>3</span><b>착수 검토</b><small>계약·처리근거</small></div><i/><div><span>4</span><b>고객·사건</b><small>정식 업무</small></div><i/><div><span>5</span><b>판단 자산</b><small>처분 후 비식별 검수</small></div></div>
-    <section className="surface"><div className="table-toolbar"><div className="segmented">{[['all','전체'],['new','새 문의'],['scheduled','상담 예정'],['consulted','상담 완료'],['engagement_review','착수 검토'],['not_engaged','미착수']].map(([id,label])=><button key={id} className={filter===id?'active':''} onClick={()=>setFilter(id??'all')}>{label}</button>)}</div><span>{items.length}건 · 내부망 실명 표시</span></div>
-    <div className="table-scroll"><table><thead><tr><th>문의자</th><th>문의 개요</th><th>유입</th><th>상담 단계</th><th>약정일자</th><th>다음 일정·담당</th><th/></tr></thead><tbody>{items.map(item=><tr key={item.inquiry_id}><td><strong>{visibleName(item)}</strong><small>{visiblePhone(item)}</small></td><td>{diseaseLabels[item.disease_hint??'']??'유형 확인 전'}<small>{item.occupation_hint??'직종 미입력'}</small></td><td>{item.source}</td><td><Status value={item.status}/></td><td><strong>{formatShortDate(item.created_at)}</strong><small>최초 문의일</small></td><td>{formatDate(item.next_contact_at)}<small>{item.owner??'미배정'}</small></td><td>{item.status==='engagement_review'?<button className="engagement-cta" onClick={()=>onEngagement(item)}><span>고객·사건 만들기</span><ArrowRight/></button>:<button className="row-action" onClick={()=>onOpen(item)}>상담 열기 <ChevronRight/></button>}</td></tr>)}</tbody></table></div></section></>;
+    <section className="surface"><div className="table-toolbar"><div className="segmented">{[['all','전체'],['new','새 문의'],['scheduled','상담 예정'],['consulted','상담 완료'],['engagement_review','착수 검토'],['not_engaged','미착수']].map(([id,label])=>{const count=id==='all'?data!.items.length:data!.items.filter(i=>i.status===id).length;return <button key={id} className={filter===id?'active':''} onClick={()=>setFilter(id??'all')}>{label}<em>{count}</em></button>})}</div><span>{items.length}건 · 내부망 실명 표시</span></div>
+    <div className="table-scroll"><table><thead><tr><th>문의자</th><th>문의 개요</th><th>유입</th><th>상담 단계</th><th>문의일</th><th>다음 일정·담당</th><th/></tr></thead><tbody>{items.map(item=><tr key={item.inquiry_id}><td><strong>{visibleName(item)}</strong><small>{visiblePhone(item)}</small></td><td>{diseaseLabels[item.disease_hint??'']??'유형 확인 전'}<small>{item.occupation_hint??'직종 미입력'}</small></td><td>{item.source}{item.referrer_name&&<small>{item.referrer_name} 소개</small>}</td><td><Status value={item.status}/></td><td><strong>{formatShortDate(item.created_at)}</strong><small>{elapsedLabel(item.created_at)}</small></td><td>{formatDate(item.next_contact_at)}<small>{item.owner??'미배정'}</small></td><td>{item.status==='engagement_review'?<button className="engagement-cta" onClick={()=>onEngagement(item)}><span>고객·사건 만들기</span><ArrowRight/></button>:<button className="row-action" onClick={()=>onOpen(item)}>상담 열기 <ChevronRight/></button>}</td></tr>)}</tbody></table></div></section></>;
 }
 
 function ConsultationDetail({inquiry,role,onBack,onDeleted,onEngagement}:{inquiry:Inquiry;role:Session['actor']['role'];onBack:()=>void;onDeleted:()=>void;onEngagement:(item:Inquiry)=>void}){
-  const[current,setCurrent]=useState(inquiry);const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[editing,setEditing]=useState(false);const[phone,setPhone]=useState(visiblePhone(inquiry));const[deleteOpen,setDeleteOpen]=useState(false);const[deleteBusy,setDeleteBusy]=useState(false);const[deleteError,setDeleteError]=useState('');
+  const[current,setCurrent]=useState(inquiry);const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[editing,setEditing]=useState(false);const[phone,setPhone]=useState(visiblePhone(inquiry));const[source,setSource]=useState(inquiry.source);const[deleteOpen,setDeleteOpen]=useState(false);const[deleteBusy,setDeleteBusy]=useState(false);const[deleteError,setDeleteError]=useState('');
   const changeStatus=async(status:string)=>{setBusy(true);setError('');try{await requestApi('setInquiryStatus',{id:current.inquiry_id,body:{status}});const changed={...current,status};setCurrent(changed);return changed}catch(e){setError((e as Error).message);return null}finally{setBusy(false)}};
   const startEngagement=async()=>{const changed=current.status==='engagement_review'?current:await changeStatus('engagement_review');if(changed)onEngagement(changed)};
-  const save=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();setBusy(true);setError('');const form=new FormData(event.currentTarget);const nextContact=String(form.get('nextContact')??'');const occupation=String(form.get('occupation')??'');const disease=String(form.get('disease')??'');const note=String(form.get('note')??'');const nextContactAt=nextContact?new Date(nextContact).toISOString():'';const{occupation_hint:_oldOccupation,disease_hint:_oldDisease,consultation_note:_oldNote,next_contact_at:_oldNextContact,...base}=current;const changed:Inquiry={...base,display_name:String(form.get('name')),phone_display:phone,phone_last4:phone.replace(/\D/g,'').slice(-4),source:String(form.get('source')),...(occupation?{occupation_hint:occupation}:{}),...(disease?{disease_hint:disease}:{}),...(note?{consultation_note:note}:{}),...(nextContactAt?{next_contact_at:nextContactAt}:{})};try{await requestApi('updateInquiry',{id:current.inquiry_id,body:{displayName:changed.display_name,phone,source:changed.source,occupationHint:occupation,diseaseHint:disease||undefined,consultationNote:note,nextContactAt:nextContactAt||null}});setCurrent(changed);setEditing(false)}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
+  const save=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();setBusy(true);setError('');const form=new FormData(event.currentTarget);const nextContact=String(form.get('nextContact')??'');const occupation=String(form.get('occupation')??'');const disease=String(form.get('disease')??'');const note=String(form.get('note')??'');const nextContactAt=nextContact?new Date(nextContact).toISOString():'';const referrerName=source===REFERRAL_SOURCE?String(form.get('referrerName')??''):'';const{occupation_hint:_oldOccupation,disease_hint:_oldDisease,consultation_note:_oldNote,next_contact_at:_oldNextContact,referrer_name:_oldReferrer,...base}=current;const changed:Inquiry={...base,display_name:String(form.get('name')),phone_display:phone,phone_last4:phone.replace(/\D/g,'').slice(-4),source,...(referrerName?{referrer_name:referrerName}:{}),...(occupation?{occupation_hint:occupation}:{}),...(disease?{disease_hint:disease}:{}),...(note?{consultation_note:note}:{}),...(nextContactAt?{next_contact_at:nextContactAt}:{})};try{await requestApi('updateInquiry',{id:current.inquiry_id,body:{displayName:changed.display_name,phone,source,referrerName,occupationHint:occupation,diseaseHint:disease||undefined,consultationNote:note,nextContactAt:nextContactAt||null}});setCurrent(changed);setEditing(false)}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
   const remove=async(reason:string)=>{setDeleteBusy(true);setDeleteError('');try{await requestApi('deleteInquiry',{id:current.inquiry_id,body:{reason}});onDeleted()}catch(e){setDeleteError((e as Error).message)}finally{setDeleteBusy(false)}};
-  const editAction=()=>{setPhone(visiblePhone(current));setError('');setEditing(true)};
-  return <><PageTitle back={onBack} title={`${visibleName(current)} 상담`} description={`${visiblePhone(current)} · ${current.source} 유입 · 담당 ${current.owner??'미배정'}`} actions={<div className="record-edit-actions"><Status value={current.status}/>{!current.pii_masked&&!editing&&<Button variant="secondary" icon={<FilePenLine/>} onClick={editAction}>수정</Button>}{role==='owner'&&<Button variant="danger" icon={<Trash2/>} onClick={()=>{setDeleteError('');setDeleteOpen(true)}}>삭제</Button>}</div>}/>
-    <div className="consultation-layout">{editing?<form className="surface consultation-record record-edit-form" onSubmit={save}><div className="section-head"><div><h2>문의 기록 수정</h2><p>저장하면 문의 목록과 다음 상담 일정에 바로 반영됩니다.</p></div></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required defaultValue={visibleName(current)}/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" maxLength={13} value={phone} onChange={event=>setPhone(formatKoreanMobile(event.target.value))}/></label><label><span>유입 경로 *</span><select name="source" defaultValue={current.source}><option>온라인</option><option>네이버 검색</option><option>소개</option><option>광고</option><option>현수막</option><option>기타</option></select></label><label><span>직종 힌트</span><input name="occupation" defaultValue={current.occupation_hint??''}/></label><label><span>문의 유형</span><select name="disease" defaultValue={current.disease_hint??''}><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><label><span>다음 연락</span><input name="nextContact" type="datetime-local" defaultValue={localDateTimeValue(current.next_contact_at)}/></label><label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} defaultValue={current.consultation_note??''}/></label></div>{error&&<Notice tone="danger" title="수정하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" disabled={busy} onClick={()=>{setEditing(false);setError('')}}>취소</Button><Button type="submit" disabled={busy} icon={busy?<RefreshCw className="spin"/>:<Check/>}>{busy?'저장 중':'수정 내용 저장'}</Button></div></form>:<section className="surface consultation-record"><div className="section-head"><div><h2>상담 기록</h2><p>착수 전 문의 단계의 최소정보입니다.</p></div></div><dl><dt>문의 유형</dt><dd>{diseaseLabels[current.disease_hint??'']??'상담 후 확인'}</dd><dt>직종 힌트</dt><dd>{current.occupation_hint??'미입력'}</dd><dt>다음 연락</dt><dd>{formatDate(current.next_contact_at)}</dd><dt>약정일자</dt><dd>{formatDate(current.created_at)}</dd></dl><div className="consultation-note"><span>상담 개요</span><p>{current.consultation_note??'기록된 상담 개요가 없습니다.'}</p></div></section>}
-    <aside className="surface consultation-actions"><h2>다음 단계</h2><p>착수하기로 했다면 바로 고객·사건 입력 화면으로 이동합니다.</p>{current.status==='converted'?<Notice tone="success" title="착수 전환 완료">고객과 사건이 생성되어 사건 운영 화면으로 이동했습니다.</Notice>:<>{current.status==='new'||current.status==='scheduled'?<Button variant="secondary" disabled={busy} onClick={()=>changeStatus('consulted')} icon={<Check/>}>상담 완료로 표시</Button>:null}{current.status==='not_engaged'&&<Button variant="secondary" disabled={busy} onClick={()=>changeStatus('consulted')} icon={<RefreshCw/>}>상담 다시 열기</Button>}<Button disabled={busy||current.status==='not_engaged'} onClick={startEngagement} icon={<ArrowRight/>}>{current.status==='engagement_review'?'고객·사건 정보 입력':'착수하고 고객·사건 만들기'}</Button>{current.status!=='not_engaged'&&<Button variant="quiet" disabled={busy} onClick={()=>changeStatus('not_engaged')}>미착수로 종료</Button>}<Notice tone="info" title="바로 이어서 입력">처음 받은 이름·연락처·직종·상담 메모를 착수 폼의 맞는 칸에 미리 채웁니다.</Notice></>}{error&&!editing&&<Notice tone="danger" title="상태를 바꾸지 못했습니다">{error}</Notice>}</aside></div>
+  const editAction=()=>{setPhone(visiblePhone(current));setSource(current.source);setError('');setEditing(true)};
+  return <><PageTitle back={onBack} title={`${visibleName(current)} 상담`} description={`${visiblePhone(current)} · ${current.source}${current.referrer_name?`(${current.referrer_name})`:''} 유입 · 담당 ${current.owner??'미배정'}`} actions={<div className="record-edit-actions"><Status value={current.status}/>{!current.pii_masked&&!editing&&<Button variant="secondary" icon={<FilePenLine/>} onClick={editAction}>수정</Button>}{role==='owner'&&<Button variant="danger" icon={<Trash2/>} onClick={()=>{setDeleteError('');setDeleteOpen(true)}}>삭제</Button>}</div>}/>
+    <div className="consultation-layout">{editing?<form className="surface consultation-record record-edit-form" onSubmit={save}><div className="section-head"><div><h2>문의 기록 수정</h2><p>저장하면 문의 목록과 다음 상담 일정에 바로 반영됩니다.</p></div></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required defaultValue={visibleName(current)}/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" maxLength={13} value={phone} onChange={event=>setPhone(formatKoreanMobile(event.target.value))}/></label><label><span>유입 경로 *</span><select name="source" value={source} onChange={event=>setSource(event.target.value)}>{[...new Set([...inquirySources,current.source])].map(item=><option key={item}>{item}</option>)}</select></label>{source===REFERRAL_SOURCE&&<label><span>소개자명</span><input name="referrerName" maxLength={120} defaultValue={current.referrer_name??''} placeholder="예: 김철수"/></label>}<label><span>직종 힌트</span><input name="occupation" defaultValue={current.occupation_hint??''}/></label><label><span>문의 유형</span><select name="disease" defaultValue={current.disease_hint??''}><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><label><span>다음 연락</span><input name="nextContact" type="datetime-local" defaultValue={localDateTimeValue(current.next_contact_at)}/></label><label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} defaultValue={current.consultation_note??''}/></label></div>{error&&<Notice tone="danger" title="수정하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" disabled={busy} onClick={()=>{setEditing(false);setError('')}}>취소</Button><Button type="submit" disabled={busy} icon={busy?<RefreshCw className="spin"/>:<Check/>}>{busy?'저장 중':'수정 내용 저장'}</Button></div></form>:<section className="surface consultation-record"><div className="section-head"><div><h2>상담 기록</h2><p>착수 전 문의 단계의 최소정보입니다.</p></div></div><dl><dt>문의 유형</dt><dd>{diseaseLabels[current.disease_hint??'']??'상담 후 확인'}</dd><dt>직종 힌트</dt><dd>{current.occupation_hint??'미입력'}</dd><dt>다음 연락</dt><dd>{formatDate(current.next_contact_at)}</dd><dt>문의 접수</dt><dd>{formatDate(current.created_at)}</dd></dl><div className="consultation-note"><span>상담 개요</span><p>{current.consultation_note??'기록된 상담 개요가 없습니다.'}</p></div></section>}
+    <aside className="surface consultation-actions"><h2>다음 단계</h2><p>착수하기로 했다면 바로 고객·사건 입력 화면으로 이동합니다.</p>{current.status==='converted'?<Notice tone="success" title="착수 전환 완료">고객과 사건이 생성되어 사건 운영 화면으로 이동했습니다.</Notice>:<><label className="status-change-field"><span>상담 상태</span><select aria-label="상담 상태" value={current.status} disabled={busy} onChange={event=>void changeStatus(event.target.value)}>{inquiryStatusChoices.map(value=><option key={value} value={value}>{statusLabels[value]??value}</option>)}</select><small className="field-help">앞뒤 순서에 관계없이 언제든 되돌릴 수 있습니다.</small></label><Button disabled={busy} onClick={startEngagement} icon={<ArrowRight/>}>{current.status==='engagement_review'?'고객·사건 정보 입력':'착수하고 고객·사건 만들기'}</Button><Notice tone="info" title="바로 이어서 입력">처음 받은 이름·연락처·직종·상담 메모를 착수 폼의 맞는 칸에 미리 채웁니다.</Notice></>}{error&&!editing&&<Notice tone="danger" title="상태를 바꾸지 못했습니다">{error}</Notice>}</aside></div>
     <RecordDeleteDialog open={deleteOpen} recordLabel="문의 기록" busy={deleteBusy} error={deleteError} onClose={()=>{if(!deleteBusy)setDeleteOpen(false)}} onConfirm={remove}/></>;
 }
 
 function NewInquiry({onDone,onBack}:{onDone:()=>void;onBack:()=>void}){
-  const[saving,setSaving]=useState(false);const[error,setError]=useState('');const[phone,setPhone]=useState('');
-  const submit=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();setSaving(true);setError('');const form=new FormData(e.currentTarget);try{await requestApi('createInquiry',{idempotencyKey:crypto.randomUUID(),body:{displayName:form.get('name'),phone,source:form.get('source'),occupationHint:form.get('occupation')||undefined,diseaseHint:form.get('disease')||undefined,consultationNote:form.get('note')||undefined}});onDone()}catch(err){setError((err as Error).message)}finally{setSaving(false)}};
-  return <><PageTitle back={onBack} title="새 문의 받기" description="상담 연락에 필요한 정보만 받고, 아직 고객이나 사건을 만들지 않습니다."/><div className="form-layout"><form className="surface form-surface" onSubmit={submit}><div className="section-head"><div><h2>기본 접수</h2><p>전화 상담 중 30초 안에 기록할 수 있는 범위입니다.</p></div><span className="form-step">1 / 1</span></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required autoComplete="name" placeholder="예: 이도윤"/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" autoComplete="tel" maxLength={13} value={phone} onChange={e=>setPhone(formatKoreanMobile(e.target.value))} placeholder="010-0000-0000"/><small className="field-help">숫자만 입력해도 010-0000-0000 형식으로 정리됩니다.</small></label><label><span>유입 경로 *</span><select name="source" defaultValue="온라인"><option>온라인</option><option>네이버 검색</option><option>소개</option><option>광고</option><option>현수막</option><option>기타</option></select></label><label><span>직종 힌트</span><input name="occupation" placeholder="예: 용접공"/></label><label><span>문의 유형</span><select name="disease" defaultValue=""><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option value={id} key={id}>{label}</option>)}</select></label><label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} placeholder="정확한 판단이 아니라 첫 상담에 필요한 사실만 기록합니다."/></label></div>{error&&<Notice tone="danger" title="저장하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" onClick={onBack}>취소</Button><Button type="submit" disabled={saving} icon={saving?<RefreshCw className="spin"/>:<Check/>}>{saving?'저장 중':'문의·상담함에 저장'}</Button></div></form><aside className="privacy-panel"><LockKeyhole/><h3>이 단계에서 받지 않습니다</h3><ul><li>주민등록번호</li><li>상세 주소와 계좌</li><li>진단서·신분증 원문</li><li>구체적인 민감정보 서류</li></ul><p>착수가 확정되면 처리근거를 확인한 뒤 필요한 입력칸만 단계적으로 엽니다.</p></aside></div></>;
+  const[saving,setSaving]=useState(false);const[error,setError]=useState('');const[phone,setPhone]=useState('');const[source,setSource]=useState(inquirySources[0]!);
+  const submit=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();setSaving(true);setError('');const form=new FormData(e.currentTarget);try{await requestApi('createInquiry',{idempotencyKey:crypto.randomUUID(),body:{displayName:form.get('name'),phone,source,referrerName:source===REFERRAL_SOURCE?form.get('referrerName')||undefined:undefined,occupationHint:form.get('occupation')||undefined,diseaseHint:form.get('disease')||undefined,consultationNote:form.get('note')||undefined}});onDone()}catch(err){setError((err as Error).message)}finally{setSaving(false)}};
+  return <><PageTitle back={onBack} title="새 문의 받기" description="상담 연락에 필요한 정보만 받고, 아직 고객이나 사건을 만들지 않습니다."/><div className="form-layout"><form className="surface form-surface" onSubmit={submit}><div className="section-head"><div><h2>기본 접수</h2><p>전화 상담 중 30초 안에 기록할 수 있는 범위입니다.</p></div><span className="form-step">1 / 1</span></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required autoComplete="name" placeholder="예: 이도윤"/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" autoComplete="tel" maxLength={13} value={phone} onChange={e=>setPhone(formatKoreanMobile(e.target.value))} placeholder="010-0000-0000"/><small className="field-help">숫자만 입력해도 010-0000-0000 형식으로 정리됩니다.</small></label><label><span>유입 경로 *</span><select name="source" value={source} onChange={e=>setSource(e.target.value)}>{inquirySources.map(item=><option key={item}>{item}</option>)}</select></label>{source===REFERRAL_SOURCE&&<label><span>소개자명</span><input name="referrerName" maxLength={120} placeholder="예: 김철수"/><small className="field-help">소개자 이름도 암호화해 저장합니다.</small></label>}<label><span>직종 힌트</span><input name="occupation" placeholder="예: 용접공"/></label><label><span>문의 유형</span><select name="disease" defaultValue=""><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option value={id} key={id}>{label}</option>)}</select></label><label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} placeholder="정확한 판단이 아니라 첫 상담에 필요한 사실만 기록합니다."/></label></div>{error&&<Notice tone="danger" title="저장하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" onClick={onBack}>취소</Button><Button type="submit" disabled={saving} icon={saving?<RefreshCw className="spin"/>:<Check/>}>{saving?'저장 중':'문의·상담함에 저장'}</Button></div></form><aside className="privacy-panel"><LockKeyhole/><h3>이 단계에서 받지 않습니다</h3><ul><li>주민등록번호</li><li>상세 주소와 계좌</li><li>진단서·신분증 원문</li><li>구체적인 민감정보 서류</li></ul><p>착수가 확정되면 처리근거를 확인한 뒤 필요한 입력칸만 단계적으로 엽니다.</p></aside></div></>;
+}
+
+type WorkbookPreview={
+  sheets:{sheet:string;diseaseId:string;rows:number}[];
+  skippedSheets:{sheet:string;reason:string}[];
+  columns:{sheet:string;matched:{column:string;field:string}[];unmatchedFileColumns:string[];unusedFormFields:string[];identityColumns:string[]}[];
+  rows:{sheet:string;rowNumber:number;diseaseId:string;caseReference:string;caseTitle:string;displayName:string;phone:string;hasRrn:boolean;reasons:string[];needsReview:boolean}[];
+  totalRows:number;needsReviewCount:number;
+};
+
+// 엑셀 삽입·추출. 넣기 전에 무엇이 들어가고 무엇이 안 맞는지 먼저 보여 준다.
+// 맞추지 못한 열을 조용히 버리면 사용자는 빠진 사실을 영영 모른다.
+function CaseWorkbook({onImported}:{onImported:()=>void}){
+  const[open,setOpen]=useState<'none'|'export'|'import'>('none');
+  const[diseases,setDiseases]=useState<{diseaseId:string;sheet:string}[]>([]);
+  useEffect(()=>{requestApi<{diseases:{diseaseId:string;sheet:string}[]}>('caseWorkbookOptions').then(result=>setDiseases(result.diseases)).catch(()=>setDiseases([]))},[]);
+  const[scope,setScope]=useState<'all'|'analysis'|string>('all');
+  const[busy,setBusy]=useState(false);
+  const[message,setMessage]=useState<{tone:'info'|'warning'|'danger'|'success';title:string;text:string}|null>(null);
+  const[preview,setPreview]=useState<WorkbookPreview|null>(null);
+  const[picked,setPicked]=useState<Set<string>>(new Set());
+  // 고른 줄만 넣으려면 확정할 때도 같은 파일이 필요하다. 미리보기와 확정이 다른 파일을 보면 안 된다.
+  const[fileBase64,setFileBase64]=useState('');
+
+  const rowKey=(row:{sheet:string;rowNumber:number})=>`${row.sheet}|${row.rowNumber}`;
+
+  const runExport=async()=>{
+    setBusy(true);setMessage(null);
+    try{
+      const mode=scope==='all'||scope==='analysis'?scope:'disease';
+      const result=await requestApi<{filename:string;base64:string;caseCount:number;notice:string;sheets:{sheet:string;rows:number}[]}>('exportCaseWorkbook',mode==='disease'?{mode,diseaseId:scope}:{mode});
+      const saved=await window.chiyu!.saveBase64({filename:result.filename,base64:result.base64});
+      setMessage(saved.saved
+        ?{tone:'success',title:`사건 ${result.caseCount}건을 내보냈습니다.`,text:`${saved.path ?? result.filename} · ${result.notice}`}
+        :{tone:'info',title:'저장을 취소했습니다.',text:'파일은 만들어지지 않았습니다.'});
+    }catch(error){setMessage({tone:'danger',title:'내보내지 못했습니다.',text:(error as ApiRequestError).message});}
+    finally{setBusy(false);}
+  };
+
+  const pickFile=async()=>{
+    setBusy(true);setMessage(null);setPreview(null);
+    try{
+      const file=await window.chiyu!.selectFile();
+      if(!file.selected||!file.base64){setBusy(false);return;}
+      setFileBase64(file.base64);
+      const result=await requestApi<WorkbookPreview>('previewCaseWorkbook',{base64:file.base64});
+      setPreview(result);
+      setPicked(new Set(result.rows.filter(row=>!row.needsReview).map(rowKey)));
+    }catch(error){setMessage({tone:'danger',title:'파일을 읽지 못했습니다.',text:(error as ApiRequestError).message});}
+    finally{setBusy(false);}
+  };
+
+  const runImport=async()=>{
+    if(!preview)return;
+    setBusy(true);setMessage(null);
+    try{
+      const result=await requestApi<{createdCount:number;skipped:{sheet:string;rowNumber:number;reason:string}[];notice:string|null}>('importCaseWorkbook',{base64:fileBase64,selected:[...picked],idempotencyKey:`workbook-${Date.now()}`});
+      const skippedText=result.skipped.length?` 넣지 않은 줄 ${result.skipped.length}개 — ${result.skipped[0]!.reason}`:'';
+      setMessage({tone:result.createdCount?'success':'warning',title:`사건 ${result.createdCount}건을 넣었습니다.`,text:`${result.notice??''}${skippedText}`.trim()||'사건 원장에서 확인해 주세요.'});
+      setPreview(null);setPicked(new Set());setFileBase64('');onImported();
+    }catch(error){setMessage({tone:'danger',title:'넣지 못했습니다.',text:(error as ApiRequestError).message});}
+    finally{setBusy(false);}
+  };
+
+  const toggleRow=(key:string)=>setPicked(current=>{const next=new Set(current);if(next.has(key))next.delete(key);else next.add(key);return next});
+  const unmatchedTotal=(preview?.columns??[]).reduce((sum,sheet)=>sum+sheet.unmatchedFileColumns.length,0);
+
+  return <section className="surface case-workbook" aria-labelledby="case-workbook-title">
+    <header className="case-workbook-head">
+      <div><h2 id="case-workbook-title">엑셀 삽입·추출</h2><p>쓰시던 엑셀 양식 그대로 넣고 뺄 수 있습니다.</p></div>
+      <div className="case-workbook-actions">
+        <Button variant={open==='import'?'primary':'secondary'} icon={<Upload/>} onClick={()=>{setOpen(open==='import'?'none':'import');setMessage(null)}}>엑셀 삽입</Button>
+        <Button variant={open==='export'?'primary':'secondary'} icon={<FileSpreadsheet/>} onClick={()=>{setOpen(open==='export'?'none':'export');setMessage(null)}}>엑셀 추출</Button>
+      </div>
+    </header>
+
+    {message&&<Notice tone={message.tone} title={message.title}>{message.text}</Notice>}
+
+    {open==='export'&&<div className="case-workbook-body">
+      <label className="case-select"><span>내보낼 범위</span>
+        <select value={scope} onChange={event=>setScope(event.target.value)}>
+          <option value="all">전체 재해 — 한 파일에 시트별로</option>
+          {diseases.map(row=><option value={row.diseaseId} key={row.diseaseId}>{diseaseLabels[row.diseaseId]??row.sheet} — {row.sheet} 시트 양식 그대로</option>)}
+          <option value="analysis">분석용 — 이름·연락처·주민번호 제외</option>
+        </select>
+      </label>
+      <p className="case-workbook-note">{scope==='analysis'
+        ?'사람을 특정하는 칸이 하나라도 남아 있으면 파일을 만들지 않습니다.'
+        :'주민번호는 봉투에 남고 파일에는 담기지 않습니다.'}</p>
+      <Button icon={<FileSpreadsheet/>} disabled={busy} onClick={runExport}>{busy?'만드는 중…':'엑셀 파일 만들기'}</Button>
+    </div>}
+
+    {open==='import'&&<div className="case-workbook-body">
+      <Button variant="secondary" icon={<Upload/>} disabled={busy} onClick={pickFile}>{busy?'읽는 중…':'엑셀 파일 고르기'}</Button>
+
+      {preview&&<div className="workbook-preview">
+        <div className="workbook-preview-summary">
+          <div><span>읽은 줄</span><b>{preview.totalRows}</b></div>
+          <div className={preview.needsReviewCount?'attention':''}><span>확인 필요</span><b>{preview.needsReviewCount}</b></div>
+          <div className={unmatchedTotal?'attention':''}><span>못 맞춘 열</span><b>{unmatchedTotal}</b></div>
+          <div><span>넣을 줄</span><b>{picked.size}</b></div>
+        </div>
+
+        <div className="workbook-sheets">{preview.sheets.map(sheet=>{
+          const columns=preview.columns.find(entry=>entry.sheet===sheet.sheet);
+          return <article key={sheet.sheet}>
+            <header><strong>{sheet.sheet}</strong><span>{sheet.rows}줄 · 맞춘 칸 {columns?.matched.length??0}개</span></header>
+            {columns?.unmatchedFileColumns.length
+              ? <p className="workbook-unmatched">양식에 없는 열이라 넣지 않습니다 — {columns.unmatchedFileColumns.join(' · ')}</p>
+              : <p className="workbook-matched">모든 열을 양식 칸에 맞췄습니다.</p>}
+          </article>;
+        })}</div>
+
+        {preview.skippedSheets.length>0&&<p className="workbook-unmatched">읽지 못한 시트 — {preview.skippedSheets.map(sheet=>`${sheet.sheet}(${sheet.reason})`).join(' · ')}</p>}
+
+        <div className="workbook-rows">
+          <header><strong>넣을 줄 고르기</strong><span>확인이 필요한 줄은 처음에 빼 두었습니다.</span></header>
+          <div className="workbook-row-scroll"><table><thead><tr><th><span className="sr-only">선택</span></th><th>시트·연번</th><th>고객</th><th>확인할 점</th></tr></thead><tbody>
+            {preview.rows.map(row=>{const key=rowKey(row);return <tr key={key} className={row.needsReview?'needs-review':''}>
+              <td><input type="checkbox" checked={picked.has(key)} onChange={()=>toggleRow(key)} aria-label={`${row.sheet} ${row.caseReference||row.rowNumber} 넣기`}/></td>
+              <td><strong>{row.sheet}</strong><small>{row.caseReference||'연번 없음'}</small></td>
+              <td><strong>{row.displayName}</strong><small>{row.phone}</small></td>
+              <td>{row.reasons.length?row.reasons.join(' · '):'바로 넣을 수 있습니다.'}</td>
+            </tr>})}
+          </tbody></table></div>
+        </div>
+
+        <Button icon={<Check/>} disabled={busy||!picked.size} onClick={runImport}>{busy?'넣는 중…':`고른 ${picked.size}줄 넣기`}</Button>
+      </div>}
+    </div>}
+  </section>;
 }
 
 function Cases({onOpen}:{onOpen:(id:string)=>void}){
@@ -299,11 +787,13 @@ function Cases({onOpen}:{onOpen:(id:string)=>void}){
     <div className="case-operations-layout"><section className="surface case-ledger" aria-labelledby="case-ledger-title"><header className="case-ledger-head"><div><h2 id="case-ledger-title">사건 원장</h2><p>기한 경과와 48시간 내 업무를 먼저 표시합니다.</p></div><span><b>{items.length}</b> / {total}건</span></header>
       <div className="case-list-toolbar"><div className="search-field case-search"><Search/><label className="sr-only" htmlFor="case-search-input">착수 사건 검색</label><input id="case-search-input" value={q} onChange={e=>setQ(e.target.value)} placeholder="고객, 연락처, 사건명, 다음 행동 검색"/></div><label className="case-select"><span>세부 단계</span><select value={stage} onChange={e=>setStage(e.target.value)}><option value="all">전체 단계</option>{stages.map(value=><option value={value} key={value}>{value}</option>)}</select></label><label className="case-select"><span>담당자</span><select value={owner} onChange={e=>setOwner(e.target.value)}><option value="all">전체 담당자</option>{owners.map(value=><option value={value} key={value}>{value}</option>)}</select></label>{hasFilters&&<button type="button" className="case-filter-reset" onClick={clearFilters}><X/>조건 초기화</button>}</div>
       <div className="case-table-scroll"><table className="case-ledger-table"><thead><tr><th>고객·사건</th><th>재해·진행</th><th>다음 행동·기한</th><th>담당</th><th>착수 정보</th><th><span className="sr-only">상세 열기</span></th></tr></thead>{groupedItems.map(group=>{const expanded=expandedGroups.includes(group.id);const visibleItems=expanded?group.items:group.items.slice(0,CASE_GROUP_PREVIEW_SIZE);const hiddenCount=group.items.length-visibleItems.length;return <tbody key={group.id}><tr className="case-table-group"><th colSpan={6}><div><div><span>{group.label}</span><small>{group.description}</small></div><div className="case-group-actions"><b>{group.items.length}건</b>{group.items.length>CASE_GROUP_PREVIEW_SIZE&&<button type="button" aria-expanded={expanded} onClick={()=>toggleGroup(group.id)}>{expanded?'접기':`${hiddenCount}건 더 보기`}</button>}</div></div></th></tr>{visibleItems.map(item=>{const deadline=caseDeadline(item.due_at);return <tr className="case-data-row" key={item.case_id} onClick={()=>onOpen(item.case_id)}><td className="case-cell-primary"><button type="button" onClick={event=>{event.stopPropagation();onOpen(item.case_id)}}><strong>{visibleName(item)}</strong><small>{visiblePhone(item)} · {item.title}</small></button></td><td className="case-cell-stage"><span className="case-cell-label">진행</span><strong>{canonicalStageLabel(item.stage)}</strong><small>{diseaseLabels[item.disease_id]??item.disease_id}</small></td><td className="case-cell-action"><span className="case-cell-label">다음 행동</span><strong>{item.next_action??'다음 행동 확인 필요'}</strong><small><span className={`case-due case-due-${deadline.tone}`}>{deadline.label}</span>{item.due_at?formatDate(item.due_at):'담당자가 기한을 지정해야 합니다.'}</small></td><td className="case-cell-owner"><span className="case-cell-label">담당</span><span className="case-owner-mark" aria-hidden="true">{item.owner[0]??'–'}</span><strong>{item.owner}</strong></td><td className="case-cell-dates"><span className="case-cell-label">착수 정보</span><strong>{formatShortDate(item.intake_at)}</strong><small>정식 착수 · 약정 {formatShortDate(item.agreement_at)}</small></td><td className="case-cell-open"><button type="button" aria-label={`${visibleName(item)} ${item.title} 상세 열기`} onClick={event=>{event.stopPropagation();onOpen(item.case_id)}}><ChevronRight/></button></td></tr>})}</tbody>})}</table>{!items.length&&<Empty title={hasFilters?'조건에 맞는 사건이 없습니다':'착수된 사건이 없습니다'} description={hasFilters?'단계·기한·검색 조건을 초기화한 뒤 다시 확인해 주세요.':'문의·상담에서 착수를 완료하면 사건이 이 원장에 자동으로 표시됩니다.'} action={hasFilters?<Button variant="secondary" onClick={clearFilters}>조건 초기화</Button>:undefined}/>}</div>
+      <CaseWorkbook onImported={reload}/>
     </section><aside className="surface case-operations-rail" aria-label="사건 운영 요약"><header><h2>운영 요약</h2><p>수치를 누르면 사건 원장이 바로 좁혀집니다.</p></header><section className="case-attention"><h3>우선 확인</h3><button type="button" className={attention==='overdue'?'active':''} aria-pressed={attention==='overdue'} onClick={()=>chooseAttention('overdue')}><span>기한 경과</span><b>{overdue}건</b><small>즉시 확인</small></button><button type="button" className={attention==='urgent'?'active':''} aria-pressed={attention==='urgent'} onClick={()=>chooseAttention('urgent')}><span>48시간 내</span><b>{urgent}건</b><small>오늘 우선</small></button><button type="button" className={attention==='missing-action'?'active':''} aria-pressed={attention==='missing-action'} onClick={()=>chooseAttention('missing-action')}><span>다음 행동 미지정</span><b>{missingAction}건</b><small>업무 지정</small></button></section><section><div className="case-rail-title"><h3>재해 유형</h3><span>{diseases.length}개 분류</span></div><div className="case-disease-ledger">{diseases.map(row=><button type="button" key={row.id} className={disease===row.id?'active':''} aria-pressed={disease===row.id} onClick={()=>setDisease(current=>current===row.id?'all':row.id)}><span>{diseaseLabels[row.id]??row.id}</span><i><em style={{width:`${total?Math.max(4,row.count/total*100):0}%`}}/></i><b>{row.count}건</b></button>)}</div></section><section><div className="case-rail-title"><h3>담당자 업무량</h3><span>우선업무 포함</span></div><div className="case-workload-list">{workload.map(row=><button type="button" key={row.name} className={owner===row.name?'active':''} aria-pressed={owner===row.name} onClick={()=>setOwner(current=>current===row.name?'all':row.name)}><span className="case-owner-mark" aria-hidden="true">{row.name[0]??'–'}</span><span><strong>{row.name}</strong><small>담당 {row.cases}건</small></span><b className={row.urgent?'has-urgent':''}>우선 {row.urgent}</b></button>)}</div></section></aside></div>
   </div>;
 }
 
-function Deadlines({onOpenCase}:{onOpenCase:(id:string)=>void}){const{data,error,loading,reload}=useRemote<any>('deadlines');if(loading)return<Loading/>;if(error)return<ErrorState error={error} retry={reload}/>;return <><PageTitle title="기한·일정" description="사건 기한과 상담 회신 일정을 한 작업함에서 우선순위로 확인합니다." actions={<Button variant="secondary" icon={<RefreshCw/>} onClick={reload}>새로고침</Button>}/><TodayCalendar/><div className="metric-strip"><div className="urgent"><span>기한 경과</span><strong>{data.summary.overdue}</strong><small>즉시 확인</small></div><div><span>48시간 이내</span><strong>{data.summary.urgent}</strong><small>오늘 우선 처리</small></div><div><span>7일 이내</span><strong>{data.summary.this_week}</strong><small>이번 주 계획</small></div><div><span>상담 회신</span><strong>{data.consultations.length}</strong><small>착수 전 문의 일정</small></div></div><div className="deadline-layout"><section className="surface"><div className="section-head"><div><h2>사건 기한 작업함</h2><p>기한 경과와 48시간 이내 업무를 먼저 표시합니다.</p></div></div><div className="work-list">{data.cases.map((item:any)=><button key={item.case_id} className="work-row" onClick={()=>onOpenCase(item.case_id)}><span className="date-block"><b>{new Date(item.due_at).getDate()}</b><small>{new Date(item.due_at).getMonth()+1}월</small></span><div><strong>{item.next_action??'다음 행동 확인'}</strong><p>{visibleName(item)} · {item.title}</p></div><Status value={item.urgency}/><span className="owner">{item.owner}</span><ChevronRight/></button>)}</div></section><aside className="surface"><div className="section-head"><div><h2>상담 회신 일정</h2><p>고객 전환 전 문의 일정입니다.</p></div></div><div className="schedule-list">{data.consultations.map((item:any)=><div key={item.inquiry_id}><CalendarClock/><div><strong>{visibleName(item)}</strong><p>{formatDate(item.next_contact_at)} · {item.owner??'미배정'}</p></div><Status value={item.status}/></div>)}</div></aside></div></>}
+function Deadlines({onOpenCase}:{onOpenCase:(id:string)=>void}){const{data,error,loading,reload}=useRemote<any>('deadlines');if(loading)return<Loading/>;if(error)return<ErrorState error={error} retry={reload}/>;return <><PageTitle title="기한·일정" description="사건 기한과 상담 회신 일정을 한 작업함에서 우선순위로 확인합니다." actions={<Button variant="secondary" icon={<RefreshCw/>} onClick={reload}>새로고침</Button>}/>{/* 「우선순위로 확인한다」는 화면이다. 그 숫자가 달력 아래로 밀려 스크롤해야 보이면 안 된다. */}
+<div className="metric-strip"><div className={data.summary.overdue?'urgent':''}><span>기한 경과</span><strong>{data.summary.overdue}</strong><small>{data.summary.overdue?'즉시 확인':'경과 없음'}</small></div><div><span>48시간 이내</span><strong>{data.summary.urgent}</strong><small>오늘 우선 처리</small></div><div><span>7일 이내</span><strong>{data.summary.this_week}</strong><small>이번 주 계획</small></div><div><span>상담 회신</span><strong>{data.consultations.length}</strong><small>착수 전 문의 일정</small></div></div><TodayCalendar/><div className="deadline-layout"><section className="surface"><div className="section-head"><div><h2>사건 기한 작업함</h2><p>기한 경과와 48시간 이내 업무를 먼저 표시합니다.</p></div></div><div className="work-list">{data.cases.map((item:any)=><button key={item.case_id} className="work-row" onClick={()=>onOpenCase(item.case_id)}><span className="date-block"><b>{new Date(item.due_at).getDate()}</b><small>{new Date(item.due_at).getMonth()+1}월</small></span><div><strong>{item.next_action??'다음 행동 확인'}</strong><p>{visibleName(item)} · {item.title}</p></div><Status value={item.urgency}/><span className="owner">{item.owner}</span><ChevronRight/></button>)}</div></section><aside className="surface"><div className="section-head"><div><h2>상담 회신 일정</h2><p>고객 전환 전 문의 일정입니다.</p></div></div><div className="schedule-list">{data.consultations.map((item:any)=><div key={item.inquiry_id}><CalendarClock/><div><strong>{visibleName(item)}</strong><p>{formatDate(item.next_contact_at)} · {item.owner??'미배정'}</p></div><Status value={item.status}/></div>)}</div></aside></div></>}
 
 function ArchivePage(){const[q,setQ]=useState('');const[submitted,setSubmitted]=useState('');const{data,error,loading,reload}=useRemote<any>('archive',{q:submitted},submitted);return <><PageTitle title="통합 아카이브 검색" description="공공 판례·판정례와 검수된 자체 사례를 출처를 잃지 않고 검색합니다."/><form className="archive-search" onSubmit={e=>{e.preventDefault();setSubmitted(q)}}><Search/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="질환, 신체 부위, 판단 이유 검색"/><Button type="submit">검색</Button></form>{loading?<Loading/>:error?<ErrorState error={error} retry={reload}/>:<div className="archive-layout"><section><div className="result-count">검색 결과 <b>{data.items.length}</b>건</div>{data.items.map((item:any)=><article className="archive-result" key={item.archive_id}><div><Status value={item.source_layer==='public'?'공공 자료':'자체 검수'}/><span>{item.source_type} · {item.source_id}</span></div><h2>{item.title}</h2><p>{item.summary}</p><footer>{item.reason_codes.map((code:string)=><span key={code}>{code}</span>)}<b>{item.outcome??'결과 없음'}</b></footer></article>)}</section><aside className="surface archive-guide"><h2>검색 원칙</h2><dl><dt>공공 자료</dt><dd>원 출처 ID와 링크를 유지합니다.</dd><dt>자체 자료</dt><dd>비식별과 사람 검수를 통과한 것만 검색합니다.</dd><dt>LLM 공급</dt><dd>reviewed C층 투영만 별도 사용합니다.</dd></dl></aside></div>}</>}
 
@@ -347,6 +837,74 @@ function ArchiveAnalytics(){
     </section>
     <Notice tone="warning" title="통계의 해석 범위">과거 처분 결과의 비율은 개별 사건의 승인 확률이 아닙니다. 표본 구성과 원문 누락을 함께 확인하고 상담 질문·입증 계획을 세우는 보조 자료로 사용합니다.</Notice>
   </div>;
+}
+
+const marketingSettingsFields=[
+  {name:'NAVER_API_KEY',label:'검색광고 액세스 라이선스',group:'네이버 검색광고',secret:true,placeholder:'저장할 새 값'},
+  {name:'NAVER_SECRET_KEY',label:'검색광고 비밀키',group:'네이버 검색광고',secret:true,placeholder:'저장할 새 값'},
+  {name:'NAVER_CUSTOMER_ID',label:'검색광고 CUSTOMER ID',group:'네이버 검색광고',secret:false,placeholder:'숫자 ID'},
+  {name:'NCP_APIGW_API_KEY_ID',label:'API HUB Key ID',group:'네이버 API HUB',secret:true,placeholder:'저장할 새 값'},
+  {name:'NCP_APIGW_API_KEY',label:'API HUB Key',group:'네이버 API HUB',secret:true,placeholder:'저장할 새 값'},
+  {name:'CHIYU_AD_CUSTOMER_ID',label:'치유 광고계정 확인 ID',group:'집행 안전 확인',secret:false,placeholder:'실제 집행 계정 숫자 ID'}
+] as const;
+
+function connectionFailed(value:unknown):boolean{
+  if(!value||typeof value!=='object')return false;
+  if('ok' in value&&(value as {ok?:unknown}).ok===false)return true;
+  return Object.values(value).some(connectionFailed);
+}
+
+// 엔진 주소에는 ?embedded=1 같은 질의가 붙어 있다. 뒤에 경로를 그대로 이어 붙이면
+// http://…/?embedded=1/report 처럼 깨진 주소가 된다. 경로만 바꾼다.
+function marketingReportUrl(base:string){
+  try{const url=new URL(base);url.pathname='/report';return url.toString()}
+  catch{return base}
+}
+
+function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(view:MarketingView)=>void}){
+  const[runtime,setRuntime]=useState<MarketingRuntimeStatus|null>(null);
+  const[settings,setSettings]=useState<MarketingSettingsStatus|null>(null);
+  const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
+  const loadRuntime=useCallback(async()=>{
+    if(!window.chiyu){setRuntime({state:'error',archivePath:'',error:'설치된 데스크톱 앱에서만 마케팅 엔진을 사용할 수 있습니다.'});return}
+    try{setRuntime(await window.chiyu.marketingStatus())}catch(error){setRuntime({state:'error',archivePath:'',error:(error as Error).message})}
+  },[]);
+  const loadSettings=useCallback(async()=>{if(window.chiyu)try{setSettings(await window.chiyu.marketingSettingsStatus())}catch(error){setMessage((error as Error).message)}},[]);
+  useEffect(()=>{void loadRuntime();void loadSettings()},[loadRuntime,loadSettings]);
+  useEffect(()=>{
+    const receive=(event:MessageEvent)=>{
+      if(!runtime?.url)return;
+      try{if(event.origin!==new URL(runtime.url).origin)return}catch{return}
+      if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-archive')void window.chiyu?.openMarketingArchive();
+      if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-settings')onViewChange('settings');
+    };
+    window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);
+  },[runtime?.url,onViewChange]);
+  const saveSettings=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();if(!window.chiyu)return;setBusy(true);setMessage('인증 정보를 암호화해 저장하고 실제 연결을 확인하고 있습니다.');
+    const patch=Object.fromEntries([...new FormData(event.currentTarget).entries()].map(([key,value])=>[key,String(value)]));
+    try{const result=await window.chiyu.saveMarketingSettings(patch);if(!result.ok)throw new Error(result.error??'인증 정보를 저장하지 못했습니다.');if(result.status)setSettings(result.status);if(result.runtime)setRuntime(result.runtime);event.currentTarget.reset();setMessage(connectionFailed(result.connections)?'저장은 완료됐지만 연결되지 않은 서비스가 있습니다. 키·권한·계정 ID를 확인해 주세요.':'저장과 실시간 연결 확인을 마쳤습니다. 다음 호출부터 자동으로 사용합니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}
+  };
+  const testSettings=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('네이버 API에 읽기 전용 연결을 확인하고 있습니다.');try{const result=await window.chiyu.testMarketingSettings();if(result.status)setSettings(result.status);setMessage(connectionFailed(result.connections)?'연결 오류가 있습니다. 저장된 값과 네이버 콘솔 권한을 확인해 주세요.':'실시간 연결 확인을 마쳤습니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}};
+  const clearSettings=async()=>{if(!window.chiyu||!window.confirm('저장된 마케팅 API 인증 정보를 모두 삭제할까요?'))return;setBusy(true);try{const result=await window.chiyu.clearMarketingSettings();if(result.status)setSettings(result.status);if(result.runtime)setRuntime(result.runtime);setMessage('저장된 API 인증 정보를 모두 삭제했습니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}};
+  return <section className="marketing-console-page">
+    {view==='console'&&<div className="marketing-frame-shell">
+      {runtime?.state==='ready'&&runtime.url?<iframe className="marketing-console-frame" src={runtime.url} title="치유 마케팅 분석 콘솔"/>:<div className="marketing-frame-wait"><RefreshCw className={runtime?.state==='starting'||!runtime?'spin':''}/><strong>{runtime?.state==='error'?'마케팅 엔진을 열지 못했습니다':'마케팅 엔진을 준비하고 있습니다'}</strong><p>{runtime?.error??'최초 실행은 분석 모듈을 불러오는 데 잠시 걸릴 수 있습니다.'}</p>{runtime?.state==='error'&&<Button variant="secondary" onClick={()=>void loadRuntime()}>다시 연결</Button>}</div>}
+    </div>}
+    {view==='report'&&<div className="marketing-frame-shell">
+      {/* 1페이지 요금표·지식iN·기기별 보기·성과 추세는 이 리포트에 있다.
+          콘솔 화면만 띄우면 팀이 만들어 둔 기능 대부분이 화면에 닿지 않는다. */}
+      {runtime?.state==='ready'&&runtime.url?<iframe className="marketing-console-frame" src={marketingReportUrl(runtime.url)} title="치유 마케팅 분석 리포트"/>:<div className="marketing-frame-wait"><RefreshCw className={runtime?.state==='starting'||!runtime?'spin':''}/><strong>{runtime?.state==='error'?'마케팅 엔진을 열지 못했습니다':'마케팅 엔진을 준비하고 있습니다'}</strong><p>{runtime?.error??'리포트는 키워드 수집을 한 번 돌린 뒤에 채워집니다.'}</p>{runtime?.state==='error'&&<Button variant="secondary" onClick={()=>void loadRuntime()}>다시 연결</Button>}</div>}
+    </div>}
+    {view==='settings'&&<div className="marketing-settings-page">
+      <header><div><span>WINDOWS SECURE STORAGE</span><h2>API 연동 설정</h2><p>저장된 키 원문은 다시 표시하지 않으며, 분석 엔진 실행 중에만 전달합니다.</p></div><div className="marketing-connection-cards"><p className={settings?.searchAds==='configured'?'ready':''}><b>검색광고</b><span>{settings?.searchAds==='configured'?'연결값 저장됨':settings?.searchAds==='partial'?'일부만 저장됨':'미설정'}</span></p><p className={settings?.apiHub==='configured'?'ready':''}><b>API HUB</b><span>{settings?.apiHub==='configured'?'연결값 저장됨':settings?.apiHub==='partial'?'일부만 저장됨':'미설정'}</span></p><p className={settings?.encryptionAvailable?'ready':''}><b>Windows 암호화</b><span>{settings?.encryptionAvailable?'사용 가능':'사용 불가'}</span></p></div></header>
+      {message&&<div className="marketing-settings-message" role="status">{message}</div>}
+      <form onSubmit={saveSettings} className="marketing-settings-form">
+        {['네이버 검색광고','네이버 API HUB','집행 안전 확인'].map(group=><fieldset key={group}><legend>{group}</legend><div>{marketingSettingsFields.filter(field=>field.group===group).map(field=><label key={field.name}><span>{field.label}<small>{settings?.fields?.[field.name]?.configured?`저장됨${settings?.fields?.[field.name]?.hint?` · ${settings.fields[field.name]?.hint}`:''}`:'미설정'}</small></span><input name={field.name} type={field.secret?'password':'text'} inputMode={field.name.includes('CUSTOMER_ID')?'numeric':undefined} placeholder={field.placeholder} autoComplete="off"/></label>)}</div></fieldset>)}
+        <footer><Button variant="danger" disabled={busy} onClick={clearSettings}>저장값 모두 삭제</Button><span/><Button variant="secondary" disabled={busy} onClick={testSettings}>연결 다시 확인</Button><Button type="submit" disabled={busy}>{busy?'확인 중':'저장하고 연결 확인'}</Button></footer>
+      </form>
+    </div>}
+  </section>;
 }
 
 function Marketing({section,onSection}:{section:MarketingSection;onSection:(section:MarketingSection)=>void}){
