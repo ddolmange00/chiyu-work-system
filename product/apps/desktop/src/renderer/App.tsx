@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, CalendarClock,
-  Check, CheckCircle2, ChevronRight, Database, FilePenLine, FileSpreadsheet, House, Inbox, KeyRound,
+  Check, CheckCircle2, ChevronLeft, ChevronRight, Database, FilePenLine, FileSpreadsheet, House, Inbox, KeyRound,
   LayoutDashboard, LockKeyhole, MapPin, Megaphone, Menu, Newspaper, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Settings,
   ShieldCheck, Sparkles, Trash2, Upload, UserRound, UsersRound, X
 } from 'lucide-react';
@@ -491,32 +491,77 @@ function DdayStrip({summary,loading,onOpen}:{summary:any;loading:boolean;onOpen:
   ];
   return <div className="dday-strip" role="group" aria-label="기한 현황">
     {chips.map(chip=><button key={chip.label} type="button" className={`dday-chip ${chip.tone}`} onClick={onOpen}>
-      <b>{chip.value}</b><span>{chip.label}<small>{chip.hint}</small></span><ChevronRight/>
+      <b key={String(chip.value)}>{chip.value}</b><span>{chip.label}<small>{chip.hint}</small></span><ChevronRight/>
     </button>)}
   </div>;
 }
 
+// 달력 위젯. 예전에는 달을 바꿀 수 없었고(setMonth 를 아무도 부르지 않았다) 어느 날을 눌러도
+// 전체 달력으로 나가 버려, 위젯 안에서는 오늘 말고 아무 날도 볼 수 없었다.
+// 이제 날짜를 고르면 그 날 일정이 아래에 뜨고, 키보드 화살표로 날짜 사이를 옮긴다.
 function MiniCalendar({onOpenFull}:{onOpenFull:()=>void}){
-  const[month,setMonth]=useState(()=>new Date(new Date().getFullYear(),new Date().getMonth(),1));
+  const startOfToday=()=>{const value=new Date();value.setHours(0,0,0,0);return value};
+  const[selected,setSelected]=useState(startOfToday);
+  const[month,setMonth]=useState(()=>{const now=new Date();return new Date(now.getFullYear(),now.getMonth(),1)});
   const[items,setItems]=useState<any[]>([]);
+  const gridRef=useRef<HTMLDivElement>(null);
+  // 화살표로 옮겼을 때만 초점을 따라 보낸다. 마우스로 고른 날에 초점을 뺏으면 스크롤이 튄다.
+  const moveFocus=useRef(false);
   const gridStart=useMemo(()=>{const value=new Date(month);value.setDate(1-value.getDay());value.setHours(0,0,0,0);return value},[month]);
   const gridEnd=useMemo(()=>{const value=new Date(gridStart);value.setDate(value.getDate()+42);return value},[gridStart]);
   useEffect(()=>{let alive=true;requestApi<any>('calendar',{from:gridStart.toISOString(),to:gridEnd.toISOString()}).then(d=>{if(alive)setItems(d.items??[])}).catch(()=>{});return()=>{alive=false}},[gridStart.getTime(),gridEnd.getTime()]);
   const byDay=useMemo(()=>{const map=new Map<string,number>();for(const item of items){const key=localDayKey(new Date(item.starts_at));map.set(key,(map.get(key)??0)+1)}return map},[items]);
   const cells=useMemo(()=>Array.from({length:42},(_,index)=>{const value=new Date(gridStart);value.setDate(value.getDate()+index);return value}),[gridStart]);
   const todayKey=localDayKey(new Date());
-  const todayItems=items.filter(item=>localDayKey(new Date(item.starts_at))===todayKey).sort((a,b)=>new Date(a.starts_at).getTime()-new Date(b.starts_at).getTime());
+  const selectedKey=localDayKey(selected);
+  const pick=(day:Date,keepFocus=false)=>{
+    const value=new Date(day);value.setHours(0,0,0,0);
+    moveFocus.current=keepFocus;
+    setSelected(value);
+    if(value.getFullYear()!==month.getFullYear()||value.getMonth()!==month.getMonth())setMonth(new Date(value.getFullYear(),value.getMonth(),1));
+  };
+  const shiftDays=(days:number)=>{const next=new Date(selected);next.setDate(next.getDate()+days);pick(next,true)};
+  // 달 이동은 날짜를 그 달의 마지막 날로 눌러 준다. 1/31 에서 한 달 뒤가 3/3 이 되면 안 된다.
+  const shiftMonths=(months:number)=>{
+    const anchor=new Date(selected.getFullYear(),selected.getMonth()+months,1);
+    const lastDay=new Date(anchor.getFullYear(),anchor.getMonth()+1,0).getDate();
+    anchor.setDate(Math.min(selected.getDate(),lastDay));
+    pick(anchor,true);
+  };
+  useEffect(()=>{if(!moveFocus.current)return;moveFocus.current=false;gridRef.current?.querySelector<HTMLButtonElement>('.cell.selected')?.focus()},[selectedKey]);
+  const onGridKey=(event:ReactKeyboardEvent<HTMLDivElement>)=>{
+    const steps:Record<string,number>={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7};
+    const step=steps[event.key];
+    if(step!==undefined){event.preventDefault();shiftDays(step);return}
+    if(event.key==='Home'){event.preventDefault();shiftDays(-selected.getDay());return}
+    if(event.key==='End'){event.preventDefault();shiftDays(6-selected.getDay());return}
+    if(event.key==='PageUp'){event.preventDefault();shiftMonths(-1);return}
+    if(event.key==='PageDown'){event.preventDefault();shiftMonths(1)}
+  };
+  const dayItems=items.filter(item=>localDayKey(new Date(item.starts_at))===selectedKey)
+    .sort((a,b)=>new Date(a.starts_at).getTime()-new Date(b.starts_at).getTime());
+  const dayLabel=selectedKey===todayKey?'오늘':`${selected.getMonth()+1}월 ${selected.getDate()}일`;
   return <section className="widget span5" aria-labelledby="mini-cal-title">
     <header className="widget-head"><h2 id="mini-cal-title">일정</h2><button type="button" className="widget-link" onClick={onOpenFull}>달력 전체<ChevronRight/></button></header>
-    <div className="mini-cal-grid">
+    <div className="mini-cal-month">
+      <button type="button" className="mini-cal-step" onClick={()=>shiftMonths(-1)} aria-label="이전 달"><ChevronLeft/></button>
+      <b>{month.getFullYear()}년 {month.getMonth()+1}월</b>
+      <button type="button" className="mini-cal-step" onClick={()=>shiftMonths(1)} aria-label="다음 달"><ChevronRight/></button>
+    </div>
+    <div className="mini-cal-grid" ref={gridRef} onKeyDown={onGridKey}>
       {['일','월','화','수','목','금','토'].map(day=><span className="dow" key={day}>{day}</span>)}
-      {cells.map(cell=>{const key=localDayKey(cell);const count=byDay.get(key)??0;const inMonth=cell.getMonth()===month.getMonth();
-        return <button type="button" key={key} className={`cell${inMonth?'':' dim'}${key===todayKey?' today':''}`} onClick={onOpenFull} aria-label={`${key}${count?` 일정 ${count}건`:''}`}>{cell.getDate()}{count>0&&<i className="dot"/>}</button>})}
+      {cells.map(cell=>{const key=localDayKey(cell);const count=byDay.get(key)??0;const inMonth=cell.getMonth()===month.getMonth();const isSelected=key===selectedKey;
+        return <button type="button" key={key} tabIndex={isSelected?0:-1} aria-pressed={isSelected}
+          className={`cell${inMonth?'':' dim'}${key===todayKey?' today':''}${isSelected?' selected':''}`}
+          onClick={()=>pick(cell)}
+          aria-label={`${cell.getMonth()+1}월 ${cell.getDate()}일${count?` · 일정 ${count}건`:' · 일정 없음'}`}>{cell.getDate()}{count>0&&<i className="dot"/>}</button>})}
     </div>
     <div className="today-agenda">
-      <span className="agenda-label">오늘 일정 {todayItems.length}건</span>
-      {todayItems.length?todayItems.slice(0,4).map(item=>{const time=new Date(item.starts_at);
-        return <div className="agenda-row" key={item.event_id??item.starts_at}>{item.all_day?<time>종일</time>:<time>{String(time.getHours()).padStart(2,'0')}:{String(time.getMinutes()).padStart(2,'0')}</time>}<span>{item.title}</span></div>}):<span className="agenda-empty">오늘 등록된 일정이 없습니다.</span>}
+      <span className="agenda-label">{dayLabel} 일정 {dayItems.length}건</span>
+      {dayItems.length?dayItems.slice(0,4).map(item=>{const time=new Date(item.starts_at);
+        return <div className="agenda-row" key={item.event_id??item.starts_at}>{item.all_day?<time>종일</time>:<time>{String(time.getHours()).padStart(2,'0')}:{String(time.getMinutes()).padStart(2,'0')}</time>}<span>{item.title}</span></div>}):
+        <div className="agenda-empty"><p>{dayLabel}에 등록된 일정이 없습니다.</p><button type="button" className="widget-link" onClick={onOpenFull}>달력에서 일정 만들기<ChevronRight/></button></div>}
+      {dayItems.length>4&&<span className="widget-foot">외 {dayItems.length-4}건</span>}
     </div>
   </section>;
 }
@@ -529,7 +574,7 @@ function ReplyOverdue({items,onOpen}:{items:any[];onOpen:()=>void}){
     {overdue.length?overdue.slice(0,4).map(item=>{
       const days=Math.max(1,Math.ceil((todayStart.getTime()-new Date(item.next_contact_at).getTime())/86400000));
       return <button type="button" className="reply-row" key={item.inquiry_id}><div><strong>{visibleName(item)}</strong><p>{formatDate(item.next_contact_at)} 약속 · {days}일 경과</p></div><Status value={item.status}/></button>;
-    }):<span className="agenda-empty">밀린 회신이 없습니다.</span>}
+    }):<div className="agenda-empty"><p>밀린 회신이 없습니다.</p></div>}
   </section>;
 }
 
@@ -556,7 +601,7 @@ function MemoPad({actorId}:{actorId:string}){
     return()=>clearTimeout(timer);
   },[value,saved,storageKey]);
   return <section className="widget widget-memo span4" aria-labelledby="memo-pad-title">
-    <header className="widget-head"><h2 id="memo-pad-title">메모</h2><span className="widget-meta">{saved?'저장됨':'입력 중…'}</span></header>
+    <header className="widget-head"><h2 id="memo-pad-title">메모</h2><span className="widget-meta" role="status" key={saved?'saved':'typing'}>{saved?'저장됨':'입력 중…'}</span></header>
     <textarea value={value} onChange={event=>{setValue(event.target.value);setSaved(false)}} placeholder="가볍게 적어 두는 공간입니다." rows={6} aria-label="개인 메모"/>
     <small className="widget-foot">이 기기·이 계정에만 저장됩니다.</small>
   </section>;

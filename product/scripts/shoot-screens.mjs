@@ -16,7 +16,7 @@ const desktopRoot = path.join(productRoot, 'apps', 'desktop');
 
 // 화면 이름 → [사이드바 메뉴, 기다릴 제목]
 const SCREENS = {
-  today: ['오늘 할 일', '오늘 할 일'],
+  today: ['오늘 할 일', '오늘 할 일', { full: true }],
   consultations: ['문의·상담', '문의·상담'],
   cases: ['사건 운영', '착수 사건·진행 현황'],
   deadlines: ['기한·일정', '기한·일정'],

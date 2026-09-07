@@ -62,6 +62,24 @@ try {
   await expect(page.getByRole('heading', { name: '산재 판단자료 아카이브', exact: true })).toBeVisible();
   await page.keyboard.press('Control+1');
   await expect(page.getByRole('heading', { name: '오늘 할 일', exact: true })).toBeVisible();
+  // 달력 위젯 — 예전에는 달을 바꿀 수 없었고 어느 날을 눌러도 전체 달력으로 나갔다.
+  // 위젯 안에서 날짜를 고르면 그 날 일정이 아래에 뜨고, 화살표로 날짜를 옮긴다.
+  const monthLabel = page.locator('.mini-cal-month > b');
+  const monthBefore = await monthLabel.innerText();
+  await page.locator('.mini-cal-step').first().click();
+  if ((await monthLabel.innerText()) === monthBefore) throw new Error('MINI_CALENDAR_MONTH_STUCK');
+  await page.locator('.mini-cal-step').last().click();
+  if ((await monthLabel.innerText()) !== monthBefore) throw new Error('MINI_CALENDAR_MONTH_RETURN_FAILED');
+  const agendaLabel = page.locator('.agenda-label').first();
+  const agendaBefore = await agendaLabel.innerText();
+  const otherDay = page.locator('.mini-cal-grid .cell:not(.dim):not(.selected)').first();
+  await otherDay.click();
+  if ((await agendaLabel.innerText()) === agendaBefore) throw new Error('MINI_CALENDAR_DAY_NOT_SELECTED');
+  const pickedDay = await page.locator('.mini-cal-grid .cell.selected').innerText();
+  await page.keyboard.press('ArrowRight');
+  const movedDay = await page.locator('.mini-cal-grid .cell.selected').innerText();
+  if (movedDay === pickedDay) throw new Error('MINI_CALENDAR_KEYBOARD_STUCK');
+
   await page.keyboard.press('Control+k');
   await expect(page.locator('#archive-query-input')).toBeFocused();
   await page.keyboard.press('F1');
@@ -566,7 +584,7 @@ try {
   const probe = await runFile('powershell.exe', ['-NoProfile', '-Command', `$items=Get-NetTCPConnection -OwningProcess ${pid} -State Listen -ErrorAction SilentlyContinue; @($items | Select-Object -ExpandProperty LocalPort) -join ','`]);
   const listeningPorts = probe.stdout.trim();
   if (listeningPorts.split(',').includes('43100') || listeningPorts.split(',').includes('55439')) throw new Error(`LOCAL_APP_OPENED_SERVER_PORT:${listeningPorts}`);
-  process.stdout.write(`${JSON.stringify({ runtime: packagedExecutable ? 'installer-extracted' : 'development', coreNavigation: 'ok', inquiryToCase: 'ok', calendar: 'ok', publicArchive: 149008, publicTenureSearch: '35년:ok', diseaseTenureRegression: '서울남부-2021 판정 제 1371호:18년 10개월:ok', officeArchive: 1, officeTenureSearch: '12년:ok', caseWorkbook: `추출→삽입 ${workbook.createdCount}건·중복차단 ${workbook.duplicateSkipped}건·값유실 0·분석용 개인정보열 ${workbook.analysisIdentity.length}`, archiveFilters: `근로자 ${archiveFilters.worker.toLocaleString('ko-KR')}·사업주 ${archiveFilters.employer.toLocaleString('ko-KR')}/전체 ${archiveFilters.total.toLocaleString('ko-KR')} · 쟁점 ${archiveFilters.reasonFacetCount}종 ${archiveFilters.issueMs}ms · 쟁점2개 ${archiveFilters.twoIssueTotal.toLocaleString('ko-KR')}<${archiveFilters.oneIssueTotal.toLocaleString('ko-KR')}`, marketingConsole: 'embedded-live-only:ok', marketingReport: reportText.startsWith('읽지 못함') ? reportText : (reportText.includes('아직 만들지 않았습니다') ? '미생성 안내:ok' : `${reportSections.length}개 절:ok`), marketingSettings: 'windows-secure-storage:ok', backup: 'ok', formTemplate: '이름·폭·숨김·추가 반영·보호칸 거부·되돌리기:ok', accessControl: `사용자 ${access.userCountBefore}·프로그램 ${access.deviceCount}·운영자보호·자기차단거부:ok`, listeningPorts: listeningPorts || 'none', screenshots: ['31-local-cases.png', '32-local-calendar.png', '33-public-disease-tenure.png', '33-local-archive.png', '34-marketing-settings.png', '35-local-data-management.png'] })}\n`);
+  process.stdout.write(`${JSON.stringify({ runtime: packagedExecutable ? 'installer-extracted' : 'development', coreNavigation: 'ok', inquiryToCase: 'ok', calendar: 'ok', calendarWidget: '달이동·날짜선택·화살표:ok', publicArchive: 149008, publicTenureSearch: '35년:ok', diseaseTenureRegression: '서울남부-2021 판정 제 1371호:18년 10개월:ok', officeArchive: 1, officeTenureSearch: '12년:ok', caseWorkbook: `추출→삽입 ${workbook.createdCount}건·중복차단 ${workbook.duplicateSkipped}건·값유실 0·분석용 개인정보열 ${workbook.analysisIdentity.length}`, archiveFilters: `근로자 ${archiveFilters.worker.toLocaleString('ko-KR')}·사업주 ${archiveFilters.employer.toLocaleString('ko-KR')}/전체 ${archiveFilters.total.toLocaleString('ko-KR')} · 쟁점 ${archiveFilters.reasonFacetCount}종 ${archiveFilters.issueMs}ms · 쟁점2개 ${archiveFilters.twoIssueTotal.toLocaleString('ko-KR')}<${archiveFilters.oneIssueTotal.toLocaleString('ko-KR')}`, marketingConsole: 'embedded-live-only:ok', marketingReport: reportText.startsWith('읽지 못함') ? reportText : (reportText.includes('아직 만들지 않았습니다') ? '미생성 안내:ok' : `${reportSections.length}개 절:ok`), marketingSettings: 'windows-secure-storage:ok', backup: 'ok', formTemplate: '이름·폭·숨김·추가 반영·보호칸 거부·되돌리기:ok', accessControl: `사용자 ${access.userCountBefore}·프로그램 ${access.deviceCount}·운영자보호·자기차단거부:ok`, listeningPorts: listeningPorts || 'none', screenshots: ['31-local-cases.png', '32-local-calendar.png', '33-public-disease-tenure.png', '33-local-archive.png', '34-marketing-settings.png', '35-local-data-management.png'] })}\n`);
 } catch (error) {
   withPageErrors(error);
 } finally {

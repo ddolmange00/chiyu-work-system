@@ -388,3 +388,114 @@ textarea { padding: var(--s2) var(--s3); line-height: 1.6; resize: vertical; }
 /* 두 칸짜리 격자에서 3·4칸을 고르면 한 줄을 다 쓴다 — 넘쳐서 잘리면 안 된다 */
 .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .field-grid > .field-w3, .field-grid > .field-w4 { grid-column: 1 / -1; }
+
+/* ── ④ 모션 ───────────────────────────────────────────────────
+   토큰(--fast 120ms · --normal 180ms · --ease)만 쓴다. 시간을 화면마다 손으로
+   적으면 값이 갈리고, reduced-motion 에서 따로 꺼야 한다.
+   움직임은 「무엇이 바뀌었다」를 알릴 때만 둔다. 화면이 들어올 때의 연출은 없다.
+   (reduced-motion 은 이 파일 위쪽 전역 규칙에서 이미 1ms 로 눌러 둔다.) */
+
+/* 접힘 절이 뚝 끊기며 열려 화면이 튀었다. 어디를 보던 중이었는지 잃는 만큼
+   높이를 이어 준다. interpolate-size 가 auto 높이 보간을 연다(Chromium 129+). */
+:root { interpolate-size: allow-keywords; }
+.compact-details::details-content,
+.form-groups.compact details::details-content,
+.archive-status-filters::details-content,
+.archive-detail-more::details-content,
+.archive-more-filters::details-content,
+.archive-major-content details::details-content {
+  block-size: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: block-size var(--normal) var(--ease), opacity var(--fast) var(--ease),
+              content-visibility var(--normal) var(--ease) allow-discrete;
+}
+.compact-details[open]::details-content,
+.form-groups.compact details[open]::details-content,
+.archive-status-filters[open]::details-content,
+.archive-detail-more[open]::details-content,
+.archive-more-filters[open]::details-content,
+.archive-major-content details[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+/* 진행 단계가 바뀌면 막대 색이 옮겨 간다. 처음 그릴 때는 움직이지 않는다(전환만 둔다). */
+.case-process-strip li > i { transition: background-color var(--normal) var(--ease); }
+.case-process-strip li { transition: color var(--normal) var(--ease); }
+
+/* 기한 숫자가 도착하거나 바뀐 것을 알린다. 값이 바뀔 때만 한 번(React key 로 다시 그린다). */
+@keyframes chiyu-value-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.dday-chip b { animation: chiyu-value-in var(--normal) var(--ease); }
+
+/* 저장·복사 결과는 갑자기 나타나지 않고 한 겹 올라온다. 읽는 사람이 눈으로 좇는다. */
+.vault-message, .widget-meta[role='status'] { animation: chiyu-value-in var(--normal) var(--ease); }
+
+/* ── ⑤ 달력 위젯 ──────────────────────────────────────────────
+   달을 바꿀 수 없었고 어느 날을 눌러도 전체 달력으로 나가 버렸다. 위젯 안에서
+   날짜를 고르고 그 날 일정을 보게 만든다(App.tsx MiniCalendar). */
+.professional-desk .mini-cal-month {
+  display: grid;
+  grid-template-columns: var(--control-sm) 1fr var(--control-sm);
+  align-items: center;
+  gap: var(--s2);
+}
+.professional-desk .mini-cal-month > b {
+  color: var(--ink);
+  font-size: var(--t-small);
+  font-weight: 650;
+  text-align: center;
+}
+.professional-desk .mini-cal-step {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: var(--surface);
+  cursor: pointer;
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+.professional-desk .mini-cal-step:hover { border-color: var(--accent); color: var(--accent); }
+.professional-desk .mini-cal-step:active { background: var(--accent-soft); }
+.professional-desk .mini-cal-step svg { width: 14px; height: 14px; }
+
+.professional-desk .mini-cal-grid .cell {
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+/* 오늘은 밑줄로, 고른 날은 채워서 나타낸다. 색 하나로 둘을 겸하면 구분이 안 된다. */
+.professional-desk .mini-cal-grid .cell.today {
+  background: none;
+  color: var(--accent-strong);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.professional-desk .mini-cal-grid .cell.selected {
+  color: var(--on-accent);
+  background: var(--accent);
+  font-weight: 700;
+  box-shadow: none;
+}
+.professional-desk .mini-cal-grid .cell.selected .dot { background: var(--on-accent); }
+.professional-desk .mini-cal-grid .cell.selected.dim { color: var(--on-accent); }
+
+/* 빈 날은 「없습니다」로 끝내지 않고 갈 길을 함께 준다. 점선 상자는 두지 않는다. */
+.professional-desk .widget .agenda-empty {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s3) 0 0;
+  border: 0;
+  background: none;
+}
+.professional-desk .widget .agenda-empty p { margin: 0; color: var(--muted); font-size: var(--t-small); }
+
+/* ── ⑥ 금지된 곁줄 ────────────────────────────────────────────
+   3px 짜리 색 곁줄(border-left)로 강조하던 자리다. 면을 나누는 선이 아니라
+   장식이라 걷어내고, 배지와 바탕색이 이미 하던 일을 그대로 두었다. */
+.professional-desk .archive-linked-form-group > summary { border-left: 0; }
