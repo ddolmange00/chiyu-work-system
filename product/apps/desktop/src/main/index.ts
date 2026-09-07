@@ -183,6 +183,38 @@ app.whenReady().then(async () => {
     return readyVault.status();
   });
   ipcMain.handle('data:folders', async () => ensureDataFolders());
+  // 서식을 종이로 뽑는다. 사무소는 복합기로 뽑아 팩스로 보내므로 PDF 와 인쇄 둘 다 있어야 한다.
+  // 화면(렌더러)은 CSP 로 막혀 있어 스스로 창을 못 여니 여기서 숨은 창에 그려 뽑는다.
+  const renderDocumentWindow = async (html: unknown): Promise<BrowserWindow> => {
+    const source = String(html ?? '');
+    if (!source.trim()) throw new Error('DOCUMENT_HTML_EMPTY');
+    const sheet = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+    await sheet.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(source)}`);
+    return sheet;
+  };
+
+  ipcMain.handle('document:pdf', async (_event, html: unknown, fileName: unknown) => {
+    const sheet = await renderDocumentWindow(html);
+    try {
+      const pdf = await sheet.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
+      const folders = await ensureDataFolders();
+      const safeName = String(fileName ?? '서식').replace(/[\/:*?"<>|]/g, '_').slice(0, 120);
+      const target = path.join(folders.exportDir, `${safeName}.pdf`);
+      await writeFile(target, pdf);
+      return { saved: true, path: target };
+    } finally { sheet.destroy(); }
+  });
+
+  ipcMain.handle('document:print', async (_event, html: unknown) => {
+    const sheet = await renderDocumentWindow(html);
+    return await new Promise((resolve) => {
+      sheet.webContents.print({ silent: false, printBackground: true }, (success, reason) => {
+        sheet.destroy();
+        resolve({ printed: success, reason: success ? undefined : reason });
+      });
+    });
+  });
+
   ipcMain.handle('data:open-folder', async (_event, kind: unknown) => {
     const folders = await ensureDataFolders();
     const target = folderFor(folders, parseDataFolderKind(kind));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { birthDateFromRrn, documentAsText, fillCaseDocuments, formatRrnValue, type AgentInput } from '../src/renderer/caseDocuments.js';
+import { birthDateFromRrn, documentAsText, documentSheetHtml, fillCaseDocuments, formatRrnValue, type AgentInput } from '../src/renderer/caseDocuments.js';
 
 const agent: AgentInput = {
   name: '김노무', phone: '010-1111-2222', rrn: '9510191853511',
@@ -65,5 +65,29 @@ describe('서식 자동 작성', () => {
 
     const anywhere = documents[3]!;
     expect(anywhere.missing).toContain('생년월일');   // 주민번호가 없으면 생년월일도 못 만든다
+  });
+
+  // 뽑아서 관청에 내는 종이. 화면의 글이 아니라 A4 한 장이 되어야 한다.
+  it('builds a printable sheet with every field and escapes the values', () => {
+    const documents = fillCaseDocuments({ victim, agent, comwelBranch: '창원지사' });
+    const html = documentSheetHtml(documents, { caseTitle: '김도현 · 근골격계' });
+
+    expect(html).toContain('@page');
+    expect(html).toContain('size: A4');
+    // 서식 6종이 모두 한 묶음에 들어가고 장이 나뉜다.
+    for (const document of documents) expect(html).toContain(document.title);
+    expect(html.match(/class="sheet"/g)).toHaveLength(documents.length);
+    // 칸 이름과 값이 표로 들어간다.
+    expect(html).toContain('<th>성명</th>');
+    expect(html).toContain(victim.name);
+    expect(html).toContain('창원지사');
+    expect(html).toContain('김도현 · 근골격계');
+
+    // 값에 태그가 들어와도 문서를 깨뜨리지 못한다.
+    const injected = documentSheetHtml(fillCaseDocuments({
+      victim: { ...victim, name: '<script>bad</script>' }, agent, comwelBranch: '창원지사'
+    }));
+    expect(injected).not.toContain('<script>bad</script>');
+    expect(injected).toContain('&lt;script&gt;bad&lt;/script&gt;');
   });
 });

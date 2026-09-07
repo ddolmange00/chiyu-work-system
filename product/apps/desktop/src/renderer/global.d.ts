@@ -17,6 +17,8 @@ declare global {
       importOperatorKey(passphrase:string):Promise<{imported:boolean;kid?:string}>;
       openExternalHttps(url:string): Promise<void>;
       searchPlace(query:string,kind:'address'|'place'):Promise<PlaceSearchResult>;
+      saveDocumentPdf(html:string,fileName:string):Promise<{saved:boolean;path:string}>;
+      printDocument(html:string):Promise<{printed:boolean;reason?:string}>;
       marketingStatus():Promise<MarketingRuntimeStatus>;
       openMarketingArchive():Promise<{opened:boolean;path:string;error?:string}>;
       marketingSettingsStatus():Promise<MarketingSettingsStatus>;

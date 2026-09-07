@@ -16,6 +16,9 @@ contextBridge.exposeInMainWorld('chiyu', {
   importOperatorKey: (passphrase:string) => ipcRenderer.invoke('vault:import-key',passphrase),
   openExternalHttps: (url: string) => ipcRenderer.invoke('shell:open-https', url),
   searchPlace: (query: string, kind: 'address'|'place') => ipcRenderer.invoke('place:search', { query, kind }),
+  // 서식을 종이로 뽑는 두 길. 화면은 창을 열 수 없어 메인 프로세스에 맡긴다.
+  saveDocumentPdf: (html: string, fileName: string) => ipcRenderer.invoke('document:pdf', html, fileName),
+  printDocument: (html: string) => ipcRenderer.invoke('document:print', html),
   marketingStatus: () => ipcRenderer.invoke('marketing:status'),
   openMarketingArchive: () => ipcRenderer.invoke('marketing:archive-open'),
   marketingSettingsStatus: () => ipcRenderer.invoke('marketing:settings-status'),

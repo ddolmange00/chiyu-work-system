@@ -361,3 +361,60 @@ export function documentAsText(document: FilledDocument): string {
   lines.push(document.submitTo);
   return lines.join('\n');
 }
+
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/**
+ * 뽑아서 관청에 내는 종이 모양으로 만든다. 복합기로 뽑아 팩스로 보내는 것이 사무소 방식이라
+ * 화면의 글이 아니라 A4 한 장이 되어야 한다(2026-09-08 판정).
+ *
+ * 관청 서식 원본의 칸 위치를 픽셀로 흉내 내지는 않는다. 칸 이름과 값, 제출처와 서명란이
+ * 원본과 같은 순서로 들어간 문서 한 장을 만든다.
+ */
+export function documentSheetHtml(documents: FilledDocument[], meta: { caseTitle?: string } = {}): string {
+  const sheets = documents.map((document) => `
+    <article class="sheet">
+      <header>
+        <h1>${escapeHtml(document.title)}</h1>
+        <p class="form-number">${escapeHtml(document.formNumber)}</p>
+      </header>
+      ${document.sections.map((section) => `
+        <section>
+          <h2>${escapeHtml(section.heading)}</h2>
+          <table>
+            <tbody>
+              ${section.fields.map((field) => `
+                <tr${field.missing ? ' class="missing"' : ''}>
+                  <th>${escapeHtml(field.label)}</th>
+                  <td>${escapeHtml(field.value)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </section>`).join('')}
+      <footer>${escapeHtml(document.submitTo)}</footer>
+    </article>`).join('');
+
+  return `<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>${escapeHtml(documents[0]?.title ?? '관청 서식')}</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #111; font-family: 'Malgun Gothic', 'Pretendard Variable', sans-serif; font-size: 10.5pt; line-height: 1.5; }
+  .sheet { page-break-after: always; }
+  .sheet:last-child { page-break-after: auto; }
+  .sheet > header { margin-bottom: 10mm; text-align: center; }
+  h1 { margin: 0; font-size: 16pt; font-weight: 700; letter-spacing: -.02em; }
+  .form-number { margin: 3mm 0 0; color: #444; font-size: 9pt; }
+  .case-line { margin: 0 0 6mm; color: #444; font-size: 9pt; text-align: right; }
+  section { margin-bottom: 6mm; }
+  h2 { margin: 0 0 2mm; padding-bottom: 1mm; border-bottom: 1px solid #111; font-size: 10.5pt; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 2.2mm 3mm; border: 1px solid #555; text-align: left; vertical-align: top; }
+  th { width: 32%; color: #222; background: #f2f2f2; font-weight: 600; }
+  tr.missing td { color: #8a1f1a; }
+  footer { margin-top: 10mm; font-size: 11pt; font-weight: 600; text-align: right; }
+</style></head>
+<body>${meta.caseTitle ? `<p class="case-line">${escapeHtml(meta.caseTitle)}</p>` : ''}${sheets}</body></html>`;
+}

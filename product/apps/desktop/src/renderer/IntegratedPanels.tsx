@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  AlertTriangle, ArrowRight, Bell, CalendarDays, CalendarOff, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Database,
+  AlertTriangle, ArrowRight, Bell, CalendarDays, CalendarOff, FileDown, Printer, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Database,
   Copy, ExternalLink, FilePenLine, KeyRound, LockKeyhole, MapPin, Plus, RefreshCw, Search, Sparkles, Trash2, X
 } from 'lucide-react';
 import { archiveIssueChecklist, archiveIssueRules, caseProcessFor, caseStageIndex, formatKoreanMobile } from '@chiyu/domain';
 import { requestApi } from './api.js';
 import { VWorldMap, type BannerSpot } from './VWorldMap.js';
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
-import { documentAsText, fillCaseDocuments, type AgentInput, type FilledDocument } from './caseDocuments.js';
+import { documentAsText, documentSheetHtml, fillCaseDocuments, type AgentInput, type FilledDocument } from './caseDocuments.js';
 
 type Role='owner'|'staff'|'reviewer';
 type Inquiry={inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;consultation_note?:string;source:string;occupation_hint?:string;disease_hint?:string;owner?:string;created_at:string;status:string};
@@ -370,6 +370,9 @@ function CaseDocuments({data,role}:{data:any;role:Role}){
 
   };
 
+  const sheetFor=(list:FilledDocument[])=>documentSheetHtml(list,{caseTitle:data.title});
+  const savePdf=async(list:FilledDocument[],name:string)=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.saveDocumentPdf(sheetFor(list),name);setMessage(`PDF 로 저장했습니다 — ${result.path}`)}catch(e){setMessage((e as Error).message)}finally{setBusy(false)}};
+  const printSheets=async(list:FilledDocument[])=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.printDocument(sheetFor(list));setMessage(result.printed?'인쇄를 보냈습니다. 복합기에서 확인해 주세요.':`인쇄하지 못했습니다 — ${result.reason??'알 수 없는 이유'}`)}catch(e){setMessage((e as Error).message)}finally{setBusy(false)}};
   if(role!=='owner')return <section className="surface case-documents locked"><div className="protected-lock-state"><LockKeyhole/><div><h2>서류 자동 작성</h2><p>주민등록번호가 들어가는 서식이라 운영자 계정에서만 엽니다.</p></div><span>B1 잠김</span></div></section>;
 
   const documents=loaded?fillCaseDocuments({victim:{name:visibleName(data),phone:visiblePhone(data),rrn:victim.rrn,address:victim.address},agent,comwelBranch:String(data.facts?.comwelBranch??'')}):[];
@@ -380,7 +383,7 @@ function CaseDocuments({data,role}:{data:any;role:Role}){
 
     <div className="section-head"><div><h2>서류 자동 작성</h2><p>사건에 입력된 내용으로 관청 서식을 채웁니다. 빈칸은 어디를 더 채워야 하는지 알려 줍니다.</p></div>
 
-      <Button kind="secondary" disabled={busy} onClick={()=>setAgentOpen(value=>!value)} icon={<KeyRound/>}>{agentOpen?'대리인 정보 닫기':'대리인 정보'}</Button></div>
+      <div className="document-actions"><Button kind="secondary" disabled={busy||!documents.length} onClick={()=>void printSheets(documents)} icon={<Printer/>}>전부 인쇄</Button><Button kind="secondary" disabled={busy||!documents.length} onClick={()=>void savePdf(documents,`${data.title} · 관청 서식 ${documents.length}종`)} icon={<FileDown/>}>전부 PDF</Button><Button kind="secondary" disabled={busy} onClick={()=>setAgentOpen(value=>!value)} icon={<KeyRound/>}>{agentOpen?'대리인 정보 닫기':'대리인 정보'}</Button></div></div>
 
     {agentOpen&&<div className="agent-identity"><p>사무소 고정값입니다. 한 번 저장하면 모든 사건에서 그대로 씁니다. 봉인해 저장합니다.</p>
 
@@ -394,7 +397,7 @@ function CaseDocuments({data,role}:{data:any;role:Role}){
 
       <header><div><h3>{document.title}</h3><small>{document.formNumber}</small></div>
 
-        <Button kind={copied===document.id?'primary':'secondary'} onClick={()=>void copy(document)} icon={copied===document.id?<Check/>:<Copy/>}>{copied===document.id?'복사했습니다':'복사'}</Button></header>
+        <div className="document-actions"><Button kind="secondary" disabled={busy} onClick={()=>void printSheets([document])} icon={<Printer/>}>인쇄</Button><Button kind="secondary" disabled={busy} onClick={()=>void savePdf([document],`${data.title} · ${document.title}`)} icon={<FileDown/>}>PDF</Button><Button kind={copied===document.id?'primary':'secondary'} onClick={()=>void copy(document)} icon={copied===document.id?<Check/>:<Copy/>}>{copied===document.id?'복사했습니다':'복사'}</Button></div></header>
 
       {document.missing.length>0&&<p className="document-missing"><AlertTriangle/>아직 비어 있는 칸: {document.missing.join(' · ')}</p>}
 
