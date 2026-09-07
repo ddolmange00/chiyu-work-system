@@ -262,65 +262,124 @@ function CaseEditPanel({data,onCancel,onSaved}:{data:any;onCancel:()=>void;onSav
   return <form className="surface record-edit-form case-record-editor" onSubmit={submit}><div className="section-head"><div><h2>고객·사건 기록 수정</h2><p>고객 기본정보와 사건 진행정보를 한 번에 수정합니다.</p></div><span className="ledger-label">A층 암호화</span></div><div className="field-grid"><label><span>고객 이름 *</span><input name="legalName" required defaultValue={visibleName(data)}/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" maxLength={13} value={phone} onChange={event=>setPhone(formatKoreanMobile(event.target.value))}/></label><label><span>연령대 *</span><select name="ageBand" required defaultValue={data.age_band??'미확인'}><option>미확인</option><option>20대 이하</option><option>30대</option><option>40대</option><option>50대</option><option>60대</option><option>70대 이상</option></select></label><label><span>거주 지역</span><input name="residenceRegion" defaultValue={data.residence_region??''}/></label><label><span>직종</span><input name="occupation" defaultValue={data.occupation??''}/></label><label><span>사업장</span><input name="workplace" defaultValue={data.workplace??''}/></label><label className="span-2"><span>사건 이름 *</span><input name="title" required defaultValue={data.title}/></label><label><span>재해 유형 *</span><select name="diseaseId" value={diseaseId} onChange={event=>{const next=event.target.value;setDiseaseId(next);if(!caseProcessFor(next).stages.includes(stage))setStage(caseProcessFor(next).stages[0]!)}}>{Object.entries(diseaseLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><label><span>진행 단계 *</span><select name="stage" required value={stage} onChange={event=>setStage(event.target.value)}>{[...new Set([...caseProcessFor(diseaseId).stages,data.stage])].map(item=><option key={item} value={item}>{item}</option>)}</select><small className="field-help">{caseProcessFor(diseaseId).label} 진행표</small></label><label className="span-2"><span>다음 행동</span><input name="nextAction" defaultValue={data.next_action??''}/></label><label><span>업무 기한</span><input name="dueAt" type="datetime-local" defaultValue={localDateTimeValue(data.due_at)}/></label><label><span>불편·재해 부위</span><input name="bodyPart" defaultValue={data.facts?.bodyPart??''}/></label><label><span>해당 업무 기간</span><input name="workPeriod" defaultValue={data.facts?.workPeriod??''}/></label><label><span>근로복지공단 관할</span><input name="comwelBranch" list="comwel-branch-list" defaultValue={data.facts?.comwelBranch??''} placeholder="예: 서울관악지사"/><datalist id="comwel-branch-list">{comwelBranches.map(item=><option key={item} value={item}/>)}</datalist></label><label><span>공단 담당자</span><input name="comwelOfficer" defaultValue={data.facts?.comwelOfficer??''} placeholder="예: 김주무관 02-0000-0000"/></label><label><span>착수금</span><input name="retainer" inputMode="numeric" defaultValue={data.fee?.retainer??''} placeholder="예: 1,000,000"/></label><label><span>착수금 부가세</span><select name="vatOnRetainer" defaultValue={data.fee?.vatOnRetainer??'excluded'}><option value="excluded">별도(10% 추가)</option><option value="included">포함</option></select></label><label><span>성공보수</span><input name="contingency" inputMode="numeric" defaultValue={data.fee?.contingency??''} placeholder="예: 3,000,000"/></label><label><span>성공보수 부가세</span><select name="vatOnContingency" defaultValue={data.fee?.vatOnContingency??'excluded'}><option value="excluded">별도(10% 추가)</option><option value="included">포함</option></select></label><label className="span-2"><span>약정 메모</span><input name="feeNote" defaultValue={data.fee?.note??''} placeholder="예: 성공보수는 승인 보상금의 10%"/></label><label className="span-3"><span>초기 사고·노출 개요</span><textarea name="incidentOutline" rows={4} defaultValue={data.facts?.incidentOutline??''}/></label></div>{Number(data.customer_case_count)>1&&<p className="record-edit-note">이름·연락처·직종 등 고객 정보는 연결된 {data.customer_case_count}개 사건에 함께 반영됩니다.</p>}{error&&<Notice tone="danger" title="수정하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button kind="quiet" disabled={busy} onClick={onCancel}>취소</Button><Button type="submit" disabled={busy} icon={busy?<RefreshCw className="spin"/>:<Check/>}>{busy?'저장 중':'수정 내용 저장'}</Button></div></form>;
 }
 
-
-// 서식 자동 작성.
-//
-// 재해자 보호정보(주민번호·주소)와 대리인 정보는 둘 다 A층 봉인 자료다. 화면에 띄우는 순간
-// 평문이 되므로 운영자 계정에서만 연다. 만드는 것은 파일이 아니라 「복사해 옮겨 적을 글」이다.
-const EMPTY_AGENT:AgentInput={name:'',phone:'',rrn:'',address:'',officeName:'',officePhone:'',officeFax:''};
-
-function CaseDocuments({data,role}:{data:any;role:Role}){
-  const[agent,setAgent]=useState<AgentInput>(EMPTY_AGENT);
-  const[victim,setVictim]=useState({rrn:'',address:''});
-  const[loaded,setLoaded]=useState(false);const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
-  const[agentOpen,setAgentOpen]=useState(false);const[copied,setCopied]=useState('');
-  const load=async()=>{
-    if(role!=='owner'||!window.chiyu)return;
-    setBusy(true);setMessage('');
-    try{
-      const customer=await requestApi<any>('vaultRecord',{subjectType:'customer',subjectId:data.customer_id});
-      const identity=customer.items.find((row:any)=>row.schema_id==='customer.protected-identity');
-      if(identity){const opened=await window.chiyu.openSensitive(identity.envelope) as {rrn?:string;address?:string};setVictim({rrn:opened.rrn??'',address:opened.address??''})}
-      const office=await requestApi<any>('vaultRecord',{subjectType:'office',subjectId:'default'});
-      const stored=office.items.find((row:any)=>row.schema_id==='office.agent-identity');
-      if(stored)setAgent({...EMPTY_AGENT,...await window.chiyu.openSensitive(stored.envelope) as AgentInput});
-      else setAgentOpen(true);
-      setLoaded(true);
-    }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
-  };
-  useEffect(()=>{setLoaded(false);setVictim({rrn:'',address:''});setMessage('');void load()},[data.case_id,role]);
-  const saveAgent=async()=>{
-    if(!window.chiyu)return;setBusy(true);setMessage('');
-    try{
-      const envelope=await window.chiyu.sealSensitive(agent);
-      await requestApi('saveVaultRecord',{idempotencyKey:crypto.randomUUID(),body:{subjectType:'office',subjectId:'default',schemaId:'office.agent-identity',schemaVersion:1,envelope}});
-      setMessage('대리인 정보를 봉인해 저장했습니다. 다음 사건에서도 그대로 씁니다.');setAgentOpen(false);
-    }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
-  };
-  const copy=async(document:FilledDocument)=>{
-    try{await navigator.clipboard.writeText(documentAsText(document));setCopied(document.id);setTimeout(()=>setCopied(''),2000)}
-    catch{setMessage('복사하지 못했습니다. 글을 직접 끌어서 복사해 주세요.')}
-  };
-  if(role!=='owner')return <section className="surface case-documents locked"><div className="protected-lock-state"><LockKeyhole/><div><h2>서류 자동 작성</h2><p>주민등록번호가 들어가는 서식이라 운영자 계정에서만 엽니다.</p></div><span>B1 잠김</span></div></section>;
-  const documents=loaded?fillCaseDocuments({victim:{name:visibleName(data),phone:visiblePhone(data),rrn:victim.rrn,address:victim.address},agent,comwelBranch:String(data.facts?.comwelBranch??'')}):[];
-  const agentField=(key:keyof AgentInput,label:string,placeholder:string)=><label key={key}><span>{label}</span><input value={agent[key]} onChange={event=>setAgent(current=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>;
-  return <section className="surface case-documents">
-    <div className="section-head"><div><h2>서류 자동 작성</h2><p>사건에 입력된 내용으로 관청 서식을 채웁니다. 빈칸은 어디를 더 채워야 하는지 알려 줍니다.</p></div>
-      <Button kind="secondary" disabled={busy} onClick={()=>setAgentOpen(value=>!value)} icon={<KeyRound/>}>{agentOpen?'대리인 정보 닫기':'대리인 정보'}</Button></div>
-    {agentOpen&&<div className="agent-identity"><p>사무소 고정값입니다. 한 번 저장하면 모든 사건에서 그대로 씁니다. 봉인해 저장합니다.</p>
-      <div className="field-grid compact-case-fields">{[agentField('name','공인노무사 성명','예: 홍길동'),agentField('rrn','주민등록번호','000000-0000000'),agentField('phone','휴대전화','010-0000-0000'),agentField('address','사무소 주소','예: 서울 구로구 …'),agentField('officeName','사무소명','예: 노동법률사무소 ○○'),agentField('officePhone','사무소 전화','02-000-0000'),agentField('officeFax','팩스','0303-000-0000')]}</div>
-      <div className="form-footer"><Button disabled={busy} onClick={()=>void saveAgent()} icon={<LockKeyhole/>}>대리인 정보 저장</Button></div></div>}
-    {message&&<p className="vault-message">{message}</p>}
-    {busy&&!loaded?<Busy label="보호정보를 여는 중"/>:documents.map(document=><article key={document.id} className="filled-document">
-      <header><div><h3>{document.title}</h3><small>{document.formNumber}</small></div>
-        <Button kind={copied===document.id?'primary':'secondary'} onClick={()=>void copy(document)} icon={copied===document.id?<Check/>:<Copy/>}>{copied===document.id?'복사했습니다':'복사'}</Button></header>
-      {document.missing.length>0&&<p className="document-missing"><AlertTriangle/>아직 비어 있는 칸: {document.missing.join(' · ')}</p>}
-      {document.sections.map(section=><div className="document-section" key={section.heading}><b>{section.heading}</b><dl>{section.fields.map(item=><div key={item.label} className={item.missing?'missing':''}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></div>)}
-      <footer>{document.submitTo}</footer>
-    </article>)}
-  </section>;
-}
-
+
+
+// 서식 자동 작성.
+
+//
+
+// 재해자 보호정보(주민번호·주소)와 대리인 정보는 둘 다 A층 봉인 자료다. 화면에 띄우는 순간
+
+// 평문이 되므로 운영자 계정에서만 연다. 만드는 것은 파일이 아니라 「복사해 옮겨 적을 글」이다.
+
+const EMPTY_AGENT:AgentInput={name:'',phone:'',rrn:'',address:'',officeName:'',officePhone:'',officeFax:''};
+
+
+
+function CaseDocuments({data,role}:{data:any;role:Role}){
+
+  const[agent,setAgent]=useState<AgentInput>(EMPTY_AGENT);
+
+  const[victim,setVictim]=useState({rrn:'',address:''});
+
+  const[loaded,setLoaded]=useState(false);const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
+
+  const[agentOpen,setAgentOpen]=useState(false);const[copied,setCopied]=useState('');
+
+  const load=async()=>{
+
+    if(role!=='owner'||!window.chiyu)return;
+
+    setBusy(true);setMessage('');
+
+    try{
+
+      const customer=await requestApi<any>('vaultRecord',{subjectType:'customer',subjectId:data.customer_id});
+
+      const identity=customer.items.find((row:any)=>row.schema_id==='customer.protected-identity');
+
+      if(identity){const opened=await window.chiyu.openSensitive(identity.envelope) as {rrn?:string;address?:string};setVictim({rrn:opened.rrn??'',address:opened.address??''})}
+
+      const office=await requestApi<any>('vaultRecord',{subjectType:'office',subjectId:'default'});
+
+      const stored=office.items.find((row:any)=>row.schema_id==='office.agent-identity');
+
+      if(stored)setAgent({...EMPTY_AGENT,...await window.chiyu.openSensitive(stored.envelope) as AgentInput});
+
+      else setAgentOpen(true);
+
+      setLoaded(true);
+
+    }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
+
+  };
+
+  useEffect(()=>{setLoaded(false);setVictim({rrn:'',address:''});setMessage('');void load()},[data.case_id,role]);
+
+  const saveAgent=async()=>{
+
+    if(!window.chiyu)return;setBusy(true);setMessage('');
+
+    try{
+
+      const envelope=await window.chiyu.sealSensitive(agent);
+
+      await requestApi('saveVaultRecord',{idempotencyKey:crypto.randomUUID(),body:{subjectType:'office',subjectId:'default',schemaId:'office.agent-identity',schemaVersion:1,envelope}});
+
+      setMessage('대리인 정보를 봉인해 저장했습니다. 다음 사건에서도 그대로 씁니다.');setAgentOpen(false);
+
+    }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}
+
+  };
+
+  const copy=async(document:FilledDocument)=>{
+
+    try{await navigator.clipboard.writeText(documentAsText(document));setCopied(document.id);setTimeout(()=>setCopied(''),2000)}
+
+    catch{setMessage('복사하지 못했습니다. 글을 직접 끌어서 복사해 주세요.')}
+
+  };
+
+  if(role!=='owner')return <section className="surface case-documents locked"><div className="protected-lock-state"><LockKeyhole/><div><h2>서류 자동 작성</h2><p>주민등록번호가 들어가는 서식이라 운영자 계정에서만 엽니다.</p></div><span>B1 잠김</span></div></section>;
+
+  const documents=loaded?fillCaseDocuments({victim:{name:visibleName(data),phone:visiblePhone(data),rrn:victim.rrn,address:victim.address},agent,comwelBranch:String(data.facts?.comwelBranch??'')}):[];
+
+  const agentField=(key:keyof AgentInput,label:string,placeholder:string)=><label key={key}><span>{label}</span><input value={agent[key]} onChange={event=>setAgent(current=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>;
+
+  return <section className="surface case-documents">
+
+    <div className="section-head"><div><h2>서류 자동 작성</h2><p>사건에 입력된 내용으로 관청 서식을 채웁니다. 빈칸은 어디를 더 채워야 하는지 알려 줍니다.</p></div>
+
+      <Button kind="secondary" disabled={busy} onClick={()=>setAgentOpen(value=>!value)} icon={<KeyRound/>}>{agentOpen?'대리인 정보 닫기':'대리인 정보'}</Button></div>
+
+    {agentOpen&&<div className="agent-identity"><p>사무소 고정값입니다. 한 번 저장하면 모든 사건에서 그대로 씁니다. 봉인해 저장합니다.</p>
+
+      <div className="field-grid compact-case-fields">{[agentField('name','공인노무사 성명','예: 홍길동'),agentField('rrn','주민등록번호','000000-0000000'),agentField('phone','휴대전화','010-0000-0000'),agentField('address','사무소 주소','예: 서울 구로구 …'),agentField('officeName','사무소명','예: 노동법률사무소 ○○'),agentField('officePhone','사무소 전화','02-000-0000'),agentField('officeFax','팩스','0303-000-0000')]}</div>
+
+      <div className="form-footer"><Button disabled={busy} onClick={()=>void saveAgent()} icon={<LockKeyhole/>}>대리인 정보 저장</Button></div></div>}
+
+    {message&&<p className="vault-message">{message}</p>}
+
+    {busy&&!loaded?<Busy label="보호정보를 여는 중"/>:documents.map(document=><article key={document.id} className="filled-document">
+
+      <header><div><h3>{document.title}</h3><small>{document.formNumber}</small></div>
+
+        <Button kind={copied===document.id?'primary':'secondary'} onClick={()=>void copy(document)} icon={copied===document.id?<Check/>:<Copy/>}>{copied===document.id?'복사했습니다':'복사'}</Button></header>
+
+      {document.missing.length>0&&<p className="document-missing"><AlertTriangle/>아직 비어 있는 칸: {document.missing.join(' · ')}</p>}
+
+      {document.sections.map(section=><div className="document-section" key={section.heading}><b>{section.heading}</b><dl>{section.fields.map(item=><div key={item.label} className={item.missing?'missing':''}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></div>)}
+
+      <footer>{document.submitTo}</footer>
+
+    </article>)}
+
+  </section>;
+
+}
+
+
+
 export function IntegratedCaseDetail({id,onBack,onDeleted,role}:{id:string;onBack:()=>void;onDeleted:()=>void;role:Role}){
   const[data,setData]=useState<any>(null);const[error,setError]=useState('');const[editing,setEditing]=useState(false);const[deleteOpen,setDeleteOpen]=useState(false);const[deleteBusy,setDeleteBusy]=useState(false);const[deleteError,setDeleteError]=useState('');
   const load=async()=>{setError('');try{setData(await requestApi('caseDetail',{id}))}catch(e){setError((e as Error).message)}};
@@ -334,8 +393,7 @@ export function IntegratedCaseDetail({id,onBack,onDeleted,role}:{id:string;onBac
     {editing&&<CaseEditPanel data={data} onCancel={()=>setEditing(false)} onSaved={async()=>{setEditing(false);await load()}}/>}
     <div className="case-command"><section className="surface identity-band"><div className="identity-person"><span>{visibleName(data)[0]}</span><div><b>{visibleName(data)}</b><p>{visiblePhone(data)}</p></div></div><dl><div><dt>재해 유형</dt><dd>{diseaseLabels[data.disease_id]??data.disease_id}</dd></div><div><dt>약정일자</dt><dd>{formatShortDate(data.agreement_at)}</dd></div><div><dt>접수일자</dt><dd>{formatShortDate(data.intake_at)}</dd></div><div><dt>직종</dt><dd>{data.occupation??'미입력'}</dd></div><div><dt>사업장</dt><dd>{data.workplace??'미입력'}</dd></div><div><dt>거주지역</dt><dd>{data.residence_region??'미입력'}</dd></div></dl></section>
       <section className="surface case-process-strip" aria-label="사건 진행 단계"><header><div><h2>{process.label} 진행</h2><p>{stageAt>=0?`${process.stages.length}단계 중 ${stageAt+1}번째`:'진행표에 없는 단계입니다. 수정에서 골라 주세요.'}</p></div><b>{data.stage}</b></header>{feeSummary(data.fee).length>0&&<ul className="case-fee-line">{feeSummary(data.fee).map(line=><li key={line}>{line}</li>)}{data.fee?.note&&<li className="fee-note">{data.fee.note}</li>}</ul>}<ol>{process.stages.map((name,index)=><li key={name} className={stageAt<0?'':index<stageAt?'done':index===stageAt?'current':''}><i/><span>{name}</span></li>)}</ol></section>
-      <div className="case-comparison-grid"><main className="case-record-column"><section className="surface"><div className="section-head"><div><h2>확인된 사건 사실</h2><p>문의에서 이어진 사실과 고객 정보를 한눈에 확인합니다.</p></div><span className="ledger-label">A층 암호화</span></div><div className="fact-grid compact">{facts.map(([key,value])=><div key={key}><span>{factLabels[key]??key}</span><strong>{String(value)}</strong></div>)}{!facts.length&&<p className="empty-line">기록된 사실이 없습니다.</p>}</div></section><ProtectedCustomer customerId={data.customer_id} role={role}/>{data.form?<DynamicForm caseId={id} form={data.form} submission={data.formSubmission} onSaved={load}/>:<Notice tone="warning" title="연결된 질병 양식이 없습니다">운영자가 업무 양식에서 이 재해 유형의 양식을 발행해야 합니다.</Notice>}<CaseDocuments data={data} role={role}/><section className="surface timeline-panel"><div className="section-head"><div><h2>변경 불가 진행 기록</h2><p>사건 생성과 양식 저장 시각을 순서대로 남깁니다.</p></div></div><div className="timeline">{data.events.map((event:any)=><div key={event.event_id}><i/><div><strong>{event.kind==='case.created'?'사건 생성':event.kind==='case.imported'?'기존 엑셀에서 가져옴':event.kind}</strong><p>{formatDate(event.occurred_at)}</p></div></div>)}</div></section></main>
-      <aside className="case-analysis-column"><section className="surface next-action"><span>지금 확인할 한 가지</span><h2>{data.nextQuestion??'필수 사실 확인이 완료됐습니다.'}</h2><p>양식의 빈 사실을 기준으로 제시합니다.</p></section>
-      </aside></div></div><RecordDeleteDialog open={deleteOpen} recordLabel="착수 사건" busy={deleteBusy} error={deleteError} onClose={()=>{if(!deleteBusy)setDeleteOpen(false)}} onConfirm={remove}/></>;
+      <section className="surface next-action"><span>지금 확인할 한 가지</span><h2>{data.nextQuestion??'필수 사실 확인이 완료됐습니다.'}</h2><p>양식의 빈 사실을 기준으로 제시합니다.</p></section>
+      <div className="case-record-column"><section className="surface"><div className="section-head"><div><h2>확인된 사건 사실</h2><p>문의에서 이어진 사실과 고객 정보를 한눈에 확인합니다.</p></div><span className="ledger-label">A층 암호화</span></div><div className="fact-grid compact">{facts.map(([key,value])=><div key={key}><span>{factLabels[key]??key}</span><strong>{String(value)}</strong></div>)}{!facts.length&&<p className="empty-line">기록된 사실이 없습니다.</p>}</div></section><ProtectedCustomer customerId={data.customer_id} role={role}/>{data.form?<DynamicForm caseId={id} form={data.form} submission={data.formSubmission} onSaved={load}/>:<Notice tone="warning" title="연결된 질병 양식이 없습니다">운영자가 업무 양식에서 이 재해 유형의 양식을 발행해야 합니다.</Notice>}<CaseDocuments data={data} role={role}/><section className="surface timeline-panel"><div className="section-head"><div><h2>변경 불가 진행 기록</h2><p>사건 생성과 양식 저장 시각을 순서대로 남깁니다.</p></div></div><div className="timeline">{data.events.map((event:any)=><div key={event.event_id}><i/><div><strong>{event.kind==='case.created'?'사건 생성':event.kind==='case.imported'?'기존 엑셀에서 가져옴':event.kind}</strong><p>{formatDate(event.occurred_at)}</p></div></div>)}</div></section></div></div><RecordDeleteDialog open={deleteOpen} recordLabel="착수 사건" busy={deleteBusy} error={deleteError} onClose={()=>{if(!deleteBusy)setDeleteOpen(false)}} onConfirm={remove}/></>;
 }
 

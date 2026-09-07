@@ -26,7 +26,7 @@ const SCREENS = {
   analytics: ['경영 분석', null],
   settings: ['설정', '설정'],
   // 사건 상세는 메뉴가 없다. 원장에서 한 건을 열어야 진행 띠·약정·서식 패널이 보인다.
-  // 화면이 한 창보다 길므로 통짜로 찍는다 — 잘라 찍으면 아래쪽 서식 패널을 못 본다.
+  // 화면이 한 창보다 길다. 한 창씩 내리며 case.png·case-2.png… 로 나눠 찍는다(아래 full 처리).
   case: ['사건 운영', '착수 사건·진행 현황', {
     full: true,
     open: async (page) => {
@@ -67,6 +67,8 @@ const page = first.url().startsWith('data:')
   : first;
 
 const problems = [];
+// 실제로 찍은 장수를 센다. 긴 화면은 한 화면이 여러 장이 된다.
+let shotCount = 0;
 page.on('pageerror', (error) => problems.push(`화면 오류: ${String(error?.message ?? error)}`));
 page.on('console', (message) => { if (message.type() === 'error') problems.push(`콘솔: ${message.text()}`); });
 
@@ -126,8 +128,27 @@ for (const name of targets) {
   // 돌아가는 표시(스피너)가 있으면 촬영이 안정될 때까지 기다리다 멈춘다. 애니메이션을 세우고 찍는다.
   // 한 장이 실패해도 나머지는 찍어야 한다 — 전부 다시 돌리는 비용이 크다.
   try {
-    await page.screenshot({ path: path.join(outDir, `${name}.png`), animations: 'disabled', timeout: 15_000, fullPage: Boolean(options?.full) });
-    console.log(`  ${name}.png`);
+    // 스크롤은 창이 아니라 안쪽 통(.content)에서 일어난다. 그래서 page 의 fullPage 도,
+    // 그 통의 요소 촬영도 한 창까지만 나온다(2026-09-08 실측: 5,164px 중 874px).
+    // 통 안에는 감쌀 요소 하나가 없으므로(header·본문·대화상자 3형제) 한 창씩 내리며 나눠 찍는다.
+    if (options?.full) {
+      const box = page.locator('.content').first();
+      const total = await box.evaluate((el) => el.scrollHeight);
+      const step = await box.evaluate((el) => el.clientHeight);
+      let part = 0;
+      for (let top = 0; top < total; top += step) {
+        await box.evaluate((el, y) => { el.scrollTop = y; }, top);
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: path.join(outDir, part ? `${name}-${part + 1}.png` : `${name}.png`), animations: 'disabled', timeout: 20_000 });
+        part += 1; shotCount += 1;
+      }
+      await box.evaluate((el) => { el.scrollTop = 0; });
+      console.log(`  ${name}.png 외 ${part - 1}장 (전체 ${total}px)`);
+    } else {
+      await page.screenshot({ path: path.join(outDir, `${name}.png`), animations: 'disabled', timeout: 15_000 });
+      console.log(`  ${name}.png`);
+      shotCount += 1;
+    }
   } catch (error) {
     problems.push(`${name}: 촬영 실패 — ${String(error?.message ?? error).split('\n')[0]}`);
   }
@@ -138,7 +159,7 @@ for (const name of targets) {
 await application.close();
 await rm(scratch, { recursive: true, force: true }).catch(() => {});
 
-console.log(`\n${targets.length}장을 ${outDir} 에 저장했습니다.`);
+console.log(`\n${shotCount}장을 ${outDir} 에 저장했습니다.`);
 if (problems.length) {
   console.log(`\n확인할 것 ${problems.length}건:`);
   for (const line of [...new Set(problems)].slice(0, 8)) console.log(`  ${line}`);
