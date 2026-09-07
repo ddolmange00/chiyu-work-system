@@ -11,6 +11,7 @@ import { IntegratedArchive, type ArchiveDataset } from './IntegratedArchive.js';
 import {
   IntegratedCaseDetail, IntegratedEngagement, TodayBriefing, TodayCalendar
 } from './IntegratedPanels.js';
+import { DOCUMENT_SOURCES, fillCaseDocuments, type CustomDocument, type DocumentOverride, type DocumentSettings, type DocumentSource } from './caseDocuments.js';
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
 
 type MarketingSection = 'overview'|'keywords'|'banners'|'news';
@@ -484,7 +485,105 @@ function LocalDataManagement(){
   const load=async()=>{if(!window.chiyu)return;setStatus(await window.chiyu.localVaultStatus())};
   useEffect(()=>{void load()},[]);
   const backup=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.backupLocalVault();setMessage(`백업을 저장했습니다: ${result.path}`);await load()}catch(reason){setMessage((reason as Error).message)}finally{setBusy(false)}};
-  return <><PageTitle title="설정" description="사무소·직원, 금고와 백업, 사건 양식, 자료와 연결을 관리합니다." actions={<Button icon={<Database/>} disabled={busy} onClick={backup}>{busy?'백업 중':'지금 백업'}</Button>}/>{message&&<Notice tone={message.includes('저장했습니다')?'success':'danger'} title="백업 결과">{message}</Notice>}<div className="system-ledger local-ledger"><section className="surface"><header><Database/><div><h2>개인 업무 원장</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>저장 위치</dt><dd>{status?.databasePath??'확인 중'}</dd><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></dl></section><section className="surface"><header><Search/><div><h2>판례·판정 아카이브</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></dl></section><section className="surface"><header><ShieldCheck/><div><h2>백업</h2><Status value={status?.lastBackupAt?'completed':'대기'}/></div></header><dl><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd><dt>백업 폴더</dt><dd>문서\치유 업무자료\백업</dd><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></dl><Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button></section></div><FormTemplateEditor/><AccessControl/><Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice></>;
+  return <><PageTitle title="설정" description="사무소·직원, 금고와 백업, 사건 양식, 자료와 연결을 관리합니다." actions={<Button icon={<Database/>} disabled={busy} onClick={backup}>{busy?'백업 중':'지금 백업'}</Button>}/>{message&&<Notice tone={message.includes('저장했습니다')?'success':'danger'} title="백업 결과">{message}</Notice>}<div className="system-ledger local-ledger"><section className="surface"><header><Database/><div><h2>개인 업무 원장</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>저장 위치</dt><dd>{status?.databasePath??'확인 중'}</dd><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></dl></section><section className="surface"><header><Search/><div><h2>판례·판정 아카이브</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></dl></section><section className="surface"><header><ShieldCheck/><div><h2>백업</h2><Status value={status?.lastBackupAt?'completed':'대기'}/></div></header><dl><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd><dt>백업 폴더</dt><dd>문서\치유 업무자료\백업</dd><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></dl><Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button></section></div><FormTemplateEditor/><DocumentFormEditor/><AccessControl/><Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice></>;
+}
+
+// 서류 서식 관리 — 사무소가 기본 서식의 문구를 고치고, 안 쓰는 칸을 숨기고,
+// 목록에 없는 서식을 새로 만든다(2026-09-08 요청). 값이 아니라 「어떤 값을 넣을
+// 자리인가」를 정하므로 사건마다 다시 고칠 일이 없다.
+const EMPTY_DOCUMENT_INPUT={
+  victim:{name:'',phone:'',rrn:'',address:''},
+  agent:{name:'',phone:'',rrn:'',address:'',officeName:'',officePhone:'',officeFax:''},
+  comwelBranch:''
+};
+
+function DocumentFormEditor(){
+  const[settings,setSettings]=useState<DocumentSettings>({overrides:{},custom:[]});
+  const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
+  useEffect(()=>{let alive=true;requestApi<{settings:DocumentSettings}>('documentSettings')
+    .then(result=>{if(alive)setSettings({overrides:result.settings?.overrides??{},custom:result.settings?.custom??[]})})
+    .catch(e=>setMessage((e as Error).message));return()=>{alive=false}},[]);
+  const base=useMemo(()=>fillCaseDocuments(EMPTY_DOCUMENT_INPUT),[]);
+  const overrideFor=(id:string)=>settings.overrides?.[id]??{};
+  const patch=(id:string,part:Partial<DocumentOverride>)=>setSettings(current=>({...current,overrides:{...current.overrides,[id]:{...current.overrides?.[id],...part}}}));
+  const toggleHidden=(id:string,label:string)=>{
+    const hidden=new Set(overrideFor(id).hiddenFields??[]);
+    if(hidden.has(label))hidden.delete(label);else hidden.add(label);
+    patch(id,{hiddenFields:[...hidden]});
+  };
+  const renameField=(id:string,label:string,value:string)=>{
+    const labels={...(overrideFor(id).labels??{})};
+    if(value.trim()&&value.trim()!==label)labels[label]=value.trim();else delete labels[label];
+    patch(id,{labels});
+  };
+  const editCustom=(index:number,part:Partial<CustomDocument>)=>setSettings(current=>({...current,custom:(current.custom??[]).map((item,at)=>at===index?{...item,...part}:item)}));
+  const addCustom=()=>setSettings(current=>({...current,custom:[...(current.custom??[]),{
+    id:'office-'+Date.now().toString(36),title:'',formNumber:'',submitTo:'',
+    sections:[{heading:'신청인',fields:[{label:'성명',source:'victimName' as DocumentSource}]}]
+  }]}));
+  const removeCustom=(index:number)=>setSettings(current=>({...current,custom:(current.custom??[]).filter((_item,at)=>at!==index)}));
+  const editSections=(index:number,custom:CustomDocument,sectionIndex:number,part:Partial<CustomDocument['sections'][number]>)=>
+    editCustom(index,{sections:custom.sections.map((item,at)=>at===sectionIndex?{...item,...part}:item)});
+  const editField=(index:number,custom:CustomDocument,sectionIndex:number,fieldIndex:number,part:Partial<CustomDocument['sections'][number]['fields'][number]>)=>
+    editSections(index,custom,sectionIndex,{fields:custom.sections[sectionIndex]!.fields.map((one,pos)=>pos===fieldIndex?{...one,...part}:one)});
+  const save=async()=>{setBusy(true);setMessage('');try{
+    await requestApi('saveDocumentSettings',{body:settings});
+    setMessage('서식을 저장했습니다. 사건 상세의 서류 자동 작성에 바로 반영됩니다.');
+  }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}};
+
+  return <section className="surface form-library document-library">
+    <div className="section-head"><div><h2>서류 서식</h2><p>기본 서식의 문구를 고치고 안 쓰는 칸을 숨깁니다. 목록에 없는 서식은 새로 만듭니다.</p></div>
+      <Button disabled={busy} onClick={()=>void save()} icon={<Check/>}>{busy?'저장 중':'서식 저장'}</Button></div>
+    {message&&<Notice tone={message.startsWith('서식을 저장')?'success':'danger'} title="서식 설정">{message}</Notice>}
+
+    {base.map(document=>{const override=overrideFor(document.id);const hidden=new Set(override.hiddenFields??[]);
+      return <details key={document.id} className="compact-details">
+        <summary><span>{override.title||document.title}</span><small>{hidden.size?hidden.size+'칸 숨김':'기본 그대로'}</small></summary>
+        <div className="field-grid compact-case-fields">
+          <label><span>서식 이름</span><input value={override.title??''} placeholder={document.title} onChange={event=>patch(document.id,{title:event.target.value})}/></label>
+          <label><span>근거 서식번호</span><input value={override.formNumber??''} placeholder={document.formNumber} onChange={event=>patch(document.id,{formNumber:event.target.value})}/></label>
+          <label className="span-2"><span>제출처 문구</span><input value={override.submitTo??''} placeholder={document.submitTo} onChange={event=>patch(document.id,{submitTo:event.target.value})}/></label>
+        </div>
+        <div className="document-field-list">
+          {document.sections.map(section=><div key={section.heading}>
+            <b>{section.heading}</b>
+            {section.fields.map(field=><label key={field.label} className="document-field-row">
+              <input type="checkbox" checked={!hidden.has(field.label)} onChange={()=>toggleHidden(document.id,field.label)}/>
+              <input value={override.labels?.[field.label]??''} placeholder={field.label} onChange={event=>renameField(document.id,field.label,event.target.value)}/>
+            </label>)}
+          </div>)}
+        </div>
+      </details>;
+    })}
+
+    <div className="section-head"><div><h3>새로 만든 서식</h3><p>칸마다 어떤 값을 넣을지 고르면 사건마다 자동으로 채웁니다.</p></div>
+      <Button variant="secondary" onClick={addCustom} icon={<Plus/>}>서식 추가</Button></div>
+    {(settings.custom??[]).length===0&&<p className="empty-line">새로 만든 서식이 없습니다.</p>}
+    {(settings.custom??[]).map((custom,index)=><details key={custom.id} className="compact-details" open>
+      <summary><span>{custom.title||'이름 없는 서식'}</span><small>{custom.sections.length}개 절</small></summary>
+      <div className="field-grid compact-case-fields">
+        <label><span>서식 이름 *</span><input value={custom.title} onChange={event=>editCustom(index,{title:event.target.value})} placeholder="예: 사업장 확인 요청서"/></label>
+        <label><span>근거 서식번호</span><input value={custom.formNumber} onChange={event=>editCustom(index,{formNumber:event.target.value})} placeholder="예: 별지 제3호서식"/></label>
+        <label className="span-2"><span>제출처 문구</span><input value={custom.submitTo} onChange={event=>editCustom(index,{submitTo:event.target.value})} placeholder="예: 근로복지공단 창원지사장 귀하"/></label>
+      </div>
+      {custom.sections.map((section,sectionIndex)=><div key={sectionIndex} className="document-section-editor">
+        <label className="document-heading-field"><span>절 이름</span><input value={section.heading} onChange={event=>editSections(index,custom,sectionIndex,{heading:event.target.value})}/></label>
+        {section.fields.map((field,fieldIndex)=><div key={fieldIndex} className="document-custom-field">
+          <input value={field.label} placeholder="칸 이름" onChange={event=>editField(index,custom,sectionIndex,fieldIndex,{label:event.target.value})}/>
+          <select value={field.source} onChange={event=>editField(index,custom,sectionIndex,fieldIndex,{source:event.target.value as DocumentSource})}>
+            {Object.entries(DOCUMENT_SOURCES).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+          </select>
+          {field.source==='text'&&<input value={field.text??''} placeholder="적을 문구" onChange={event=>editField(index,custom,sectionIndex,fieldIndex,{text:event.target.value})}/>}
+          <button type="button" aria-label="칸 지우기" onClick={()=>editSections(index,custom,sectionIndex,{fields:section.fields.filter((_one,pos)=>pos!==fieldIndex)})}><X/></button>
+        </div>)}
+        <Button variant="secondary" onClick={()=>editSections(index,custom,sectionIndex,{fields:[...section.fields,{label:'',source:'text' as DocumentSource,text:''}]})} icon={<Plus/>}>칸 추가</Button>
+      </div>)}
+      <div className="form-footer">
+        <Button variant="secondary" onClick={()=>editCustom(index,{sections:[...custom.sections,{heading:'',fields:[{label:'',source:'text' as DocumentSource,text:''}]}]})} icon={<Plus/>}>절 추가</Button>
+        <Button variant="quiet" onClick={()=>removeCustom(index)} icon={<Trash2/>}>이 서식 지우기</Button>
+      </div>
+    </details>)}
+  </section>;
 }
 
 const localDayKey=(date:Date)=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;

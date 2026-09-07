@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { birthDateFromRrn, documentAsText, documentSheetHtml, fillCaseDocuments, formatRrnValue, type AgentInput } from '../src/renderer/caseDocuments.js';
+import { birthDateFromRrn, documentAsText, documentSheetHtml, fillCaseDocuments, formatRrnValue, type AgentInput, type DocumentSettings } from '../src/renderer/caseDocuments.js';
 
 const agent: AgentInput = {
   name: '김노무', phone: '010-1111-2222', rrn: '9510191853511',
@@ -89,5 +89,59 @@ describe('서식 자동 작성', () => {
     }));
     expect(injected).not.toContain('<script>bad</script>');
     expect(injected).toContain('&lt;script&gt;bad&lt;/script&gt;');
+  });
+});
+
+describe('사무소가 고친 서식', () => {
+  const victim = { name: '김도현', phone: '010-2345-6789', rrn: '7203151234567', address: '경남 창원시 성산구 중앙대로 100' };
+  const agent: AgentInput = {
+    name: '김노무', phone: '010-1111-2222', rrn: '9510191853511',
+    address: '서울 구로구 시흥대로 557 2층', officeName: '노동법률사무소 예시',
+    officePhone: '02-000-0000', officeFax: '0303-000-0000'
+  };
+
+  it('문구를 바꾸고 안 쓰는 칸을 숨긴다', () => {
+    const base = fillCaseDocuments({ victim, agent, comwelBranch: '창원지사' });
+    const target = base[0]!;
+    const hiddenLabel = target.sections[0]!.fields[0]!.label;
+    const settings: DocumentSettings = {
+      overrides: {
+        [target.id]: { title: '제증명 신청(사무소)', submitTo: '창원지사 접수담당 귀하', hiddenFields: [hiddenLabel], labels: { 성명: '재해자 성명' } }
+      }
+    };
+    const edited = fillCaseDocuments({ victim, agent, comwelBranch: '창원지사' }, settings)[0]!;
+    expect(edited.title).toBe('제증명 신청(사무소)');
+    expect(edited.submitTo).toBe('창원지사 접수담당 귀하');
+    expect(edited.sections.flatMap((section) => section.fields).some((field) => field.label === hiddenLabel)).toBe(false);
+    expect(edited.sections.flatMap((section) => section.fields).some((field) => field.label === '재해자 성명')).toBe(true);
+    // 다른 서식은 건드리지 않는다.
+    expect(fillCaseDocuments({ victim, agent, comwelBranch: '창원지사' }, settings)[1]!.title).toBe(base[1]!.title);
+  });
+
+  it('새로 만든 서식을 사건 값으로 채운다', () => {
+    const settings: DocumentSettings = {
+      custom: [{
+        id: 'office-1', title: '사업장 확인 요청서', formNumber: '사무소 서식 1호', submitTo: '사업주 귀하',
+        sections: [{
+          heading: '요청 내용',
+          fields: [
+            { label: '재해자', source: 'victimName' },
+            { label: '관할', source: 'comwelBranch' },
+            { label: '요청일', source: 'today' },
+            { label: '요청 사항', source: 'text', text: '근무이력 확인서를 발급해 주시기 바랍니다.' }
+          ]
+        }]
+      }]
+    };
+    const documents = fillCaseDocuments({ victim, agent, comwelBranch: '창원지사' }, settings);
+    const custom = documents.at(-1)!;
+    expect(custom.title).toBe('사업장 확인 요청서');
+    const values = custom.sections[0]!.fields.map((field) => field.value);
+    expect(values).toContain('김도현');
+    expect(values).toContain('창원지사');
+    expect(values).toContain('근무이력 확인서를 발급해 주시기 바랍니다.');
+    expect(custom.missing).toHaveLength(0);
+    // 뽑는 종이에도 함께 들어간다.
+    expect(documentSheetHtml(documents)).toContain('사업장 확인 요청서');
   });
 });

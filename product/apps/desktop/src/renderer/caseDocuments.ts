@@ -25,6 +25,47 @@ export type DocumentInput = {
   comwelBranch: string;
 };
 
+/**
+ * 사무소가 서식을 고치거나 새로 만들 때 쓰는 자리표시자.
+ * 새 서식의 칸은 「무엇을 넣을 자리인가」로 정의한다. 값을 손으로 적어 두면
+ * 사건마다 다시 고쳐야 하고, 결국 아무도 안 쓰게 된다.
+ */
+export const DOCUMENT_SOURCES = {
+  text: '고정 문구',
+  victimName: '재해자 성명',
+  victimRrn: '재해자 주민등록번호',
+  victimBirth: '재해자 생년월일',
+  victimAddress: '재해자 주소',
+  victimPhone: '재해자 연락처',
+  agentName: '대리인 성명',
+  agentRrn: '대리인 주민등록번호',
+  agentAddress: '대리인 주소(사무소)',
+  agentPhone: '대리인 연락처',
+  officeName: '사무소 이름',
+  officeFax: '사무소 팩스',
+  comwelBranch: '근로복지공단 관할',
+  today: '오늘 날짜'
+} as const;
+export type DocumentSource = keyof typeof DOCUMENT_SOURCES;
+
+/** 기본 서식에 대한 사무소의 수정. 제목·근거·제출처 문구와 숨긴 칸을 담는다. */
+export type DocumentOverride = {
+  title?: string;
+  formNumber?: string;
+  submitTo?: string;
+  hiddenFields?: string[];
+  labels?: Record<string, string>;
+};
+/** 사무소가 새로 만든 서식. */
+export type CustomDocument = {
+  id: string;
+  title: string;
+  formNumber: string;
+  submitTo: string;
+  sections: { heading: string; fields: { label: string; source: DocumentSource; text?: string }[] }[];
+};
+export type DocumentSettings = { overrides?: Record<string, DocumentOverride>; custom?: CustomDocument[] };
+
 export type DocumentField = { label: string; value: string; missing?: boolean };
 export type DocumentSection = { heading: string; fields: DocumentField[] };
 export type FilledDocument = {
@@ -75,7 +116,7 @@ function fixed(label: string, value: string): DocumentField {
   return { label, value };
 }
 
-export function fillCaseDocuments(input: DocumentInput): FilledDocument[] {
+export function fillCaseDocuments(input: DocumentInput, settings: DocumentSettings = {}): FilledDocument[] {
   const { victim, agent, comwelBranch } = input;
   const victimRrn = formatRrnValue(victim.rrn);
   const agentRrn = formatRrnValue(agent.rrn);
@@ -341,6 +382,48 @@ export function fillCaseDocuments(input: DocumentInput): FilledDocument[] {
       missing: []
     }
   ];
+
+  // 사무소가 새로 만든 서식을 뒤에 붙인다.
+  const valueFor = (source: DocumentSource, text?: string): string => {
+    const map: Record<DocumentSource, string> = {
+      text: text ?? '', victimName: victim.name, victimRrn: victimRrn, victimBirth: victimBirth,
+      victimAddress: victim.address, victimPhone: victim.phone, agentName: agent.name, agentRrn: agentRrn,
+      agentAddress: agent.address, agentPhone: agent.phone, officeName: agent.officeName, officeFax: agent.officeFax,
+      comwelBranch: branch, today: date
+    };
+    return map[source] || MISSING;
+  };
+  for (const custom of settings.custom ?? []) {
+    documents.push({
+      id: custom.id, title: custom.title, formNumber: custom.formNumber, submitTo: custom.submitTo,
+      sections: custom.sections.map((section) => ({
+        heading: section.heading,
+        fields: section.fields.map((field) => {
+          const value = valueFor(field.source, field.text);
+          return { label: field.label, value, missing: value === MISSING };
+        })
+      })),
+      missing: []
+    });
+  }
+
+  // 사무소가 고친 문구와 숨긴 칸을 입힌다.
+  for (const document of documents) {
+    const override = settings.overrides?.[document.id];
+    if (!override) continue;
+    if (override.title) document.title = override.title;
+    if (override.formNumber) document.formNumber = override.formNumber;
+    if (override.submitTo) document.submitTo = override.submitTo;
+    const hidden = new Set(override.hiddenFields ?? []);
+    document.sections = document.sections
+      .map((section) => ({
+        heading: section.heading,
+        fields: section.fields
+          .filter((field) => !hidden.has(field.label))
+          .map((field) => ({ ...field, label: override.labels?.[field.label] ?? field.label }))
+      }))
+      .filter((section) => section.fields.length > 0);
+  }
 
   for (const document of documents) {
     document.missing = [...new Set(

@@ -7,7 +7,7 @@ import { archiveIssueChecklist, archiveIssueRules, caseProcessFor, caseStageInde
 import { requestApi } from './api.js';
 import { VWorldMap, type BannerSpot } from './VWorldMap.js';
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
-import { documentAsText, documentSheetHtml, fillCaseDocuments, type AgentInput, type FilledDocument } from './caseDocuments.js';
+import { documentAsText, documentSheetHtml, fillCaseDocuments, type AgentInput, type DocumentSettings, type FilledDocument } from './caseDocuments.js';
 
 type Role='owner'|'staff'|'reviewer';
 type Inquiry={inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;consultation_note?:string;source:string;occupation_hint?:string;disease_hint?:string;owner?:string;created_at:string;status:string};
@@ -314,7 +314,7 @@ function CaseDocuments({data,role}:{data:any;role:Role}){
 
   const[loaded,setLoaded]=useState(false);const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
 
-  const[agentOpen,setAgentOpen]=useState(false);const[copied,setCopied]=useState('');
+  const[agentOpen,setAgentOpen]=useState(false);const[copied,setCopied]=useState('');const[settings,setSettings]=useState<DocumentSettings>({});
 
   const load=async()=>{
 
@@ -345,6 +345,8 @@ function CaseDocuments({data,role}:{data:any;role:Role}){
   };
 
   useEffect(()=>{setLoaded(false);setVictim({rrn:'',address:''});setMessage('');void load()},[data.case_id,role]);
+  // 사무소가 설정에서 고친 서식 문구·숨긴 칸과 새로 만든 서식을 함께 읽는다.
+  useEffect(()=>{let alive=true;requestApi<{settings:DocumentSettings}>('documentSettings').then(result=>{if(alive)setSettings(result.settings??{})}).catch(()=>{});return()=>{alive=false}},[]);
 
   const saveAgent=async()=>{
 
@@ -375,7 +377,7 @@ function CaseDocuments({data,role}:{data:any;role:Role}){
   const printSheets=async(list:FilledDocument[])=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.printDocument(sheetFor(list));setMessage(result.printed?'인쇄를 보냈습니다. 복합기에서 확인해 주세요.':`인쇄하지 못했습니다 — ${result.reason??'알 수 없는 이유'}`)}catch(e){setMessage((e as Error).message)}finally{setBusy(false)}};
   if(role!=='owner')return <section className="surface case-documents locked"><div className="protected-lock-state"><LockKeyhole/><div><h2>서류 자동 작성</h2><p>주민등록번호가 들어가는 서식이라 운영자 계정에서만 엽니다.</p></div><span>B1 잠김</span></div></section>;
 
-  const documents=loaded?fillCaseDocuments({victim:{name:visibleName(data),phone:visiblePhone(data),rrn:victim.rrn,address:victim.address},agent,comwelBranch:String(data.facts?.comwelBranch??'')}):[];
+  const documents=loaded?fillCaseDocuments({victim:{name:visibleName(data),phone:visiblePhone(data),rrn:victim.rrn,address:victim.address},agent,comwelBranch:String(data.facts?.comwelBranch??'')},settings):[];
 
   const agentField=(key:keyof AgentInput,label:string,placeholder:string)=><label key={key}><span>{label}</span><input value={agent[key]} onChange={event=>setAgent(current=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>;
 

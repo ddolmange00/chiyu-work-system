@@ -903,6 +903,59 @@ class SqliteLocalVault implements LocalVault {
   }
 
   /** 일정 고치기. 반복 회차를 열어 고쳐도 규칙 한 줄(원본)을 고친다 — 회차만 따로 고치면 규칙과 어긋난다. */
+  /**
+   * 서류 서식 설정 — 사무소가 고친 문구·숨긴 칸과 새로 만든 서식.
+   * 값이 아니라 「어떤 값을 넣을 자리인가」만 담으므로 개인정보가 아니다.
+   * 표를 새로 만들지 않고 local_meta 한 줄에 둔다.
+   */
+  private documentSettings(): Record<string, unknown> {
+    const row = this.db.prepare("SELECT value FROM local_meta WHERE key='document_settings'").get() as Record<string, unknown> | undefined;
+    return { settings: parseJson<Record<string, unknown>>(row?.value, { overrides: {}, custom: [] }) };
+  }
+
+  private saveDocumentSettings(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const overridesInput = objectValue(body.overrides);
+    const overrides: Record<string, unknown> = {};
+    for (const [id, value] of Object.entries(overridesInput)) {
+      const patch = objectValue(value);
+      const hidden = Array.isArray(patch.hiddenFields) ? patch.hiddenFields.map((item) => String(item).slice(0, 200)) : [];
+      const labels: Record<string, string> = {};
+      for (const [from, to] of Object.entries(objectValue(patch.labels))) labels[String(from).slice(0, 200)] = String(to).slice(0, 200);
+      overrides[String(id).slice(0, 120)] = {
+        title: optionalString(patch.title, 200), formNumber: optionalString(patch.formNumber, 200),
+        submitTo: optionalString(patch.submitTo, 200), hiddenFields: hidden, labels
+      };
+    }
+    const custom = (Array.isArray(body.custom) ? body.custom : []).map((entry) => {
+      const item = objectValue(entry);
+      const sections = (Array.isArray(item.sections) ? item.sections : []).map((sectionValue) => {
+        const section = objectValue(sectionValue);
+        const fields = (Array.isArray(section.fields) ? section.fields : []).map((fieldValue) => {
+          const field = objectValue(fieldValue);
+          return {
+            label: requiredString(field.label, '칸 이름', 200),
+            source: requiredString(field.source, '칸에 넣을 값', 40),
+            text: optionalString(field.text, 500)
+          };
+        });
+        if (!fields.length) throw new LocalVaultError('VALIDATION_FAILED', '서식의 절에는 칸이 하나 이상 있어야 합니다.');
+        return { heading: requiredString(section.heading, '절 이름', 200), fields };
+      });
+      if (!sections.length) throw new LocalVaultError('VALIDATION_FAILED', '서식에는 절이 하나 이상 있어야 합니다.');
+      return {
+        id: requiredString(item.id, '서식 ID', 120), title: requiredString(item.title, '서식 이름', 200),
+        formNumber: optionalString(item.formNumber, 200) ?? '', submitTo: optionalString(item.submitTo, 200) ?? '', sections
+      };
+    });
+    const settings = { overrides, custom };
+    this.transaction(() => {
+      this.db.prepare("INSERT INTO local_meta(key,value) VALUES('document_settings',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(settings));
+      this.audit('document_settings.saved', 'document_settings', 'office');
+    });
+    return { saved: true, settings };
+  }
+
   private updateCalendarEvent(payload: Record<string, unknown>): Record<string, unknown> {
     const id = requiredString(payload.id, '일정 ID').split('@')[0]!;
     const body = objectValue(payload.body);
@@ -1585,6 +1638,8 @@ class SqliteLocalVault implements LocalVault {
       case 'createCalendarEvent': return this.createCalendarEvent(payload);
       case 'cancelCalendarEvent': return this.cancelCalendarEvent(payload);
       case 'updateCalendarEvent': return this.updateCalendarEvent(payload);
+      case 'documentSettings': return this.documentSettings();
+      case 'saveDocumentSettings': return this.saveDocumentSettings(payload);
       case 'deadlines': return this.deadlines();
       case 'archive': return this.archiveResponse(payload);
       case 'archiveAnalytics': return this.archiveResponse({ ...payload, limit: 1, offset: 0 }).facets;

@@ -537,3 +537,56 @@ textarea { padding: var(--s2) var(--s3); line-height: 1.6; resize: vertical; }
 }
 .professional-desk .agenda-actions button:hover { border-color: var(--line); color: var(--ink); background: var(--surface); }
 .professional-desk .agenda-actions svg { width: 14px; height: 14px; }
+
+/* ── ⑧ 서류 서식 관리 ─────────────────────────────────────────
+   설정에서 서식 문구를 고치고 칸을 숨기고 새 서식을 만든다(2026-09-08).
+   칸이 많아 한 줄에 여러 개를 놓되, 값 종류는 넉넉히 보여야 고를 수 있다. */
+.professional-desk .document-field-list {
+  display: grid;
+  gap: var(--s3);
+  padding: 0 var(--s4) var(--s4);
+}
+.professional-desk .document-field-list > div > b {
+  display: block;
+  margin-bottom: var(--s2);
+  color: var(--accent-strong);
+  font-size: var(--t-micro);
+}
+.professional-desk .document-field-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s1);
+}
+.professional-desk .document-field-row input[type='checkbox'] { width: 15px; height: 15px; min-height: 0; }
+.professional-desk .document-section-editor {
+  display: grid;
+  gap: var(--s2);
+  margin: 0 var(--s4) var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface-sunk);
+}
+.professional-desk .document-heading-field > span { margin-bottom: var(--s1); }
+.professional-desk .document-custom-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 200px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+}
+.professional-desk .document-custom-field > button {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: var(--surface);
+  cursor: pointer;
+}
+.professional-desk .document-custom-field > button:hover { border-color: var(--danger); color: var(--danger); }
+.professional-desk .document-library > .section-head { padding: var(--s4); }
