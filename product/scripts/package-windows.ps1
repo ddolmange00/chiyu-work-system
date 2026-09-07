@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param()
+param([switch]$ReuseVerifiedArchive)
 
 $ErrorActionPreference = 'Stop'
 $ProductRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -19,12 +19,25 @@ function Copy-RuntimeModule([string]$ModuleName, [string]$SourcePath, [string]$N
   $PhysicalSource = if ($SourceItem.Target) { $SourceItem.Target } else { $SourceItem.FullName }
   $PhysicalSource = (Resolve-Path -LiteralPath $PhysicalSource).Path
   $Destination = Join-Path $NodeModulesRoot $ModuleName
+  New-Item -ItemType Directory -Path (Split-Path -Parent $Destination) -Force | Out-Null
   Copy-Item -LiteralPath $PhysicalSource -Destination $Destination -Recurse
+}
+
+function Copy-WorkspaceRuntimeModule([string]$ModuleName, [string]$SourcePath, [string]$NodeModulesRoot) {
+  $SourceItem = Get-Item -LiteralPath $SourcePath
+  $PhysicalSource = if ($SourceItem.Target) { $SourceItem.Target } else { $SourceItem.FullName }
+  $PhysicalSource = (Resolve-Path -LiteralPath $PhysicalSource).Path
+  $Destination = Join-Path $NodeModulesRoot $ModuleName
+  New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+  Copy-Item -LiteralPath (Join-Path $PhysicalSource 'package.json') -Destination $Destination
+  Copy-Item -LiteralPath (Join-Path $PhysicalSource 'src') -Destination $Destination -Recurse
+  $Dist = Join-Path $PhysicalSource 'dist'
+  if (Test-Path -LiteralPath $Dist) { Copy-Item -LiteralPath $Dist -Destination $Destination -Recurse }
 }
 
 Set-Location -LiteralPath $ProductRoot
 try {
-  Invoke-Checked 'pnpm.cmd' @('archive:local:build')
+  if (-not $ReuseVerifiedArchive) { Invoke-Checked 'pnpm.cmd' @('archive:local:build') }
   Invoke-Checked 'pnpm.cmd' @('archive:local:verify')
   Invoke-Checked 'pnpm.cmd' @('build')
   # 설치본을 만들기 전에 앱이 실제로 열리는지 확인한다. 시작 경로 결함은 테스트가 잡지 못한다.
@@ -45,11 +58,18 @@ try {
   $StagedPreload = Join-Path $AppRoot 'dist-main\preload'
   New-Item -ItemType Directory -Path $StagedMain -Force | Out-Null
   New-Item -ItemType Directory -Path $StagedPreload -Force | Out-Null
-  foreach ($MainFile in @('index.js','localCrypto.js','localVault.js','dataFolders.js','operatorVault.js')) {
+  foreach ($MainFile in @('index.js','localCrypto.js','localVault.js','dataFolders.js','operatorVault.js','marketingCredentials.js','marketingRuntime.js')) {
     Copy-Item -LiteralPath (Join-Path $DesktopRoot "dist-main\main\$MainFile") -Destination $StagedMain
   }
   Copy-Item -LiteralPath (Join-Path $DesktopRoot 'dist-main\preload\index.js') -Destination $StagedPreload
   Copy-Item -LiteralPath (Join-Path $DesktopRoot 'dist-renderer') -Destination $AppRoot -Recurse
+  $MarketingRoot = Join-Path $AppRoot 'marketing'
+  New-Item -ItemType Directory -Path $MarketingRoot -Force | Out-Null
+  Copy-Item -LiteralPath (Join-Path $DesktopRoot 'marketing\engine') -Destination $MarketingRoot -Recurse
+  Copy-Item -LiteralPath (Join-Path $DesktopRoot 'marketing\frontend') -Destination $MarketingRoot -Recurse
+  Copy-Item -LiteralPath (Join-Path $ProductRoot '.runtime\marketing-python') -Destination (Join-Path $MarketingRoot '.venv') -Recurse
+  $MarketingPython = Join-Path $MarketingRoot '.venv\Scripts\python.exe'
+  Invoke-Checked $MarketingPython @('-c','import numpy, openpyxl, pandas, requests')
   # electron-builder의 --prepackaged 경로에는 pnpm 의존성이 자동 포함되지 않는다.
   # 메인 프로세스가 창 생성 전에 불러오는 Vault 암호화 모듈과 직접 의존성을 명시적으로 동봉한다.
   $RuntimeNodeModules = Join-Path $AppRoot 'node_modules'
@@ -58,13 +78,35 @@ try {
   $SodiumRuntime = Join-Path ((Get-Item -LiteralPath $SodiumWrapper).Target) '..\libsodium-sumo'
   Copy-RuntimeModule 'libsodium-wrappers-sumo' $SodiumWrapper $RuntimeNodeModules
   Copy-RuntimeModule 'libsodium-sumo' $SodiumRuntime $RuntimeNodeModules
+  foreach ($WorkspaceModule in @('archive-query','case-forms','case-workbook')) {
+    Copy-WorkspaceRuntimeModule "@chiyu/$WorkspaceModule" (Join-Path $DesktopRoot "node_modules\@chiyu\$WorkspaceModule") $RuntimeNodeModules
+  }
+  # archive-query 의 개발 진입점은 TypeScript 원문이다. 설치본 node_modules 에서는
+  # TypeScript 실행을 기대하지 않고, 바로 앞 build 가 만든 CommonJS 를 진입점으로 쓴다.
+  $ArchiveRuntimePackagePath = Join-Path $RuntimeNodeModules '@chiyu\archive-query\package.json'
+  @{
+    name = '@chiyu/archive-query'
+    private = $true
+    main = './dist/src/index.js'
+    exports = @{ '.' = './dist/src/index.js' }
+  } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ArchiveRuntimePackagePath -Encoding utf8
+  $XlsxRuntime = Join-Path $ProductRoot 'packages\case-workbook\node_modules\xlsx'
+  Copy-RuntimeModule 'xlsx' $XlsxRuntime $RuntimeNodeModules
   $ArchiveRoot = Join-Path $Stage 'resources\archive'
   New-Item -ItemType Directory -Path $ArchiveRoot -Force | Out-Null
   Copy-Item -LiteralPath (Join-Path $ProductRoot '.runtime\local\public-archive.sqlite3') -Destination (Join-Path $ArchiveRoot 'public-archive.sqlite3')
   foreach ($Required in @(
     (Join-Path $ArchiveRoot 'public-archive.sqlite3'),
     (Join-Path $AppRoot 'dist-main\main\localVault.js'),
-    (Join-Path $AppRoot 'dist-main\main\localCrypto.js')
+    (Join-Path $AppRoot 'dist-main\main\localCrypto.js'),
+    (Join-Path $AppRoot 'dist-main\main\marketingRuntime.js'),
+    (Join-Path $RuntimeNodeModules '@chiyu\archive-query\package.json'),
+    (Join-Path $RuntimeNodeModules '@chiyu\case-forms\package.json'),
+    (Join-Path $RuntimeNodeModules '@chiyu\case-workbook\package.json'),
+    (Join-Path $RuntimeNodeModules 'xlsx\package.json'),
+    (Join-Path $MarketingRoot 'engine\console_server.py'),
+    (Join-Path $MarketingRoot 'frontend\index.html'),
+    (Join-Path $MarketingRoot '.venv\Scripts\python.exe')
   )) {
     if (-not (Test-Path -LiteralPath $Required)) { throw "설치 리소스 누락: $Required" }
   }

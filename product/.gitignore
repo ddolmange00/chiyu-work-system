@@ -2,3 +2,8 @@
 apps/desktop/release/
 node_modules/
 backups/
+apps/desktop/marketing/**/__pycache__/
+apps/desktop/marketing/**/*.pyc
+# 마케팅 엔진 실행 산출물·공공데이터 원본. 실행하면 다시 생기고, 데모 숫자가 섞일 수 있어 담지 않는다.
+apps/desktop/marketing/engine/output/
+apps/desktop/marketing/engine/data.go/

@@ -1,0 +1,652 @@
+"""광고 키워드 등록 (#015 2단계) — **돈이 나가는 유일한 모듈이다.**
+
+이 파일을 고칠 때는 아래를 먼저 읽는다.
+
+    이 도구의 다른 모든 모듈은 틀려도 숫자가 이상해질 뿐이다.
+    이 모듈만 **틀리면 돈이 나가고, 되돌릴 수 없다.**
+
+그래서 기본값이 전부 '안 나가는 쪽'이다.
+  · `plan()` 은 아무것도 등록하지 않는다. 계획만 돌려준다
+  · `push()` 는 `confirm=True` 없이는 아무것도 하지 않는다
+  · `confirm=True` 라도 **계정 진단을 통과하지 못하면 거부**한다 — `remove()` 도 같다
+  · 등록되는 키워드는 전부 **일시중지(userLock=True)** 상태다
+  · 일예산이 **꺼져 있거나 없으면** (네이버 API에서 무제한을 뜻함) 그 광고그룹은 거부한다
+  · 금액 한도(`max_bid`·`max_month_cost`)는 호출자가 **완화할 수 없다** — `plan()` 은
+    상한을 넘는 값을 모듈 상수로 되죄고, `push()` 는 `plan_result` 를 신뢰하지 않고
+    모듈 상수로 다시 검사한다
+
+🔴 이 키는 치유 계정이 아니다 (2026-08-21 실측)
+    CUSTOMER_ID 2497549
+      캠페인 : 보호 파워 PC/MO(WEB_SITE, PAUSED) · 보호 쇼핑 PC/MO(SHOPPING, ELIGIBLE)
+      키워드 : 성형관리 · 성형준비물 · 안면가리개 · 안면보호구 (46개)
+    **운영 등록은 사무소 계정 키로 바꾼 뒤에만 한다.** 금액 상한으로 해결되는
+    문제가 아니다 — 랜딩 페이지가 아예 다른 사업이다.
+
+    ℹ️ 사무소 명의 광고계정은 **이미 있다**(2026-08-21 확인). 개설이 아니라
+       키 발급과 `.env` 교체만 남았다. 교체 후에는 `CHIYU_AD_CUSTOMER_ID` 를
+       넣어 두면 명시 승인 없이 통과한다.
+
+✅ 쓰기 경로는 실제 호출로 검증됐다 (2026-08-21, 위 계정에 명시 승인 테스트)
+    등록 1건 → 상태 확인 → 삭제 → 계정 원상복구(46개)까지 왕복 확인했다.
+      bidAmt 120 (최소노출입찰가) · useGroupBidAmt False
+      userLock True · status PAUSED · statusReason KEYWORD_UNDER_REVIEW
+    즉 **일시중지로 들어가는 것**과 **되돌릴 수 있다는 것**이 실측으로 확인됐다.
+
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from .paths import output_dir
+
+# ── 한도. 전부 '넘으면 중단'이지 '잘라서 진행'이 아니다 ────────────────────
+MAX_KEYWORDS = 20          # 한 번에 등록할 키워드 수
+# 입찰가 절대 상한(원). 최소노출입찰가를 쓰되 이보다 크면 제외한다.
+#
+# 🔴 처음에 500원으로 잡았다가 고쳤다 (2026-08-21). `actions.CHEAP_BID`(저가 묶음
+#    렌즈의 기준)를 그대로 가져다 쓴 것이 실수였다. 그 값은 "싼 축인가"를 보는
+#    기준이지 **등록 가능 여부의 기준이 아니다.** 실제로 사용자가 키워드를 골랐더니
+#    "진입가 1,450원 > 상한 500원"으로 걸러져 **등록할 것이 없다**고 나왔다.
+#
+#    실측 (광고 후보 97개의 진입가 분포)
+#      최소 70 / 25% 1,450 / 중앙 2,910 / 75% 4,860 / 90% 9,828 / 최대 17,220
+#
+#    | 상한 | 통과 | 상위 20개를 다 켰을 때 월최대비용 |
+#    |---:|---:|---:|
+#    | 500원 | 15개(15%) | 900원 |
+#    | 3,000원 | 54개(56%) | 34,300원 |
+#    | 5,000원 | 76개(78%) | 334,700원 ← MAX_MONTH_COST 초과 |
+#
+#    3,000원이면 **절반 이상이 통과하면서도** 상위 20개를 전부 켜도 월 상한 안에 든다.
+#    돈을 실제로 막는 것은 MAX_MONTH_COST 이고, 이 값은 **오타 방어용 2차 잠금**이다.
+# 🔴 이름에 DEFAULT_ 를 붙인 이유 (2026-08-23).
+#
+#    전에는 `MAX_BID` 였다. 이름이 "절대 상한"처럼 읽혀서, 코드 곳곳이
+#    **`.env` 를 반영한 실제 상한 대신 이 상수를 그대로 갖다 썼다.**
+#    같은 실수를 **네 번** 밟았다 — `plan()` 기본값, `/api/status`,
+#    `serve.py` 호출부, 그리고 `push()` 의 2차 검사. 마지막 것은
+#    사무소가 `.env` 로 10,000원까지 올려 놓고 등록을 눌렀는데
+#    *"입찰가 상한 3,000원을 넘습니다"* 로 막히는 형태로 나타났다.
+#
+#    이름을 바꾸면 남은 사용처가 **전부 NameError 로 드러난다.**
+#    실제 상한이 필요하면 `bid_ceiling()` 을 부를 것.
+DEFAULT_MAX_BID = 3_000
+
+
+_ENV_LOADED = False
+
+
+def _ensure_env() -> None:
+    """`.env` 를 한 번 읽어 둔다.
+
+    🔴 왜 필요한가 (2026-08-23). `load_dotenv` 는 `Settings.load()` 안에서만
+       불린다. 그런데 `bid_ceiling()` 은 `os.getenv` 를 직접 읽는다. 그래서
+       `Settings.load()` 보다 먼저 불리면 **`.env` 값을 못 보고 기본값을 준다.**
+
+       실제로 `serve.py` 의 `/api/status` 가 그 경로였다 — 화면에는 "최대
+       3,000원"이라고 뜨는데 실제 `plan()` 은 10,000원으로 계산한다.
+       방금 고친 "한 화면에서 두 숫자가 다른 말을 하는" 버그를 그대로 재현할
+       뻔했다. 상한을 읽는 곳에서 직접 보장한다.
+
+    `override=False` 라 이미 환경에 있는 값(테스트가 설정한 것 등)은 그대로 둔다.
+    """
+    global _ENV_LOADED
+    if _ENV_LOADED:
+        return
+    _ENV_LOADED = True
+    try:
+        from dotenv import load_dotenv
+
+        from .config import PROJECT_ROOT
+        load_dotenv(dotenv_path=PROJECT_ROOT / ".env", override=False)
+    except Exception:      # noqa: BLE001 — .env 가 없어도 기본값으로 돈다
+        pass
+
+
+def bid_ceiling() -> int:
+    """입찰가 절대 상한. `.env` 의 `CHIYU_MAX_BID` 로 **올릴 수 있다.**
+
+    🔴 CRIT-3 은 그대로다. 막은 것은 **요청 바디가 스스로 한도를 푸는 것**이었다
+       (웹에서 온 값은 못 믿는다). `.env` 는 다르다 — 사무소가 파일을 열어
+       직접 적은 값이고, `CHIYU_AD_CUSTOMER_ID` 와 같은 급이다.
+
+    왜 필요해졌나 (2026-08-23). 화면의 '입찰가 상한'에 5,000원을 넣었는데
+    `plan()` 이 조용히 3,000원으로 깎았다. 그래서 `폐암산재신청`(3,300원)이
+    "상한 3,000원 초과"로 걸러지면서, 화면에는 "상한(5,000원)을 넘었습니다"
+    라고 떴다. **한 화면에서 두 숫자가 서로 다른 말을 했다.**
+
+    올리실 때 함께 보실 것 (광고 후보 97개 실측, 2026-08-21)
+        3,000원  54개 통과 · 상위 20개 전부 켜면 월 34,300원
+        5,000원  76개 통과 · 상위 20개 전부 켜면 월 334,700원
+    5,000원으로 올리면 **월 상한(`MAX_MONTH_COST`)에 먼저 걸린다.** 그게 정상이다 —
+    실제로 돈을 막는 것은 월 상한이고 이 값은 오타 방어용 2차 잠금이다.
+    """
+    _ensure_env()
+    raw = os.getenv("CHIYU_MAX_BID", "").strip()
+    if not raw:
+        return DEFAULT_MAX_BID
+    try:
+        v = int(raw)
+    except ValueError:
+        return DEFAULT_MAX_BID
+    # 음수·0 은 무시한다. "0 이면 무제한" 같은 해석은 두지 않는다.
+    return v if v > 0 else DEFAULT_MAX_BID
+MAX_DAILY_BUDGET = 10_000  # 대상 광고그룹의 일예산이 이보다 크면 거부
+# 기본값이다. 실제 상한은 `month_ceiling()` 이 정한다 (위 주석 참조).
+DEFAULT_MAX_MONTH_COST = 100_000
+
+
+def month_ceiling() -> int:
+    """예상 월 최대비용 상한. `.env` 의 `CHIYU_MAX_MONTH_COST` 로 올릴 수 있다.
+
+    🔴 `bid_ceiling()` 과 짝이다. **입찰가 상한만 올리면 소용이 없다** —
+       `push()` 가 이 값으로 다시 막기 때문이다. 실제로 그렇게 만들어 놓고
+       "상한을 올렸는데 왜 안 되지"가 될 뻔했다 (2026-08-23).
+
+    ⚠️ 이 숫자는 **실제 예상 지출이 아니라 이론상 최대치**다.
+       "이 검색어를 검색한 사람이 **전부** 광고를 누른다면"을 가정한 값이라
+       현실에서는 한참 아래로 나온다. 그래서 이 값을 실제 월 예산과 같게
+       맞추면 지나치게 죈다. 실제 지출을 막는 것은 **광고관리자의 일예산**이고,
+       이 값은 "말도 안 되는 조합을 통째로 거부"하는 자리다.
+    """
+    _ensure_env()
+    raw = os.getenv("CHIYU_MAX_MONTH_COST", "").strip()
+    if not raw:
+        return DEFAULT_MAX_MONTH_COST
+    try:
+        v = int(raw)
+    except ValueError:
+        return DEFAULT_MAX_MONTH_COST
+    return v if v > 0 else DEFAULT_MAX_MONTH_COST
+
+# 🔴 **허용 목록**으로 간다 (2026-08-21 변경). 전에는 금지 목록이었다.
+#
+#    금지 목록의 문제 — 사용자가 파워컨텐츠 캠페인을 만들자 그것이 **금지 목록에 없어서
+#    등록 대상이 될 수 있는 상태**가 됐다. 파워링크 기준으로 뽑은 입찰가를
+#    파워컨텐츠 그룹에 넣으면 값의 의미가 다르다.
+#    네이버가 새 캠페인 유형을 추가할 때마다 우리가 따라가야 하는 구조는 안전하지 않다.
+#
+#    이 도구가 다루는 것은 **파워링크(WEB_SITE) 하나뿐**이다. 나머지는 전부 거부한다.
+#      SHOPPING       상품 피드 기반. 키워드 개념이 다르다
+#      POWER_CONTENTS 콘텐츠(블로그) 노출. 입찰 체계가 별도다
+#      BRAND_SEARCH   브랜드 검색. 정액제
+#      PLACE          지역 노출. 이 사무소는 전국이 시장이라 애초에 안 맞는다
+ALLOWED_CAMPAIGN_TP = ("WEB_SITE",)
+
+# 계정이 '산재 사무소의 것'으로 보이는지 판단할 때 쓰는 말.
+CHIYU_SIGNS = ("산재", "노무사", "근로복지", "휴업급여", "장해", "산업재해", "치유")
+
+LOG = output_dir() / "광고등록_로그.jsonl"
+
+
+class GuardFailed(RuntimeError):
+    """계정·한도 검사에 걸렸다. 이 예외가 나면 아무것도 등록되지 않은 상태다."""
+
+
+# ── 1) 계정 진단 — 안전장치 7번 ──────────────────────────────────────────
+# 기존 키워드 중 산재 관련이 이 비율 미만이면 **다른 업종 계정**으로 본다.
+#
+# 🔴 왜 `any()` 로는 안 되는가 (2026-08-23 실측).
+#    .env 의 키가 가리키던 계정은 성형·보호구 쇼핑몰이었다 —
+#    캠페인이 `보호 파워 PC`·`보호 쇼핑`, 키워드가 `성형관리`·`안면가리개`·
+#    `코보호대` 였다. 그런데 그중 **`공상산재차이` 한 건**이 섞여 있었고,
+#    `any(sign in blob)` 이 그 하나에 걸려 `산재계정처럼보임=True` 를 냈다.
+#    그 결과 "다른 업종의 계정으로 보입니다" 경고 문장이 **통째로 꺼졌다.**
+#    47개 중 1개(2%)를 근거로 남의 계정을 우리 계정처럼 표시한 셈이다.
+#
+#    이 값이 관문은 아니다(관문은 `CHIYU_AD_CUSTOMER_ID` 다). 하지만
+#    **경고를 끄는 스위치**라서, 틀리면 사람이 확인할 마지막 신호가 사라진다.
+MIN_CHIYU_RATIO = 0.20
+MIN_CHIYU_HITS = 3
+
+
+def _looks_chiyu(names: list[str], kws: list[str]) -> tuple[bool, int]:
+    """산재 계정처럼 보이는가. **한 건으로는 인정하지 않는다.**
+
+    Returns: (판정, 산재 관련 키워드 수)
+    """
+    hits = sum(1 for k in kws if any(s in k for s in CHIYU_SIGNS))
+    # 캠페인 이름 자체가 산재를 말하면 그것만으로도 인정한다.
+    if any(s in n for n in names for s in CHIYU_SIGNS):
+        return True, hits
+    if not kws:
+        # 빈 계정은 "아니다"로 둔다. 판단할 근거가 없는 것을 통과로 읽으면 안 된다.
+        return False, 0
+    return (hits >= MIN_CHIYU_HITS and hits / len(kws) >= MIN_CHIYU_RATIO), hits
+
+
+def diagnose(client, allow_account: str | None = None) -> dict:
+    """이 키가 **누구의 계정**을 가리키는지 확인한다.
+
+    판정 근거를 두 가지로 둔다.
+      ① `.env` 의 `CHIYU_AD_CUSTOMER_ID` 와 일치하는가 — 가장 확실하다
+      ② 기존 키워드에 산재 관련 말이 있는가 — ①이 없을 때의 차선
+
+    ②만으로 통과시키지 않는다. **빈 계정도 ②를 통과**해 버리기 때문이다.
+    """
+    expected = os.getenv("CHIYU_AD_CUSTOMER_ID", "").strip()
+    actual = str(getattr(client.settings, "customer_id", "") or "")
+
+    campaigns = client.campaigns()
+    names, kws, types = [], [], []
+    for cp in campaigns:
+        names.append(str(cp.get("name") or ""))
+        types.append(str(cp.get("campaignTp") or ""))
+        for ag in client.adgroups(cp.get("nccCampaignId")) or []:
+            for k in client.adgroup_keywords(ag.get("nccAdgroupId")) or []:
+                kws.append(str(k.get("keyword") or ""))
+
+    looks_chiyu, 산재수 = _looks_chiyu(names, kws)
+
+    # 🔴 명시적 승인. 관문을 '끄는' 옵션은 만들지 않았다 — 끄는 스위치는 언젠가
+    #    켜진 채로 남는다. 대신 **실제 CUSTOMER_ID 를 손으로 적어야만** 통과한다.
+    #    타이핑한 사람은 자기가 어느 계정에 쓰는지 반드시 알고 있다.
+    if allow_account:
+        ok = str(allow_account).strip() == actual
+        why = (f"명시적 승인({actual}). ⚠️ 치유 계정 검증을 건너뛴 상태입니다."
+               if ok else
+               f"승인값 {allow_account} 이 실제 계정 {actual} 과 다릅니다.")
+        return {
+            "customer_id": actual, "expected": expected or None,
+            "통과": ok, "사유": why, "명시승인": True,
+            "캠페인수": len(campaigns), "캠페인": names, "유형": types,
+            "기존키워드수": len(kws), "기존키워드샘플": kws[:8],
+            "산재계정처럼보임": looks_chiyu,
+        }
+
+    if expected:
+        ok = actual == expected
+        why = ("CHIYU_AD_CUSTOMER_ID 와 일치합니다." if ok else
+               f"CHIYU_AD_CUSTOMER_ID={expected} 인데 실제 키는 {actual} 입니다.")
+    else:
+        ok = False
+        why = ("CHIYU_AD_CUSTOMER_ID 가 .env 에 없습니다. "
+               "어느 계정이 맞는지 확정할 수 없으므로 등록을 거부합니다."
+               + ("" if looks_chiyu else
+                  f" 게다가 기존 키워드 {len(kws)}개 중 산재 관련은 {산재수}개뿐입니다"
+                  + (f"(캠페인: {', '.join(names[:3])}) " if names else " ")
+                  + "— 다른 업종의 계정으로 보입니다."))
+
+    return {
+        "customer_id": actual,
+        "expected": expected or None,
+        "통과": ok,
+        "사유": why,
+        "캠페인수": len(campaigns),
+        "캠페인": names,
+        "유형": types,
+        "기존키워드수": len(kws),
+        "기존키워드샘플": kws[:8],
+        "산재계정처럼보임": looks_chiyu,
+    }
+
+
+# ── 2) 대상 광고그룹 고르기 ──────────────────────────────────────────────
+def pick_adgroup(client, adgroup_id: str | None = None) -> dict:
+    """등록할 광고그룹. 지정이 없으면 조건에 맞는 것을 찾되, **만들지는 않는다.**
+
+    광고그룹 생성까지 자동화하면 실수했을 때 되돌릴 것이 늘어난다.
+    없으면 사무소가 광고관리자에서 직접 만들도록 안내한다.
+    """
+    skipped_tp: list[str] = []
+    쓸만: list[dict] = []
+    for cp in client.campaigns():
+        tp = str(cp.get("campaignTp") or "")
+        if tp not in ALLOWED_CAMPAIGN_TP:
+            skipped_tp.append(f"{cp.get('name')}({tp})")
+            continue
+        for ag in client.adgroups(cp.get("nccCampaignId")) or []:
+            if adgroup_id and ag.get("nccAdgroupId") != adgroup_id:
+                continue
+            # 🔴 CRIT-4 (2026-08-22). `useDailyBudget: false` 이거나 `dailyBudget`
+            #    이 없으면 네이버 API 에서는 **일예산 무제한**을 뜻한다. 그런데
+            #    `int(... or 0)` 로 0 취급하면 `0 > MAX_DAILY_BUDGET` 은 False라
+            #    가장 위험한(무제한) 광고그룹이 가장 깨끗하게 통과해 버린다.
+            #    ALLOWED_CAMPAIGN_TP(64행)와 같은 이유다 — **"모르면/없으면 거부"**.
+            #    명시적으로 예산이 켜져 있고 그 값이 상한 이내일 때만 통과시킨다.
+            use_budget = bool(ag.get("useDailyBudget"))
+            budget = int(ag.get("dailyBudget") or 0)
+            if not use_budget or budget <= 0:
+                raise GuardFailed(
+                    f"광고그룹 '{ag.get('name')}' 은 일예산이 꺼져 있거나(무제한) "
+                    "설정돼 있지 않습니다. 무제한 예산은 이 도구가 다루지 않습니다. "
+                    "광고관리자에서 일예산을 직접 켜고 상한 이내로 설정하세요.")
+            if budget > MAX_DAILY_BUDGET:
+                raise GuardFailed(
+                    f"광고그룹 '{ag.get('name')}' 의 일예산이 {budget:,}원으로 "
+                    f"상한 {MAX_DAILY_BUDGET:,}원을 넘습니다. "
+                    "남의 설정을 이 도구가 바꾸지 않습니다. 광고관리자에서 직접 낮추세요.")
+            쓸만.append({"campaign": cp, "adgroup": ag,
+                          "id": ag.get("nccAdgroupId"), "name": ag.get("name"),
+                          "daily_budget": budget,
+                          "pc_weight": ag.get("pcNetworkBidWeight"),
+                          "mobile_weight": ag.get("mobileNetworkBidWeight")})
+
+    if not 쓸만:
+        msg = ("등록할 수 있는 광고그룹이 없습니다. 이 도구는 **파워링크(WEB_SITE)** 에만 "
+               "등록합니다. 광고관리자에서 파워링크 캠페인과 광고그룹을 먼저 만들어 주세요.")
+        if skipped_tp:
+            msg += f" (건너뛴 캠페인: {', '.join(skipped_tp)})"
+        raise GuardFailed(msg)
+
+    # 🔴 **여럿이면 고르게 한다. 조용히 첫 번째를 쓰지 않는다** (2026-08-27).
+    #    사무소가 광고그룹을 PC 용·모바일 용 둘로 나눠 운영하기로 했다. 그러면
+    #    «첫 번째» 는 **PC 검색어를 모바일 그룹에 넣는 일**이 된다. 그것도
+    #    성공 메시지와 함께. 예전에는 그룹이 하나뿐이라 안전했을 뿐이다.
+    if len(쓸만) > 1 and not adgroup_id:
+        이름 = " · ".join(f"{g['name']}({g['id']})" for g in 쓸만)
+        raise GuardFailed(
+            f"등록할 수 있는 광고그룹이 {len(쓸만)}개입니다 — 어디에 넣을지 "
+            f"골라 주셔야 합니다. 아무거나 고르면 PC 검색어가 모바일 그룹에 "
+            f"들어가도 성공으로 보입니다. 후보: {이름}")
+    return 쓸만[0]
+
+
+def list_adgroups(client) -> list[dict]:
+    """등록 가능한 광고그룹 목록. 화면이 고르게 하려고 낸다.
+
+    `pick_adgroup()` 과 **같은 관문**을 지난 것만 나온다 — 화면에는 보이는데
+    누르면 거부당하는 일이 없어야 한다.
+    """
+    out = []
+    for cp in client.campaigns():
+        if str(cp.get("campaignTp") or "") not in ALLOWED_CAMPAIGN_TP:
+            continue
+        for ag in client.adgroups(cp.get("nccCampaignId")) or []:
+            use_budget = bool(ag.get("useDailyBudget"))
+            budget = int(ag.get("dailyBudget") or 0)
+            막힘 = ""
+            if not use_budget or budget <= 0:
+                막힘 = "일예산이 꺼져 있거나(무제한) 설정돼 있지 않습니다"
+            elif budget > MAX_DAILY_BUDGET:
+                막힘 = f"일예산 {budget:,}원이 상한 {MAX_DAILY_BUDGET:,}원을 넘습니다"
+            out.append({
+                "id": ag.get("nccAdgroupId"), "name": ag.get("name"),
+                "campaign": cp.get("name"), "daily_budget": budget,
+                "status": ag.get("status"),
+                "pc_weight": ag.get("pcNetworkBidWeight"),
+                "mobile_weight": ag.get("mobileNetworkBidWeight"),
+                "blocked": 막힘,
+            })
+    return out
+
+
+# ── 3) 등록 계획 — 여기까지는 절대 돈이 안 나간다 ────────────────────────
+def plan(adtbl, existing: list[str] | None = None,
+         max_keywords: int = MAX_KEYWORDS, max_bid: int | None = None,
+         max_month_cost: int | None = None) -> dict:
+    """무엇을 얼마에 등록할지 계산한다. **미리보기 전용이다.**
+
+    입찰가는 `최소노출입찰가`(진입가)를 쓴다. 예상CPC 는 1위 노출가라
+    그걸로 등록하면 예산이 며칠 만에 마른다 (#017).
+
+    🔴 CRIT-3 (2026-08-22). `max_bid`·`max_month_cost`·`max_keywords` 는
+    CLI 플래그·API 요청 바디에서 그대로 넘어온다. 검증: `max_bid=999999,
+    max_month_cost=10**9` 를 주면 17,220원짜리 입찰가도 `한도초과: False`로
+    통과했다 — 호출자가 자기 판정을 스스로 매기는 셈이다. 그래서 여기서는
+    파라미터가 **모듈 상한을 넘어서 완화할 수는 없고, 더 죄는 것만** 허용한다.
+    실제 지출 상한은 `push()` 가 이 값과 무관하게 모듈 상수로 다시 검사한다
+    (2차 방어, 아래 push() 참고).
+    """
+    # 🔴 기본값을 **상수가 아니라 함수**로 잡는다 (2026-08-23).
+    #    전에는 `max_bid: int = MAX_BID` 였다. 그러면 호출자가 생략했을 때
+    #    `.env` 로 올린 값이 무시되고 옛 상수가 쓰인다. 실제로 `serve.py` 가
+    #    `or adpush.MAX_MONTH_COST` 로 넘겨서, `.env` 에 100만원을 넣었는데도
+    #    "🔴 상한 100,000원 초과"가 떴다. **호출부가 실수할 수 없게** 만든다.
+    요청상한 = int(max_bid) if max_bid is not None else bid_ceiling()
+    max_bid = min(요청상한, bid_ceiling())
+    요청월상한 = int(max_month_cost) if max_month_cost is not None else month_ceiling()
+    max_month_cost = min(요청월상한, month_ceiling())
+    max_keywords = min(int(max_keywords), MAX_KEYWORDS)
+    if max_keywords < 1:
+        max_keywords = 0
+
+    have = {str(x).replace(" ", "") for x in (existing or [])}
+    rows, skipped = [], []
+
+    for _, r in adtbl.iterrows():
+        kw = str(r["키워드"])
+        if len(rows) >= max_keywords:
+            # LOW (2026-08-22). 이 검사를 append 뒤에 두면 `max_keywords=0`
+            # 일 때도 append 가 먼저 일어나 for 문 종료 시점에 1개가 남아
+            # 있었다. 등록 여부 판단 전에 먼저 막는다.
+            break
+        bid = int(r.get("진입가") or 0)
+        if kw.replace(" ", "") in have:
+            skipped.append({"키워드": kw, "사유": "이미 등록돼 있음"})
+            continue
+        if bid <= 0:
+            skipped.append({"키워드": kw, "사유": "진입가 없음"})
+            continue
+        if bid > max_bid:
+            skipped.append({"키워드": kw, "사유": f"진입가 {bid:,}원 > 상한 {max_bid:,}원"})
+            continue
+        # 🔴 HIGH (2026-08-22). `월최대비용` 이 없으면 `int(... or 0)` 이
+        # 0으로 채워 `month_cost: 0, 한도초과: False` 를 항상 만들어냈다 —
+        # 모르는 값을 "안전한 값"으로 취급한 것이다. 형제 검사인 `진입가`
+        # (바로 위)는 없으면 거부(닫힘)로 이미 처리돼 있는데 이 열만 열려
+        # 있었다. 모르면 건너뛴다 — "0원"과 "모름"을 구분한다.
+        month_cost_raw = r.get("월최대비용")
+        if month_cost_raw is None or (isinstance(month_cost_raw, float) and month_cost_raw != month_cost_raw):
+            skipped.append({"키워드": kw, "사유": "월최대비용 없음"})
+            continue
+        month_cost_val = int(month_cost_raw)
+        if month_cost_val <= 0:
+            skipped.append({"키워드": kw, "사유": "월최대비용 없음"})
+            continue
+        rows.append({
+            "키워드": kw,
+            "입찰가": bid,
+            "월검색": int(r.get("총검색량") or 0),
+            "월최대비용": month_cost_val,
+            "근거": f"월 {int(r.get('총검색량') or 0):,}회 검색 · 진입가 {bid:,}원",
+        })
+
+    month_cost = sum(x["월최대비용"] for x in rows)
+    over = month_cost > max_month_cost
+    return {
+        "rows": rows,
+        "skipped": skipped,
+        "n": len(rows),
+        "month_cost": month_cost,
+        "max_month_cost": max_month_cost,
+        # 🔴 **실제로 쓴** 상한을 돌려준다. 호출자가 요청값으로 안내 문구를
+        #    만들면 "상한(5,000원)을 넘었습니다" 옆에 "> 상한 3,000원"이
+        #    나란히 뜬다 — 실제로 그렇게 나갔다 (2026-08-23).
+        "max_bid": max_bid,
+        "요청상한": 요청상한,
+        "상한깎임": 요청상한 > max_bid,
+        "한도초과": over,
+        "요약": (f"{len(rows)}개 등록 예정 · 예상 월 최대 {month_cost:,}원"
+                 + (f" — 🔴 상한 {max_month_cost:,}원 초과" if over else "")),
+    }
+
+
+def _append_log(record: dict) -> None:
+    """로그 한 줄을 남긴다. push·remove 둘 다 쓴다 (중복 제거 목적일 뿐, 동작은 그대로다)."""
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+# ── 4) 실제 등록 ────────────────────────────────────────────────────────
+def push(client, adgroup_id: str, plan_result: dict, *,
+         confirm: bool = False, diag: dict | None = None) -> dict:
+    """계획을 실제로 등록한다. **일시중지 상태로 들어간다.**
+
+    `confirm=True` 가 없으면 아무 요청도 보내지 않는다. 기본값이 '안 나감'인 이유는
+    이 함수를 실수로 부르는 것이 이 프로젝트에서 유일하게 되돌릴 수 없는 사고이기 때문이다.
+    """
+    if not confirm:
+        return {"실행": False, "사유": "confirm=True 가 아닙니다. 아무것도 등록하지 않았습니다."}
+    if diag is None or not diag.get("통과"):
+        raise GuardFailed(
+            "계정 진단을 통과하지 못했습니다. " + (diag or {}).get("사유", "진단 결과가 없습니다."))
+
+    rows = plan_result.get("rows") or []
+    if not rows:
+        return {"실행": False, "사유": "등록할 키워드가 없습니다."}
+
+    # 🔴 CRIT-3(b) (2026-08-22). `plan_result` 는 호출자가 만든 dict 다 — API 를
+    # 거치지 않고 손으로 조립해서 넘길 수도 있다. 검증: `plan(max_bid=999999,
+    # max_month_cost=10**9)` 를 부르면 17,220원짜리 입찰가도 `한도초과: False`로
+    # 통과했다. `plan()` 을 고쳐도(위) `push()` 가 `plan_result["한도초과"]`
+    # (호출자 스스로의 판정)를 그대로 믿으면 방어선이 한 겹뿐이다. 그래서 여기서는
+    # `plan_result` 가 무엇을 주장하든 상관없이 **모듈 상수로 다시** 검사한다.
+    stated_cost = int(plan_result.get("month_cost") or 0)
+    actual_cost = sum(int(x.get("월최대비용") or 0) for x in rows)
+    월상한 = month_ceiling()
+    if stated_cost > 월상한 or actual_cost > 월상한:
+        raise GuardFailed(
+            f"예상 월 비용이 상한 {월상한:,}원을 넘습니다 "
+            f"(plan_result 보고값 {stated_cost:,}원 / 실계산 {actual_cost:,}원).")
+    입찰상한 = bid_ceiling()
+    bad_bids = [x for x in rows if not (0 < int(x.get("입찰가") or 0) <= 입찰상한)]
+    if bad_bids:
+        raise GuardFailed(
+            f"입찰가 상한 {입찰상한:,}원을 넘거나 0 이하인 키워드가 있습니다: "
+            + ", ".join(str(x.get("키워드")) for x in bad_bids[:5]))
+    if len(rows) > MAX_KEYWORDS:
+        raise GuardFailed(f"등록 개수 {len(rows)}개가 상한 {MAX_KEYWORDS}개를 넘습니다.")
+
+    body = [{
+        "nccAdgroupId": adgroup_id,
+        "keyword": x["키워드"],
+        "bidAmt": int(x["입찰가"]),
+        "useGroupBidAmt": False,
+        "userLock": True,          # ⭐ 안전장치 1 — 일시중지 상태로 등록
+    } for x in rows]
+
+    # 🔴 HIGH (2026-08-22). API 호출과 로그 기록 사이에 예외가 나면(응답 JSON
+    # 파싱 실패 등 — api.py 의 `response.json()` 은 무방비) 등록은 나갔는데
+    # 로그는 한 줄도 안 남는다. 그래서 **보내기 전에 '의도'를, 받은 뒤에
+    # '결과'를 따로** 남긴다. uuid 로 짝지어서 중간에 죽어도 무엇을
+    # 시도했는지는 로그에 남는다.
+    op_id = str(uuid.uuid4())
+    _append_log({
+        "시각": datetime.now().isoformat(timespec="seconds"),
+        "종류": "의도", "op_id": op_id,
+        "customer_id": diag.get("customer_id"),
+        "명시승인": bool(diag.get("명시승인")),
+        "adgroup": adgroup_id,
+        "등록예정수": len(rows),
+        "키워드": [x["키워드"] for x in rows],
+        "월최대비용": actual_cost,
+    })
+
+    created = client._request("POST", "/ncc/keywords",
+                              params={"nccAdgroupId": adgroup_id}, json_body=body)
+    created = created or []
+
+    # 🔴 HIGH-8 (#020 재발, 2026-08-22). #020 의 규칙 "성공/실패는 응답 코드가
+    # 아니라 조회로 확인한다"는 절반만 지켜져 있었다 — 응답을 세기만 하고
+    # 실제로 그 키워드가 광고그룹에 존재하는지는 아무도 재조회하지 않았다.
+    after = client.adgroup_keywords(adgroup_id) or []
+    after_ids = {str(k.get("nccKeywordId")) for k in after}
+    created_ids = [str(c.get("nccKeywordId")) for c in created if c.get("nccKeywordId")]
+    confirmed_ids = [i for i in created_ids if i in after_ids]
+    verified = bool(created_ids) and len(confirmed_ids) == len(rows) == len(created_ids)
+
+    # 🔴 HIGH-10 (2026-08-22). 이름·개수만 남기면 `remove()` 로 되돌릴 방법이
+    # 없다 — `remove()` 는 `nccKeywordId` 를 받는다. 응답의 ID·입찰가·잠금
+    # 상태를 그대로 남긴다.
+    kw_log = []
+    for i, x in enumerate(rows):
+        c = created[i] if i < len(created) else {}
+        kw_log.append({
+            "키워드": x["키워드"],
+            "nccKeywordId": c.get("nccKeywordId"),
+            "bidAmt": c.get("bidAmt"),
+            "userLock": c.get("userLock"),
+        })
+
+    record = {
+        "시각": datetime.now().isoformat(timespec="seconds"),
+        "종류": "결과", "op_id": op_id,
+        "customer_id": diag.get("customer_id"),
+        "명시승인": bool(diag.get("명시승인")),
+        "adgroup": adgroup_id,
+        "등록수": len(rows),
+        "월최대비용": actual_cost,
+        "키워드": kw_log,
+        "응답건수": len(created),
+        "요청": len(rows),
+        "확인": len(confirmed_ids),
+        "검증됨": verified,
+    }
+    _append_log(record)
+
+    return {
+        "실행": True,
+        "등록수": len(created),
+        "확인수": len(confirmed_ids),
+        "검증됨": verified,
+        "상태": "전부 일시중지 상태입니다. 광고관리자에서 확인 후 직접 켜세요.",
+        "로그": str(LOG),
+        "기록": record,
+    }
+
+
+# ── 5) 되돌리기 ─────────────────────────────────────────────────────────
+def remove(client, adgroup_id: str, keyword_ids: list[str], *,
+          confirm: bool = False, diag: dict | None = None) -> dict:
+    """등록한 키워드를 지운다.
+
+    테스트로 넣은 것을 남겨 두면 나중에 누가 일괄로 켤 때 같이 켜진다.
+    **넣는 기능을 만들면 빼는 기능도 같이 만든다.**
+
+    🔴 CRIT-5 (2026-08-22). 이전에는 `confirm` 만 확인했다. `push_ads.py` 의
+    `--remove` 가 계정 진단(1번 관문) **앞에서** 이 함수를 불렀기 때문에, 모듈
+    헤더에 적힌 "이 키는 치유 계정이 아니다 — 남의 계정에 키워드 46개" 상황에서도
+    삭제가 그대로 나갈 수 있었다. `push()` 는 이미 `diag` 를 요구한다 — 같은
+    요구를 여기도 건다. **호출자가 실수해도 이 모듈 자체가 막는다.**
+    `adgroup_id` 는 삭제 후 재조회로 확인하기 위해 필요하다(아래).
+    """
+    if not confirm:
+        return {"실행": False, "사유": "confirm=True 가 아닙니다."}
+    if diag is None or not diag.get("통과"):
+        raise GuardFailed(
+            "계정 진단을 통과하지 못했습니다. " + (diag or {}).get("사유", "진단 결과가 없습니다."))
+    if not keyword_ids:
+        return {"실행": False, "사유": "지울 키워드가 없습니다."}
+
+    keyword_ids = [str(i) for i in keyword_ids]
+    client._request("DELETE", "/ncc/keywords", params={"ids": ",".join(keyword_ids)})
+
+    # 🔴 HIGH-8 (#020 재발, 2026-08-22). `{"삭제수": len(keyword_ids)}` 는
+    # **요청한 개수**였다 — 실제로 지워졌는지 아무것도 확인하지 않았다.
+    # 삭제 후 재조회해서 여전히 남아 있는지 diff 한다.
+    after = client.adgroup_keywords(adgroup_id) or []
+    after_ids = {str(k.get("nccKeywordId")) for k in after}
+    remaining = [i for i in keyword_ids if i in after_ids]
+    confirmed = len(keyword_ids) - len(remaining)
+    verified = confirmed == len(keyword_ids)
+
+    record = {
+        "시각": datetime.now().isoformat(timespec="seconds"),
+        "작업": "삭제",
+        # 🔴 HIGH-10 (2026-08-22). 삭제 기록에 customer_id·adgroup 이 없어서
+        # 로그만 보고는 "어느 계정 어느 그룹에서" 지운 것인지 알 수 없었다.
+        "customer_id": diag.get("customer_id"),
+        "adgroup": adgroup_id,
+        "대상": keyword_ids,
+        "요청": len(keyword_ids),
+        "확인": confirmed,
+        "검증됨": verified,
+    }
+    if remaining:
+        record["미확인"] = remaining
+    _append_log(record)
+
+    return {
+        "실행": True,
+        "삭제수": confirmed,
+        "요청수": len(keyword_ids),
+        "검증됨": verified,
+        "요약": f"요청 {len(keyword_ids)} / 확인 {confirmed}",
+    }

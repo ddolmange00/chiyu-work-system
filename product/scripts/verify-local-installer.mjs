@@ -29,6 +29,10 @@ try {
   const archivePath = path.join(root, 'resources', 'archive', 'public-archive.sqlite3');
   const packageJson = JSON.parse(await readFile(path.join(appRoot, 'package.json'), 'utf8'));
   if (packageJson.version !== productPackage.version) throw new Error(`INSTALLER_VERSION_MISMATCH:${packageJson.version}/${productPackage.version}`);
+  for (const runtimeModule of ['@chiyu/archive-query', '@chiyu/case-forms', '@chiyu/case-workbook', 'xlsx']) {
+    try { await stat(path.join(appRoot, 'node_modules', ...runtimeModule.split('/'), 'package.json')); }
+    catch { throw new Error(`INSTALLER_RUNTIME_MODULE_MISSING:${runtimeModule}`); }
+  }
   process.stdout.write('installer verification: checking staged main files\n');
   if ((await filesBelow(path.join(appRoot, 'dist-main'))).some((file) => path.basename(file) === 'embeddedServer.js')) throw new Error('INSTALLER_CONTAINS_EMBEDDED_SERVER');
   process.stdout.write('installer verification: checking embedded directory\n');
@@ -40,9 +44,11 @@ try {
   let publicArchive;
   let diseaseTenure;
   let coverage;
+  let reasonItemIndex;
   try {
     quickCheck = archive.prepare('PRAGMA quick_check').get().quick_check;
     publicArchive = Number(archive.prepare('SELECT count(*) AS total FROM archive_item').get().total);
+    reasonItemIndex = archive.prepare('PRAGMA index_info(archive_reason_item_code_idx)').all().map((row) => String(row.name)).join(',');
     diseaseTenure = archive.prepare("SELECT title,occupation,tenure_text,tenure_months,content_status FROM archive_item WHERE source_id='comwel_jilbyung_web:240020210001371'").get();
     coverage = archive.prepare(`SELECT
       COUNT(*) FILTER (WHERE structure_version=?) AS structured,
@@ -58,6 +64,7 @@ try {
   }
   process.stdout.write('installer verification: archive database ok\n');
   if (quickCheck !== 'ok' || publicArchive !== 149008
+    || reasonItemIndex !== 'archive_id,code'
     || Number(coverage?.structured) !== 149008
     || Number(coverage?.tenure) < Number(structuredManifest.coverage?.withTenure ?? 0)
     || Number(coverage?.occupation) < Number(structuredManifest.coverage?.withOccupation ?? 0)
@@ -98,9 +105,18 @@ try {
   });
   process.stdout.write(ui.stdout);
 
+  process.stdout.write('installer verification: running extracted marketing console\n');
+  const marketingUi = await runFile(process.execPath, [path.join(productRoot, 'scripts', 'verify-marketing-ui.mjs')], {
+    cwd: productRoot,
+    windowsHide: true,
+    env: { ...process.env, CHIIYU_TEST_EXECUTABLE: executablePath },
+    maxBuffer: 20 * 1024 * 1024
+  });
+  process.stdout.write(marketingUi.stdout);
+
   process.stdout.write('installer verification: hashing installer\n');
   const installerBytes = await readFile(installer);
-  process.stdout.write(`${JSON.stringify({ installer, bytes: installerBytes.length, sha256: createHash('sha256').update(installerBytes).digest('hex').toUpperCase(), version: packageJson.version, resources: 'local-only', publicArchive, coverage, diseaseTenure: { title: diseaseTenure.title, occupation: diseaseTenure.occupation, text: diseaseTenure.tenure_text, months: diseaseTenure.tenure_months }, quickCheck, extractedUi: 'ok' })}\n`);
+  process.stdout.write(`${JSON.stringify({ installer, bytes: installerBytes.length, sha256: createHash('sha256').update(installerBytes).digest('hex').toUpperCase(), version: packageJson.version, resources: 'local-only', publicArchive, reasonItemIndex, coverage, diseaseTenure: { title: diseaseTenure.title, occupation: diseaseTenure.occupation, text: diseaseTenure.tenure_text, months: diseaseTenure.tenure_months }, quickCheck, extractedUi: 'ok', extractedMarketing: '50-rows-and-queues:ok' })}\n`);
 } finally {
   const resolved = path.resolve(root);
   const prefix = path.resolve(tmpdir()) + path.sep;
