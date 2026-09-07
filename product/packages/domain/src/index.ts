@@ -63,7 +63,8 @@ export const CASE_PROCESSES = {
 export type CaseProcessId = keyof typeof CASE_PROCESSES;
 
 // 정리본이 이름을 대는 재해는 그대로 잇는다. COPD·정신질환은 정리본에 없어서
-// 같은 질병판정위원회를 거치는 review 계열로 둔다. 사무소 확인이 필요한 지점이다.
+// 같은 질병판정위원회를 거치는 review 계열로 둔다.
+// 2026-09-08 사무소 판정: 이대로 둔다(질병판정위원회 계열 유지).
 const DISEASE_PROCESS: Record<string, CaseProcessId> = {
   acc: 'accident', hl: 'hearing', pneu: 'pneumoconiosis',
   msk: 'review', cva: 'review', ca: 'review', copd: 'review', mh: 'review'
