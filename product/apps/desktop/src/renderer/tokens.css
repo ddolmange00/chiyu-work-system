@@ -139,7 +139,7 @@
   --surface-2: var(--surface-sunk);
 
   /* 모서리를 깎는다. 16px 은 소비자 앱의 둥글기고, 밀도 높은 업무 도구는 6~10px 이다 */
-  --radius-control: var(--radius);
+  --radius-control: 4px;
   --radius-panel: 8px;
   --radius-large: 12px;
 

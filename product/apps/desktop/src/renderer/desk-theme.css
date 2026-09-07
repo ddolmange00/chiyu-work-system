@@ -442,9 +442,7 @@ textarea::placeholder {
   border-right-color: var(--line);
 }
 
-.professional-desk .metric-strip > div:first-child {
-  padding-left: 0;
-}
+
 
 .professional-desk .metric-strip > div:last-child {
   border-right: 0;

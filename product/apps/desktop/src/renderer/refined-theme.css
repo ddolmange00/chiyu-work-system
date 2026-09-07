@@ -505,7 +505,7 @@ textarea::placeholder {
 
 /* Controls: tactile enough to invite a click, restrained enough for all-day use. */
 .professional-desk .button {
-  min-height: 40px;
+  min-height: 36px;
   gap: 8px;
   padding: 0 14px;
   border: 1px solid transparent;
@@ -607,7 +607,7 @@ textarea::placeholder {
 .professional-desk input:not([type="checkbox"]):not([type="radio"]),
 .professional-desk select,
 .professional-desk textarea {
-  min-height: 42px;
+  min-height: 38px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
   color: var(--ink);
