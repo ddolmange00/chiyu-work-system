@@ -224,9 +224,9 @@ function optionalString(value: unknown, max = 4000): string | undefined {
  * 끝을 정하지 않으면 잘못 만든 반복이 달력에 영원히 남는다.
  */
 type CalendarRepeat =
-  | { freq: 'weekly'; weekday: number; until: string }
+  | { freq: 'weekly'; weekdays: number[]; until: string }
   | { freq: 'monthlyDay'; monthDay: number; until: string }
-  | { freq: 'monthlyWeekday'; weekday: number; week: number; until: string }
+  | { freq: 'monthlyWeekday'; weekdays: number[]; week: number; until: string }
   | { freq: 'yearly'; month: number; monthDay: number; until: string };
 
 /** 그 컴퓨터가 보는 날짜(YYYY-MM-DD). 달력은 사용자가 사는 시간대로 읽는다. */
@@ -240,6 +240,17 @@ function wholeNumber(value: unknown, field: string, min: number, max: number): n
   return number;
 }
 
+/**
+ * 반복 요일. 매주 월·수·금처럼 여러 요일을 고를 수 있다(2026-09-08 요청).
+ * 예전 자료는 요일 하나(weekday)만 담고 있어 그것도 그대로 읽는다.
+ */
+function parseWeekdays(rule: Record<string, unknown>): number[] {
+  const source = Array.isArray(rule.weekdays) ? rule.weekdays : rule.weekday === undefined ? [] : [rule.weekday];
+  const days = [...new Set(source.map((item) => wholeNumber(item, '반복 요일', 0, 6)))].sort((a, b) => a - b);
+  if (!days.length) throw new LocalVaultError('VALIDATION_FAILED', '반복할 요일을 하나 이상 고르세요.');
+  return days;
+}
+
 function parseRepeat(value: unknown): CalendarRepeat | null {
   if (value === null || value === undefined || value === '') return null;
   const rule = objectValue(value);
@@ -247,19 +258,19 @@ function parseRepeat(value: unknown): CalendarRepeat | null {
   const until = /^\d{4}-\d{2}-\d{2}$/.test(untilText) ? untilText : localDayKeyOf(new Date(untilText));
   if (Number.isNaN(new Date(`${until}T00:00:00`).valueOf())) throw new LocalVaultError('VALIDATION_FAILED', '반복 종료일을 확인해 주세요.');
   const freq = requiredString(rule.freq, '반복 방식', 40);
-  if (freq === 'weekly') return { freq, weekday: wholeNumber(rule.weekday, '반복 요일', 0, 6), until };
+  if (freq === 'weekly') return { freq, weekdays: parseWeekdays(rule), until };
   if (freq === 'monthlyDay') return { freq, monthDay: wholeNumber(rule.monthDay, '반복 날짜', 1, 31), until };
-  if (freq === 'monthlyWeekday') return { freq, weekday: wholeNumber(rule.weekday, '반복 요일', 0, 6), week: wholeNumber(rule.week, '몇째 주', 1, 5), until };
+  if (freq === 'monthlyWeekday') return { freq, weekdays: parseWeekdays(rule), week: wholeNumber(rule.week, '몇째 주', 1, 5), until };
   if (freq === 'yearly') return { freq, month: wholeNumber(rule.month, '반복 월', 1, 12), monthDay: wholeNumber(rule.monthDay, '반복 날짜', 1, 31), until };
   throw new LocalVaultError('VALIDATION_FAILED', '반복 방식을 확인해 주세요.');
 }
 
 /** 그 날이 규칙에 걸리는가. 달을 넘겨 버리는 날짜(2월 31일)는 걸리지 않는다. */
 function repeatMatches(rule: CalendarRepeat, date: Date): boolean {
-  if (rule.freq === 'weekly') return date.getDay() === rule.weekday;
+  if (rule.freq === 'weekly') return rule.weekdays.includes(date.getDay());
   if (rule.freq === 'monthlyDay') return date.getDate() === rule.monthDay;
   if (rule.freq === 'yearly') return date.getMonth() + 1 === rule.month && date.getDate() === rule.monthDay;
-  if (date.getDay() !== rule.weekday) return false;
+  if (!rule.weekdays.includes(date.getDay())) return false;
   const nth = Math.floor((date.getDate() - 1) / 7) + 1;
   if (rule.week < 5) return nth === rule.week;
   // 마지막 주는 「그 요일이 이 달에 다시 오지 않는 날」이다.

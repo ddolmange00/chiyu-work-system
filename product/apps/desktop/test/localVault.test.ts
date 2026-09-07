@@ -346,7 +346,7 @@ describe('localVault core workflow', () => {
     // 2026-09-07 은 월요일이다. 매주 월요일, 10월 5일까지.
     const created = await vault.request('createCalendarEvent', { idempotencyKey: 'repeat-1', body: {
       title: '주간 사건 점검', startsAt: '2026-09-07T09:00:00', priority: 'normal',
-      repeat: { freq: 'weekly', weekday: 1, until: '2026-10-05' }
+      repeat: { freq: 'weekly', weekdays: [1], until: '2026-10-05' }
     } }) as { eventId: string };
 
     const range = async () => (await vault.request('calendar', { from: '2026-09-01T00:00:00.000Z', to: '2026-10-31T00:00:00.000Z' }) as { items: Array<Record<string, unknown>> })
@@ -361,15 +361,32 @@ describe('localVault core workflow', () => {
 
     // 회차를 열어 고쳐도 규칙 한 줄을 고친다. 매월 첫째 월요일로 바꾼다.
     await vault.request('updateCalendarEvent', { id: `${created.eventId}@2026-09-14`, body: {
-      title: '월간 사건 점검', repeat: { freq: 'monthlyWeekday', weekday: 1, week: 1, until: '2026-12-31' }
+      title: '월간 사건 점검', repeat: { freq: 'monthlyWeekday', weekdays: [1], week: 1, until: '2026-12-31' }
     } });
     const monthly = await range();
     expect(monthly.map((item) => item.occurrence_date)).toEqual(['2026-09-07', '2026-10-05']);
     expect(monthly[0]?.title).toBe('월간 사건 점검');
 
+    // 요일은 여러 개를 고를 수 있다. 매주 월·수, 9월 한 달.
+    const twice = await vault.request('createCalendarEvent', { idempotencyKey: 'repeat-3', body: {
+      title: '주 2회 점검', startsAt: '2026-09-07T09:00:00',
+      repeat: { freq: 'weekly', weekdays: [1, 3], until: '2026-09-30' }
+    } }) as { eventId: string };
+    const twiceDays = (await vault.request('calendar', { from: '2026-09-01T00:00:00.000Z', to: '2026-10-01T00:00:00.000Z' }) as { items: Array<Record<string, unknown>> })
+      .items.filter((item) => item.master_event_id === twice.eventId).map((item) => item.occurrence_date);
+    expect(twiceDays).toEqual(['2026-09-07', '2026-09-09', '2026-09-14', '2026-09-16', '2026-09-21', '2026-09-23', '2026-09-28', '2026-09-30']);
+
+    // 예전 자료의 요일 하나짜리 규칙도 그대로 읽는다.
+    const legacyWeekday = await vault.request('createCalendarEvent', { idempotencyKey: 'repeat-4', body: {
+      title: '옛 규칙', startsAt: '2026-09-07T09:00:00', repeat: { freq: 'weekly', weekday: 1, until: '2026-09-21' }
+    } }) as { eventId: string };
+    const legacyDays = (await vault.request('calendar', { from: '2026-09-01T00:00:00.000Z', to: '2026-10-01T00:00:00.000Z' }) as { items: Array<Record<string, unknown>> })
+      .items.filter((item) => item.master_event_id === legacyWeekday.eventId).map((item) => item.occurrence_date);
+    expect(legacyDays).toEqual(['2026-09-07', '2026-09-14', '2026-09-21']);
+
     // 끝나는 날이 없는 반복은 만들지 않는다.
     await expect(vault.request('createCalendarEvent', { idempotencyKey: 'repeat-2', body: {
-      title: '끝없는 반복', startsAt: '2026-09-07T09:00:00', repeat: { freq: 'weekly', weekday: 1 }
+      title: '끝없는 반복', startsAt: '2026-09-07T09:00:00', repeat: { freq: 'weekly', weekdays: [1] }
     } })).rejects.toThrow('반복 종료일');
     vault.close();
   });
