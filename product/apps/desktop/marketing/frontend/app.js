@@ -47,6 +47,10 @@
     settingsStatus: null,
   };
 
+  // 출처 배너는 표·목록이 어느 산출물에서 나왔는지 말해 주는 것이라 그 표를 그리는 탭에서만 띄운다.
+  // 오늘 탭에는 자체 안내(#today-demo)가 따로 있어 겹치면 서로 다른 말을 하는 배너가 둘이 된다.
+  const SOURCE_NOTICE_TABS = ['analysis', 'knowledge', 'performance'];
+
   const knowledgeQueueMeta = {
     overlap: { label: '교차 노출', title: '교차 노출 질문이 없습니다.', description: '통합검색과 지식iN 내부검색에 함께 나타난 질문만 모으는 큐입니다.', source: '통합검색 + 내부검색', criterion: '두 검색면 동시 노출', next: '우선 답변 후보 검토' },
     internal: { label: '지식iN 내부검색', title: '지식iN 내부검색 결과가 없습니다.', description: 'API HUB로 수집한 지식iN 질문을 검색어별로 확인하는 큐입니다.', source: '네이버 API HUB', criterion: '질문 제목·본문 일치', next: '키워드별 질문 선별' },
@@ -66,6 +70,9 @@
   const shortIntent = (value) => String(value || '확인 필요').replace(/^\d_/, '').replace(/[()]/g, ' ');
   const gradeClass = (grade) => grade === 'S' || grade === 'A' ? 'good' : grade === '대형' ? 'warn' : 'muted';
   const actionClass = (action) => /우선|실행/.test(action) ? 'good' : /회피/.test(action) ? 'warn' : 'muted';
+  // 표 안에서는 열 폭이 좁아 짧게 부른다. 뜻은 같고, 상세 패널에는 원래 이름이 뜬다.
+  const CHANNEL_SHORT = { '광고+콘텐츠': '광고·글', '콘텐츠': '글' };
+  const channelShort = (value) => CHANNEL_SHORT[String(value || '')] || value || '판정불가';
   // 채널 배정 — 광고로 살 것인가, 글로 먹을 것인가, 건너뛸 것인가
   const channelClass = (value) => {
     const text = String(value || '');
@@ -117,6 +124,8 @@
     notice.dataset.mode = source.mode;
     const updated = source.updated_at ? ` · ${source.updated_at.replace('T', ' ')} 갱신` : '';
     notice.textContent = `${source.label}${updated} — ${source.warning}`;
+    // 문구를 채우는 쪽이 표시 여부까지 책임진다. 다른 탭에서 loadSummary·loadKeywords 가 다시 돌아도 배너가 되살아나면 안 된다.
+    notice.hidden = !SOURCE_NOTICE_TABS.includes(state.tab);
     $('#freshness').textContent = source.updated_at ? `${source.updated_at.slice(5).replace('T', ' ')} 갱신` : source.label;
   }
 
@@ -165,7 +174,7 @@
       renderPagination();
       renderDetail();
     } catch (error) {
-      body.innerHTML = `<tr><td colspan="8" class="empty-row">${escapeHTML(error.message)}</td></tr>`;
+      body.innerHTML = `<tr><td colspan="10" class="empty-row">${escapeHTML(error.message)}</td></tr>`;
       toast(error.message, true);
     } finally {
       body.removeAttribute('aria-busy');
@@ -175,7 +184,7 @@
   function renderRows() {
     const body = $('#keyword-rows');
     if (!state.rows.length) {
-      body.innerHTML = '<tr><td colspan="8" class="empty-row">조건에 맞는 키워드가 없습니다.</td></tr>';
+      body.innerHTML = '<tr><td colspan="10" class="empty-row">조건에 맞는 키워드가 없습니다.</td></tr>';
       $('#select-page').checked = false;
       $('#select-page').indeterminate = false;
       updateSelectionDock();
@@ -189,11 +198,11 @@
         <td class="select-col"><input class="pick-keyword" type="checkbox" data-index="${index}" aria-label="${escapeHTML(row.키워드)} 광고 등록 선택" ${picked ? 'checked' : ''}></td>
         <td><span class="keyword-name">${escapeHTML(row.키워드)}</span><span class="keyword-sub">${escapeHTML(sub)}</span></td>
         <td class="num">${fmt(row.총검색량)}${row.검색량비고 ? '<span class="keyword-sub">미공개 포함</span>' : ''}</td>
-        <td class="intent">${escapeHTML(shortIntent(row.검색의도))}</td>
+        <td class="intent" title="${escapeHTML(shortIntent(row.검색의도).trim())}">${escapeHTML(shortIntent(row.검색의도))}</td>
         <td>${escapeHTML(row.경쟁정도 || '—')}</td>
         <td class="num">${fmtWon(row.예상CPC)}</td>
         <td class="num score">${fmt(row.기회점수)}</td>
-        <td><span class="tag ${channelClass(row.채널)}" title="${escapeHTML(row.채널사유 || '')}">${escapeHTML(row.채널 || '판정불가')}</span></td>
+        <td><span class="tag ${channelClass(row.채널)}" title="${escapeHTML(row.채널 ? `${row.채널}${row.채널사유 ? ` — ${row.채널사유}` : ''}` : '판정불가')}">${escapeHTML(channelShort(row.채널))}</span></td>
         <td class="num gap ${gapClass(row.괴리도)}" title="${escapeHTML(row.블로그문서수 ? `블로그 ${Number(row.블로그문서수).toLocaleString()}건` : '블로그 문서수 미확인')}">${gapText(row.괴리도)}</td>
         <td><span class="tag ${actionClass(row.행동)}">${escapeHTML(row.행동)}</span></td>
       </tr>`;
@@ -804,20 +813,39 @@
     return parts.join('');
   }
 
+  // 채널 요약(chiyu/channel.py summary)은 한국어 라벨과 내부 집계키 n 을 한 dict 에 섞어 보낸다.
+  // n 은 채널이 아니라 판정 대상 행수라서 라벨 자리에 끼면 「n 912」로 읽힌다 — 따로 떼어 낸다.
+  const CHANNEL_META = new Set(['n']);
+  // 지갑 키는 엔진 내부 이름이다. 화면에는 리포트가 쓰는 이름(engine/build_ops.py #48)을 그대로 쓴다.
+  const WALLET_LABEL = { longtail: '롱테일', common: '생활어' };
+
   function evidenceHTML(e) {
     if (!e) return '';
     const rows = [];
     if (e.hidden) rows.push(['검색량이 가려진 키워드',
-      `${e.hidden.count.toLocaleString()}개 · 월 최대 ${e.hidden.month_cost.toLocaleString()}원 · 상한 ${e.hidden.cap.toLocaleString()}원`]);
-    if (e.channel) rows.push(['채널 배정',
-      Object.entries(e.channel).map(([k, v]) => `${k} ${v}`).join(' · ')]);
+      `${fmt(e.hidden.count)}개 · 월 최대 ${fmt(e.hidden.month_cost)}원 · 상한 ${fmt(e.hidden.cap)}원`]);
+    if (e.channel) {
+      // 0건 버킷은 읽는 사람에게 결정할 거리가 없어 뺀다.
+      const buckets = Object.entries(e.channel)
+        .filter(([k, v]) => !CHANNEL_META.has(k) && Number(v) > 0)
+        .map(([k, v]) => `${k} ${fmt(v)}개`).join(' · ');
+      rows.push(['채널 배정', buckets || '해당 없음']);
+      if (Number(e.channel.n) > 0) rows.push(['채널 배정 대상', `${fmt(e.channel.n)}개`]);
+    }
+    // 모르는 지갑이 생기면 키 이름이라도 남긴다 — 조용히 사라지면 빠진 줄도 모른다.
     if (e.wallet) rows.push(['지갑 분리',
-      Object.entries(e.wallet).map(([k, v]) => `${k} ${Number(v).toLocaleString()}원`).join(' · ')]);
+      Object.entries(e.wallet).map(([k, v]) => `${WALLET_LABEL[k] || k} ${fmt(v)}원`).join(' · ')]);
     if (e.bridge) rows.push(['생활어 브릿지', `매핑 ${e.bridge.mapped}개 → 광고 후보 ${e.bridge.candidates}개`]);
     if (e.scout) rows.push(['소액 정찰', e.scout.ready ? '시작 가능' : e.scout.reason]);
-    if (e.daypart && e.daypart.length) rows.push(['시간대·요일', e.daypart.join(' ')]);
-    return '<dl class="today-dl">' + rows
-      .map(([k, v]) => `<dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd>`).join('') + '</dl>';
+    // daypart.warn 은 경고 문장 리스트다. 이어 붙이면 어디까지가 한 경고인지 읽을 수 없어 줄로 나눈다.
+    if (e.daypart && e.daypart.length) rows.push(['시간대·요일', e.daypart]);
+    return '<dl class="today-dl">' + rows.map(([k, v]) => {
+      const list = Array.isArray(v);
+      const body = list && v.length > 1
+        ? `<ul class="today-notes">${v.map((line) => `<li>${escapeHTML(line)}</li>`).join('')}</ul>`
+        : escapeHTML(list ? v[0] : v);
+      return `<dt>${escapeHTML(k)}</dt><dd>${body}</dd>`;
+    }).join('') + '</dl>';
   }
 
   async function loadToday(force) {
@@ -874,7 +902,8 @@
       view.classList.toggle('active', active);
       view.hidden = !active;
     });
-    $('#source-notice').hidden = !['analysis', 'knowledge', 'performance'].includes(tab);
+    // sourceNotice 를 다시 부르지 않는 탭(ads·operations·algorithms·archive)도 여기서 함께 감춘다.
+    $('#source-notice').hidden = !SOURCE_NOTICE_TABS.includes(tab);
     updateSelectionDock();
     if (tab === 'today') loadToday();
     if (tab === 'knowledge') loadKnowledge();
@@ -1146,7 +1175,8 @@
 
   function exportCSV() {
     if (!state.rows.length) return toast('내보낼 데이터가 없습니다.', true);
-    const columns = ['키워드', '총검색량', '검색의도', '경쟁정도', '예상CPC', '기회점수', '추천등급', '행동', '콘텐츠제안'];
+    // 화면이 보여 주는 판정(채널·괴리)은 파일에도 그대로 있어야 한다. 빠지면 화면과 파일이 다른 말을 한다.
+    const columns = ['키워드', '총검색량', '검색의도', '경쟁정도', '예상CPC', '기회점수', '추천등급', '채널', '채널사유', '괴리도', '블로그문서수', '행동', '콘텐츠제안'];
     const quote = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
     const csv = '\ufeff' + [columns.join(','), ...state.rows.map((row) => columns.map((column) => quote(row[column])).join(','))].join('\r\n');
     const link = document.createElement('a');
@@ -1319,7 +1349,9 @@
   async function init() {
     attachEvents();
     restoreView();
-    await Promise.all([loadSummary(), loadKeywords(), loadToday()]);
+    // 탭별 표시 규칙(근거 배너·선택 도크)은 첫 화면에도 적용돼야 한다. 오늘 탭 데이터는 switchTab 이 부른다.
+    switchTab(state.tab);
+    await Promise.all([loadSummary(), loadKeywords()]);
     pollStatus();
     setInterval(pollStatus, 2500);
   }

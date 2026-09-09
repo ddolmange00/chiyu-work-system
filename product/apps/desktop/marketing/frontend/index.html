@@ -58,7 +58,7 @@
           <button class="subtab subtab-jump" id="ai-tab" type="button" data-jump="ai" tabindex="-1">AI 에이전트</button>
         </nav>
 
-        <div id="source-notice" class="source-notice" role="status"></div>
+        <div id="source-notice" class="source-notice" role="status" hidden></div>
         <section id="selection-dock" class="selection-dock" hidden aria-label="선택한 키워드 실행 메뉴">
           <div><b><span id="selected-count">0</span>개 선택</b><span id="selected-summary">등록할 키워드를 체크하세요.</span></div>
           <div class="dock-actions"><button class="button quiet" id="clear-selection" type="button">선택 해제</button><button class="button primary" id="review-ads" type="button">광고 등록 검토</button></div>
@@ -102,21 +102,23 @@
                     <col class="col-competition">
                     <col class="col-cpc">
                     <col class="col-score">
+                    <col class="col-channel">
+                    <col class="col-gap">
                     <col class="col-action">
                   </colgroup>
                   <thead><tr>
                     <th scope="col" class="select-col"><input id="select-page" type="checkbox" aria-label="현재 페이지 모두 선택"></th>
                     <th scope="col"><button class="sort-button" data-sort="keyword">키워드</button></th>
-                    <th scope="col" class="num"><button class="sort-button" data-sort="volume">월간 수요</button></th>
+                    <th scope="col" class="num"><button class="sort-button" data-sort="volume">수요</button></th>
                     <th scope="col">검색 의도</th>
                     <th scope="col">경쟁</th>
-                    <th scope="col" class="num"><button class="sort-button" data-sort="cpc">예상 클릭비</button></th>
-                    <th scope="col" class="num"><button class="sort-button active" data-sort="score">기회 점수</button></th>
+                    <th scope="col" class="num"><button class="sort-button" data-sort="cpc">클릭비</button></th>
+                    <th scope="col" class="num"><button class="sort-button active" data-sort="score">점수</button></th>
                     <th scope="col">채널</th>
-                    <th scope="col" class="num">괴리</th>
+                    <th scope="col" class="num"><abbr title="광고 경쟁 백분위 − 블로그 공급 백분위(p). +일수록 돈은 몰리는데 글이 적다">괴리</abbr></th>
                     <th scope="col">추천</th>
                   </tr></thead>
-                  <tbody id="keyword-rows"><tr><td colspan="8" class="empty-row">데이터를 불러오는 중입니다.</td></tr></tbody>
+                  <tbody id="keyword-rows"><tr><td colspan="10" class="empty-row">데이터를 불러오는 중입니다.</td></tr></tbody>
                 </table>
               </div>
               <footer class="table-footer"><span id="pagination-label">—</span><div class="pagination"><button class="icon-button" id="prev-page" type="button" aria-label="이전 페이지">‹</button><span id="page-label">1 / 1</span><button class="icon-button" id="next-page" type="button" aria-label="다음 페이지">›</button></div></footer>
