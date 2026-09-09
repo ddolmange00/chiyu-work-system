@@ -1319,7 +1319,7 @@
   async function init() {
     attachEvents();
     restoreView();
-    await Promise.all([loadSummary(), loadKeywords()]);
+    await Promise.all([loadSummary(), loadKeywords(), loadToday()]);
     pollStatus();
     setInterval(pollStatus, 2500);
   }

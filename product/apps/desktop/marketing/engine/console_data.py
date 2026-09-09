@@ -6,6 +6,13 @@
 """
 
 from __future__ import annotations
+import sys as _sys, pathlib as _pathlib  # noqa: E402
+# embeddable 파이썬은 ._pth 때문에 작업 폴더를 sys.path 에 넣지 않는다.
+# 설치본에서 옆 모듈을 못 찾는 것을 막는다.
+_here = str(_pathlib.Path(__file__).resolve().parent)
+if _here not in _sys.path:
+    _sys.path.insert(0, _here)
+
 
 import ast
 import collections
