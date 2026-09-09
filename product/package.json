@@ -1,6 +1,6 @@
 {
   "name": "chiyu-product",
-  "version": "0.7.8-local",
+  "version": "0.7.9-local",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.20.0",
