@@ -1005,6 +1005,225 @@ class SqliteLocalVault implements LocalVault {
     return { summary: { overdue: cases.filter((item) => item.urgency === 'overdue').length, urgent: cases.filter((item) => item.urgency === 'urgent').length, this_week: cases.filter((item) => { const time = new Date(String(item.due_at)).getTime(); return time >= now && time <= week; }).length }, cases, consultations };
   }
 
+  // ── 마케팅 홈 집계 ────────────────────────────────────────────────
+  //
+  // 이 화면이 답하는 질문: 이번 달 문의가 어디서 얼마나 들어왔고, 그중 몇 건이
+  // 착수까지 갔는가. 「광고가 효과 있었나」는 여기서 답하지 않는다 — 광고 클릭과
+  // 문의를 잇는 수단이 아직 없기 때문이다(그 사실을 화면에 적는다).
+  //
+  // 시간대: 저장값은 전부 UTC ISO 다(nowIso). 그런데 손입력 접수일은
+  // parseReceivedAt 이 KST 자정을 UTC 로 바꿔 넣는다 — 2026-09-01 이 2026-08-31T15:00Z 로
+  // 들어간다. 그래서 substr(x,1,10) 으로 날짜를 자르면 손입력 문의가 전부 하루씩
+  // 앞으로 밀린다. datetime(x,'+9 hours') 로 KST 벽시계로 바꾼 뒤에 자른다.
+  // 바인딩 값도 같은 모양('YYYY-MM-DD HH:MM:SS')이어야 한다 — ISO 의 'T' 는
+  // 공백보다 커서 문자열 비교가 조용히 전부 거짓이 된다.
+  private static kstWindow(date: Date, days: number): { from: string; to: string } {
+    const at = new Date(date.getTime() + 9 * 3_600_000);
+    const to = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
+    const from = new Date(to.getTime() - days * 86_400_000);
+    const stamp = (value: Date) => value.toISOString().slice(0, 19).replace('T', ' ');
+    return { from: stamp(from), to: stamp(to) };
+  }
+
+  private static kstMonth(date: Date, monthsAgo: number, dayLimit: number): { from: string; to: string } {
+    const at = new Date(date.getTime() + 9 * 3_600_000);
+    const first = Date.UTC(at.getUTCFullYear(), at.getUTCMonth() - monthsAgo, 1);
+    const stamp = (value: number) => new Date(value).toISOString().slice(0, 19).replace('T', ' ');
+    // 이번 달 10일까지 지났으면 지난달도 10일까지만 센다. 안 그러면 월초마다 -90% 가 찍힌다.
+    return { from: stamp(first), to: stamp(first + dayLimit * 86_400_000) };
+  }
+
+  private marketingCount(column: string, table: string, extra: string, window: { from: string; to: string }): number {
+    // COALESCE 로 감싼다. SUM(CASE…) 은 대상 행이 0건이면 0 이 아니라 NULL 을 준다 —
+    // 「세어 봤더니 0」과 「셀 수 없다」가 화면에서 섞인다.
+    const row = this.db.prepare(
+      `SELECT COALESCE(COUNT(*),0) AS n FROM ${table}
+       WHERE deleted_at IS NULL ${extra}
+         AND datetime(${column},'+9 hours') >= ? AND datetime(${column},'+9 hours') < ?`
+    ).get(window.from, window.to) as { n: number };
+    return Number(row?.n ?? 0);
+  }
+
+  private marketingKpi(column: string, table: string, extra: string, now: Date, dayLimit: number) {
+    const current = this.marketingCount(column, table, extra, SqliteLocalVault.kstMonth(now, 0, dayLimit));
+    const previous = this.marketingCount(column, table, extra, SqliteLocalVault.kstMonth(now, 1, dayLimit));
+    return {
+      current,
+      previous,
+      // 지난달이 0이면 증감률은 정의되지 않는다. 0 으로 나눈 Infinity 를 화면에 보내지 않는다.
+      delta: previous === 0 ? null : Math.round(((current - previous) / previous) * 1000) / 10,
+    };
+  }
+
+  private marketingSpark(column: string, table: string, extra: string, now: Date, days: number): number[] {
+    const window = SqliteLocalVault.kstWindow(now, days);
+    const rows = this.db.prepare(
+      `SELECT date(${column},'+9 hours') AS day, COUNT(*) AS n FROM ${table}
+       WHERE deleted_at IS NULL ${extra}
+         AND datetime(${column},'+9 hours') >= ? AND datetime(${column},'+9 hours') < ?
+       GROUP BY day`
+    ).all(window.from, window.to) as Array<{ day: string; n: number }>;
+    const byDay = new Map(rows.map((row) => [row.day, Number(row.n)]));
+    // 빈 날은 SQL 이 만들어 주지 않는다. 여기서 0 으로 채워야 선이 끊기지 않는다.
+    const out: number[] = [];
+    const end = new Date(`${window.to.slice(0, 10)}T00:00:00Z`).getTime();
+    for (let i = days; i > 0; i -= 1) {
+      out.push(byDay.get(new Date(end - i * 86_400_000).toISOString().slice(0, 10)) ?? 0);
+    }
+    return out;
+  }
+
+  private marketingOverview(payload: Record<string, unknown>): Record<string, unknown> {
+    const now = new Date();
+    const kstDay = new Date(now.getTime() + 9 * 3_600_000).getUTCDate();
+    const grain = ['day', 'week', 'month'].includes(String(payload.grain)) ? String(payload.grain) : 'week';
+    // 구간 표현식은 화이트리스트에서만 고른다. payload 문자열을 SQL 에 이어 붙이지 않는다.
+    const bucket = ({
+      day: "date(COALESCE(received_at,created_at),'+9 hours')",
+      // 월요일 앵커. strftime('%Y-%W') 는 연초에 '2026-00' 버킷을 만들어 정렬이 깨진다.
+      week: "date(COALESCE(received_at,created_at),'+9 hours','weekday 0','-6 days')",
+      month: "strftime('%Y-%m', datetime(COALESCE(received_at,created_at),'+9 hours'))",
+    } as const)[grain as 'day' | 'week' | 'month'];
+
+    // ① KPI — 이번 달 같은 일수 vs 지난달 같은 일수
+    const kpi = {
+      inquiries: this.marketingKpi('COALESCE(received_at,created_at)', 'inquiry', '', now, kstDay),
+      // 「상담 예약」이라는 실체가 스키마에 없다. next_contact_at 은 «다음 연락 약속»이고
+      // 착수·종결 뒤에도 지워지지 않아 상태로 걸러야 한다. 화면 라벨도 그렇게 적는다.
+      appointments: this.marketingKpi(
+        'next_contact_at', 'inquiry',
+        "AND next_contact_at IS NOT NULL AND status NOT IN ('converted','closed','not_engaged')", now, kstDay),
+      // agreement_at 을 쓰면 틀린다 — 전환 경로가 그 열에 문의 생성 시각을 넣는다.
+      // intake_at 은 전환을 누른 시각이라 «착수 처리한 날»이다. 라벨을 그렇게 적는다.
+      intakes: this.marketingKpi('intake_at', 'case_record', '', now, kstDay),
+    };
+    const spark = {
+      inquiries: this.marketingSpark('COALESCE(received_at,created_at)', 'inquiry', '', now, 21),
+      appointments: this.marketingSpark(
+        'next_contact_at', 'inquiry',
+        "AND next_contact_at IS NOT NULL AND status NOT IN ('converted','closed','not_engaged')", now, 21),
+      intakes: this.marketingSpark('intake_at', 'case_record', '', now, 21),
+    };
+
+    // ② 유입 경로별 추이 — 계열은 GROUP BY 결과 그대로 쓴다. 7개를 하드코딩하면
+    // 목록 밖 값(서버가 화이트리스트를 검증하지 않는다)이 조용히 사라져 합계가 어긋난다.
+    const trendWindow = SqliteLocalVault.kstWindow(now, grain === 'day' ? 14 : grain === 'week' ? 56 : 365);
+    const trendRows = this.db.prepare(
+      `SELECT ${bucket} AS bucket, source, COUNT(*) AS n FROM inquiry
+       WHERE deleted_at IS NULL
+         AND datetime(COALESCE(received_at,created_at),'+9 hours') >= ?
+         AND datetime(COALESCE(received_at,created_at),'+9 hours') < ?
+       GROUP BY bucket, source ORDER BY bucket`
+    ).all(trendWindow.from, trendWindow.to) as Array<{ bucket: string; source: string; n: number }>;
+    const buckets = [...new Set(trendRows.map((row) => row.bucket))].sort();
+    const series = [...new Set(trendRows.map((row) => row.source))].sort();
+    const trend = buckets.map((label) => {
+      const cells: Record<string, number> = {};
+      for (const name of series) cells[name] = 0;
+      for (const row of trendRows.filter((item) => item.bucket === label)) cells[row.source] = Number(row.n);
+      return { bucket: label, total: Object.values(cells).reduce((sum, value) => sum + value, 0), cells };
+    });
+
+    // ③ 퍼널 — 반드시 코호트다. 앞 단계는 접수일 창, 마지막은 착수일 창으로 세면
+    // 지난달 문의가 이번 달 착수된 건이 마지막 칸에 얹혀 퍼널이 뒤집힌다.
+    // 「상담함」은 현재 status 스냅샷이 아니라 audit_log 로 센다 — status 는 상태이지
+    // 이력이 아니라 new→consulted→not_engaged 로 간 문의는 상담한 사실이 사라진다.
+    //
+    // 창을 90일로 잡는 이유: 문의가 착수까지 가는 데 시간이 걸린다. 이번 달로 자르면
+    // 매달 초에 착수가 0 으로 보이는데, 그건 착수가 없었다는 뜻이 아니라 아직 안 끝났다는
+    // 뜻이다. 화면에 「최근 90일 접수분」이라고 적어 무엇을 세는지 밝힌다.
+    const cohortDays = 90;
+    const cohort = SqliteLocalVault.kstWindow(now, cohortDays);
+    // 단계는 반드시 포함 관계여야 한다. 앞 단계보다 뒤 단계가 커지면 화면에서
+    // 105% 같은 전환율이 찍히고, 그건 사무소가 「고장났다」고 읽는다.
+    // 그래서 「상담 이상」을 세 갈래의 합집합으로 만든다 —
+    //   ① 상태 이력(audit_log)에 상담 계열 전이가 있는 문의
+    //   ② 지금 상태가 상담 계열인 문의 (이력 이전에 만들어진 자료)
+    //   ③ 사건이 있는 문의 (convertInquiry 는 inquiry.status_changed 를 남기지 않고
+    //      inquiry.converted 를 «사건 쪽에» 남긴다 — ①로는 잡히지 않는다)
+    // 이렇게 하면 착수 ⊆ 상담이상 ⊆ 접수 가 구조적으로 보장된다.
+    const funnelRow = this.db.prepare(
+      `WITH c AS (
+         SELECT i.inquiry_id, i.status, i.next_contact_at FROM inquiry i
+         WHERE i.deleted_at IS NULL
+           AND datetime(COALESCE(i.received_at,i.created_at),'+9 hours') >= ?
+           AND datetime(COALESCE(i.received_at,i.created_at),'+9 hours') < ?),
+       live AS (
+         SELECT DISTINCT c.inquiry_id FROM c
+           JOIN case_record r ON r.inquiry_id = c.inquiry_id AND r.deleted_at IS NULL),
+       seen AS (
+         SELECT DISTINCT c.inquiry_id FROM c
+           JOIN audit_log a ON a.object_id = c.inquiry_id
+          WHERE a.object_type='inquiry' AND a.action='inquiry.status_changed'
+            AND a.reason IN ('consulted','engagement_review','converted')
+         UNION
+         SELECT c.inquiry_id FROM c WHERE c.status IN ('consulted','engagement_review','converted')
+         UNION
+         SELECT inquiry_id FROM live)
+       SELECT
+         (SELECT COUNT(*) FROM c) AS received,
+         (SELECT COUNT(*) FROM c WHERE next_contact_at IS NOT NULL) AS scheduled,
+         (SELECT COUNT(*) FROM seen) AS consulted,
+         (SELECT COUNT(*) FROM live) AS intake`
+    ).get(cohort.from, cohort.to) as Record<string, number>;
+
+    // ④ 유입 경로별 성과 — 문의는 창, 나머지는 그 문의를 끝까지 추적한다.
+    // case_record 의 deleted_at 은 반드시 ON 절에 둔다. WHERE 로 옮기면 LEFT JOIN 이
+    // INNER 로 무너져 착수 없는 경로가 통째로 사라지고 분모가 틀린다.
+    const bySource = this.db.prepare(
+      `SELECT i.source AS source, COUNT(*) AS inquiries,
+              SUM(CASE WHEN i.next_contact_at IS NOT NULL THEN 1 ELSE 0 END) AS scheduled,
+              SUM(CASE WHEN r.case_id IS NOT NULL THEN 1 ELSE 0 END) AS intake
+         FROM inquiry i
+         LEFT JOIN case_record r ON r.inquiry_id = i.inquiry_id AND r.deleted_at IS NULL
+        WHERE i.deleted_at IS NULL
+          AND datetime(COALESCE(i.received_at,i.created_at),'+9 hours') >= ?
+          AND datetime(COALESCE(i.received_at,i.created_at),'+9 hours') < ?
+        GROUP BY i.source ORDER BY inquiries DESC`
+    ).all(cohort.from, cohort.to) as Array<Record<string, number | string>>;
+
+    // ⑤ 오늘 할 일 — 이미 있는 두 통로를 그대로 쓴다. 새로 짜면 규칙이 두 벌이 된다.
+    const board = this.dashboard() as { tasks: Array<Record<string, unknown>>; caseStages: Array<{ stage: string; count: number }> };
+    const due = this.deadlines();
+
+    // ⑥ 사건이 지워졌는데 문의는 「전환됨」으로 남아 있는 불일치. 화면에 숫자로 띄우지
+    // 않고 개수만 넘긴다 — 0 이 아니면 어딘가 어긋난 것이다.
+    const orphan = this.db.prepare(
+      `SELECT COUNT(*) AS n FROM inquiry i
+         LEFT JOIN case_record r ON r.case_id = i.converted_case_id
+        WHERE i.deleted_at IS NULL AND i.status='converted'
+          AND (r.case_id IS NULL OR r.deleted_at IS NOT NULL)`
+    ).get() as { n: number };
+
+    return {
+      generatedAt: nowIso(),
+      window: { grain, cohort, days: kstDay, cohortDays },
+      kpi, spark,
+      trend: { buckets: trend, series },
+      funnel: {
+        received: Number(funnelRow?.received ?? 0),
+        scheduled: Number(funnelRow?.scheduled ?? 0),
+        consulted: Number(funnelRow?.consulted ?? 0),
+        intake: Number(funnelRow?.intake ?? 0),
+      },
+      sources: bySource.map((row) => ({
+        source: String(row.source ?? '미기록'),
+        inquiries: Number(row.inquiries ?? 0),
+        scheduled: Number(row.scheduled ?? 0),
+        intake: Number(row.intake ?? 0),
+      })),
+      tasks: board.tasks,
+      caseStages: board.caseStages,
+      deadlines: due.summary,
+      // 화면이 「없는 것」을 지어내지 않도록, 무엇을 셀 수 없는지 함께 보낸다.
+      unavailable: [
+        { key: 'visits', label: '웹사이트 방문', why: '방문을 기록하는 곳이 이 앱에 없습니다.' },
+        { key: 'adClickToInquiry', label: '광고 클릭 → 문의 연결', why: '폼 전환 스크립트나 상담기록지 중 하나를 먼저 두어야 이을 수 있습니다.' },
+      ],
+      integrity: { convertedButCaseGone: Number(orphan?.n ?? 0) },
+    };
+  }
+
   private parseArchiveRequest(payload: Record<string, unknown>): { dataset: 'all' | 'public' | 'office'; filters: ArchiveFilters; query: { textQuery: string; tenure: LocalTenureQuery | null }; limit: number; offset: number } {
     const dataset = ['all', 'public', 'office'].includes(String(payload.dataset)) ? String(payload.dataset) as 'all' | 'public' | 'office' : 'all';
     const filters: ArchiveFilters = { sourceSite: commaList(payload.sourceSite), stage: commaList(payload.stage), diseaseId: commaList(payload.diseaseId), outcome: commaList(payload.outcome), bodyPart: commaList(payload.bodyPart), tenureBand: commaList(payload.tenureBand), benefitType: commaList(payload.benefitType), contentStatus: commaList(payload.contentStatus), cardType: commaList(payload.cardType), claimantType: commaList(payload.claimantType), reasonCode: commaList(payload.reasonCode), reviewed: String(payload.reviewed ?? '') };
@@ -1658,6 +1877,7 @@ class SqliteLocalVault implements LocalVault {
       case 'reviewArchiveItem': return this.reviewArchiveItem(payload);
       case 'structureArchiveItem': throw new LocalVaultError('LOCAL_ARCHIVE_READ_ONLY', '설치된 공공자료는 읽기 전용입니다. 최신 원문은 공식 사이트에서 확인해 주세요.');
       case 'aiBriefing': return this.aiBriefing();
+      case 'marketingOverview': return this.marketingOverview(payload);
       case 'exportData': return this.exportData(payload);
       case 'formTemplates': return this.formTemplates(payload);
       case 'saveFormTemplate': return this.saveFormTemplate(payload);

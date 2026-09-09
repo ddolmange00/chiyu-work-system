@@ -415,6 +415,28 @@ try {
   await page.getByRole('navigation').getByRole('button', { name: '마케팅', exact: true }).click();
   await expect(page.getByRole('heading', { name: '마케팅', exact: true })).toBeVisible();
   await expect(page.getByText('암호화 정상', { exact: true })).toHaveCount(0);
+  // 마케팅의 첫 화면은 「마케팅 홈」이다. 원장(문의·사건)에서 계산하므로 엔진이
+  // 준비되기 전에도 떠야 한다 — 여기서 비면 사무소는 매일 아침 빈 화면을 본다.
+  await expect(page.getByRole('heading', { name: '마케팅 홈', exact: true })).toBeVisible({ timeout: 60_000 });
+  for (const label of ['새 문의', '착수', '유입 경로별 문의', '문의 → 착수', '경로별 성과']) {
+    await expect(page.getByText(label, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+  }
+  // 퍼널은 단계가 포함 관계여야 한다. 뒤 단계가 앞보다 크면 전환율이 100%를 넘고
+  // 그건 화면이 고장난 것으로 읽힌다.
+  const funnelSteps = await page.locator('.mk-funnel-rows > div > b').allTextContents();
+  const funnelValues = funnelSteps.map((text) => Number(text.replace(/[^\d]/g, '')));
+  if (funnelValues.length !== 3) throw new Error(`UI_FUNNEL_STEPS:${funnelValues.length}`);
+  for (let i = 1; i < funnelValues.length; i += 1) {
+    if (funnelValues[i] > funnelValues[i - 1]) throw new Error(`UI_FUNNEL_NOT_MONOTONIC:${funnelValues.join('>')}`);
+  }
+  // 홈에서 가로 스크롤이 생기면 오른쪽 「오늘 정할 것」 칸이 잘린다.
+  const homeOverflow = await page.locator('.mk-grid').evaluate((grid) => {
+    const host = grid.closest('.content');
+    return host ? Math.round(host.scrollWidth - host.clientWidth) : 0;
+  });
+  if (homeOverflow > 0) throw new Error(`UI_MARKETING_HOME_OVERFLOW:${homeOverflow}px`);
+
+  await page.getByRole('button', { name: '분석 화면', exact: true }).click();
   const marketingFrame = page.frameLocator('.marketing-console-frame');
   await expect(marketingFrame.getByRole('tab', { name: '키워드 분석', exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(marketingFrame.locator('.subtab[data-tab="knowledge"]')).toBeVisible();

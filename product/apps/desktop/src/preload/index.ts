@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('chiyu', {
   printDocument: (html: string) => ipcRenderer.invoke('document:print', html),
   marketingStatus: () => ipcRenderer.invoke('marketing:status'),
   openMarketingArchive: () => ipcRenderer.invoke('marketing:archive-open'),
+  // 엔진 조회 중계. 이름은 메인이 화이트리스트로 거른다.
+  marketingConsole: (name: string, query?: Record<string, string | number>) => ipcRenderer.invoke('marketing:console', name, query),
   marketingSettingsStatus: () => ipcRenderer.invoke('marketing:settings-status'),
   saveMarketingSettings: (patch: Record<string,string>) => ipcRenderer.invoke('marketing:settings-save', patch),
   testMarketingSettings: () => ipcRenderer.invoke('marketing:settings-test'),

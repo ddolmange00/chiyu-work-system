@@ -15,7 +15,7 @@ import { DOCUMENT_SOURCES, fillCaseDocuments, type CustomDocument, type Document
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
 
 type MarketingSection = 'overview'|'keywords'|'banners'|'news';
-type MarketingView = 'console'|'report'|'settings'|'ai';
+type MarketingView = 'home'|'console'|'report'|'settings'|'ai';
 type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'marketing-overview'|'marketing-keywords'|'marketing-banners'|'marketing-news'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
 type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'|'reviewer'};device:{id:string;name:string;status:string;networkZone:string};vault:{status:string;aLayer:string;bLayer:string}};
 type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;source_detail?:string;disease_detail?:string;received_at?:string;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
@@ -119,7 +119,7 @@ const shortcutPages=navGroups.flatMap(group=>group.items.map(item=>item[0])) as 
 export function App(){
   const[page,setPage]=useState<Page>('today');const[selectedInquiry,setSelectedInquiry]=useState<Inquiry|null>(null);const[selectedCase,setSelectedCase]=useState<string|null>(null);const[navOpen,setNavOpen]=useState(false);
   const[navFolded,setNavFolded]=useState(()=>localStorage.getItem('chiyu.nav.folded')==='1');
-  const[marketingView,setMarketingView]=useState<MarketingView>('console');
+  const[marketingView,setMarketingView]=useState<MarketingView>('home');
   const session=useRemote<Session>('session');
 
   // ── Windows 단축키 ────────────────────────────────────────────
@@ -151,7 +151,7 @@ export function App(){
   if(session.loading)return <div className="boot"><div className="brand-seal" aria-hidden="true"/><strong>개인금고를 여는 중</strong><span>이 컴퓨터의 암호화 업무자료를 확인합니다.</span></div>;
   if(session.error)return <LocalVaultGate error={session.error}/>;
   const role=session.data!.actor.role;
-  const navigate=(next:Page)=>{if(next==='marketing-overview')setMarketingView('console');setPage(next);setNavOpen(false);};
+  const navigate=(next:Page)=>{if(next==='marketing-overview')setMarketingView('home');setPage(next);setNavOpen(false);};
   const openConsultation=(item:Inquiry)=>{setSelectedInquiry(item);navigate('consultation-detail')};
   const openEngagement=(item:Inquiry)=>{setSelectedInquiry(item);navigate('engagement')};
   const openCase=(id:string)=>{setSelectedCase(id);navigate('case-detail')};
@@ -176,7 +176,7 @@ export function App(){
       <nav aria-label="주요 메뉴">{navGroups.map(group=>('owner' in group&&group.owner)&&role!=='owner'?null:<div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={shortcutPages.indexOf(id as Page)<9?`${label} (Ctrl+${shortcutPages.indexOf(id as Page)+1})`:label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
       <div className="vault-state"><span className="signal"/><div><strong>이 컴퓨터에 저장</strong><small>{session.data!.device.name} · 외부 서버 없음</small></div></div>
     </aside>
-    <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}><header className={`topbar${page==='marketing-overview'?' marketing-topbar':''}`}><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>{page==='marketing-overview'?<div className="marketing-page-title"><Megaphone/><h1>마케팅</h1></div>:<div className="connection"><Database/><b>암호화 정상</b></div>}<div className="top-spacer"/>{page==='marketing-overview'&&<div className="marketing-topbar-actions" aria-label="마케팅 보조 도구"><button type="button" className={marketingView==='console'?'active':''} aria-pressed={marketingView==='console'} onClick={()=>setMarketingView('console')}><BarChart3/>분석 화면</button><button type="button" className={marketingView==='report'?'active':''} aria-pressed={marketingView==='report'} onClick={()=>setMarketingView('report')}><Newspaper/>분석 리포트</button><button type="button" className={marketingView==='ai'?'active':''} aria-pressed={marketingView==='ai'} onClick={()=>setMarketingView('ai')}><Sparkles/>AI 에이전트</button><button type="button" className={marketingView==='settings'?'active':''} aria-pressed={marketingView==='settings'} onClick={()=>setMarketingView('settings')}><KeyRound/>API 설정</button><button type="button" onClick={()=>void window.chiyu?.openMarketingArchive()}><Database/>아카이브</button></div>}<div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
+    <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}><header className={`topbar${page==='marketing-overview'?' marketing-topbar':''}`}><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>{page==='marketing-overview'?<div className="marketing-page-title"><Megaphone/><h1>마케팅</h1></div>:<div className="connection"><Database/><b>암호화 정상</b></div>}<div className="top-spacer"/>{page==='marketing-overview'&&<div className="marketing-topbar-actions" aria-label="마케팅 보조 도구"><button type="button" className={marketingView==='home'?'active':''} aria-pressed={marketingView==='home'} onClick={()=>setMarketingView('home')}><LayoutDashboard/>마케팅 홈</button><button type="button" className={marketingView==='console'?'active':''} aria-pressed={marketingView==='console'} onClick={()=>setMarketingView('console')}><BarChart3/>분석 화면</button><button type="button" className={marketingView==='report'?'active':''} aria-pressed={marketingView==='report'} onClick={()=>setMarketingView('report')}><Newspaper/>분석 리포트</button><button type="button" className={marketingView==='ai'?'active':''} aria-pressed={marketingView==='ai'} onClick={()=>setMarketingView('ai')}><Sparkles/>AI 에이전트</button><button type="button" className={marketingView==='settings'?'active':''} aria-pressed={marketingView==='settings'} onClick={()=>setMarketingView('settings')}><KeyRound/>API 설정</button><button type="button" onClick={()=>void window.chiyu?.openMarketingArchive()}><Database/>아카이브</button></div>}<div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
       <div className={`content${page==='marketing-overview'?` marketing-content marketing-content-${marketingView}`:''}`}>
         {page==='today'&&<Today onOpenCase={openCase} onNew={()=>navigate('new-inquiry')} onDeadlines={()=>navigate('deadlines')} onConsultations={()=>navigate('consultations')} actorId={session.data!.actor.id}/>}
         {page==='consultations'&&<Consultations onNew={()=>navigate('new-inquiry')} onOpen={openConsultation} onEngagement={openEngagement}/>} 
@@ -978,6 +978,165 @@ function marketingReportUrl(base:string){
   catch{return base}
 }
 
+// ── 마케팅 홈 ────────────────────────────────────────────────────────
+// 매일 아침 여는 화면. 이번 달 문의가 어디서 얼마나 들어왔고 그중 몇 건이 착수까지
+// 갔는지를 한 화면에 편다.
+//
+// 지어내지 않는 것: 웹사이트 방문·노출·클릭은 이 앱이 세지 못한다. 그 자리에
+// 0 이나 그럴듯한 숫자를 넣지 않고 무엇을 연결하면 채워지는지 적는다.
+// 「상담 예약」이라는 실체도 스키마에 없어서, 셀 수 있는 것(다음 연락 약속)의
+// 이름을 그대로 쓴다.
+
+const SERIES_INK = ['#218269', '#4b8d82', '#6db9a8', '#bd8a35', '#b2554c', '#9aa8a4', '#315c57'];
+
+function Spark({values,tone}:{values:number[];tone?:'flat'}){
+  if(!values.length)return null;
+  const top=Math.max(...values,1);
+  const step=values.length>1?100/(values.length-1):0;
+  const points=values.map((value,index)=>`${(index*step).toFixed(2)},${(28-(value/top)*24).toFixed(2)}`).join(' ');
+  return <svg className={`spark${tone?` ${tone}`:''}`} viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline points={points}/></svg>;
+}
+
+function Delta({value}:{value:number|null}){
+  // 지난달이 0이면 증감률은 정의되지 않는다. 「+Infinity%」 대신 왜 못 재는지 적는다.
+  if(value===null)return <small className="delta none">전월 없음 · 비교 못 함</small>;
+  if(value===0)return <small className="delta same">전월과 같음</small>;
+  return <small className={`delta ${value>0?'up':'down'}`}>전월 대비 {value>0?'+':''}{value}%</small>;
+}
+
+function Kpi({label,note,data,spark}:{label:string;note:string;data:{current:number;previous:number;delta:number|null};spark:number[]}){
+  return <div className="mk-kpi"><span>{label}</span><strong>{data.current.toLocaleString()}<i>건</i></strong><Spark values={spark}/><Delta value={data.delta}/><small className="note">{note}</small></div>;
+}
+
+function StackedTrend({trend,series,grain,onGrain}:{trend:any[];series:string[];grain:string;onGrain:(value:string)=>void}){
+  const top=Math.max(...trend.map((row:any)=>row.total),1);
+  const label=(value:string)=>grain==='month'?value.replace('-','. '):value.slice(5).replace('-','.');
+  return <section className="surface mk-trend">
+    <div className="section-head"><div><h2>유입 경로별 문의</h2><p>사무소가 쓰는 경로 이름 그대로 셉니다. 접수일 기준입니다.</p></div>
+      <div className="mk-grain">{(['day','week','month'] as const).map(value=><button key={value} type="button" className={grain===value?'active':''} aria-pressed={grain===value} onClick={()=>onGrain(value)}>{value==='day'?'일':value==='week'?'주':'월'}</button>)}</div></div>
+    {trend.length?<><div className="mk-bars">{trend.map((row:any)=><div key={row.bucket} className="mk-bar"><div className="mk-bar-stack" title={`${label(row.bucket)} · 총 ${row.total}건\n${series.filter(name=>row.cells[name]).map(name=>`${name} ${row.cells[name]}`).join('\n')}`}>{series.map((name,index)=>row.cells[name]?<i key={name} style={{height:`${row.cells[name]/top*100}%`,background:SERIES_INK[index%SERIES_INK.length]}}/>:null)}</div><b>{row.total||''}</b><span>{label(row.bucket)}</span></div>)}</div>
+    <div className="mk-legend">{series.map((name,index)=><span key={name}><i style={{background:SERIES_INK[index%SERIES_INK.length]}}/>{name}</span>)}</div></>
+    :<Empty title="이 기간에 접수된 문의가 없습니다" description="문의를 등록하면 유입 경로별로 나뉘어 여기에 쌓입니다."/>}
+  </section>;
+}
+
+function Funnel({funnel,unavailable}:{funnel:any;unavailable:any[]}){
+  // 세 단계뿐인 이유: 「다음 연락 약속」은 앞뒤 단계를 포함하지 않아 퍼널에 끼면
+  // 전환율이 100%를 넘는다. 그건 위에 KPI 로 따로 서 있다.
+  const steps=[
+    {key:'received',label:'문의 접수',value:funnel.received,note:'최근 90일에 접수된 문의'},
+    {key:'consulted',label:'상담까지 감',value:funnel.consulted,note:'상담 기록·상담 상태·사건 중 하나라도 있는 건'},
+    {key:'intake',label:'착수',value:funnel.intake,note:'사건으로 전환된 건'}
+  ];
+  const top=Math.max(funnel.received,1);
+  return <section className="surface mk-funnel">
+    <div className="section-head"><div><h2>문의 → 착수</h2><p>최근 90일에 접수된 문의만 끝까지 따라갑니다. 문의가 착수까지 가는 데 시간이 걸리므로 달로 자르지 않습니다.</p></div></div>
+    <div className="mk-funnel-rows">{steps.map((step,index)=>{
+      const prev=index?steps[index-1].value:null;
+      const rate=prev===null?null:prev===0?null:Math.round(step.value/prev*1000)/10;
+      return <div key={step.key}><span>{step.label}</span><div><i style={{width:`${Math.max(step.value/top*100,step.value?2:0)}%`}}/></div><b>{step.value}</b>{rate===null?<em className="muted">—</em>:<em>{rate}%</em>}<small>{step.note}</small></div>;
+    })}</div>
+    <div className="mk-funnel-aside">
+      <div><span>그중 다음 연락 약속이 잡힌 건</span><b>{funnel.scheduled}</b></div>
+      <div><span>상담까지 간 것 중 착수</span><b>{funnel.consulted?`${Math.round(funnel.intake/funnel.consulted*100)}%`:'—'}</b></div>
+    </div>
+    <div className="mk-cannot">{unavailable.map((item:any)=><p key={item.key}><b>{item.label}</b> — {item.why}</p>)}</div>
+  </section>;
+}
+
+function MarketingHome({onViewChange}:{onViewChange:(view:MarketingView)=>void}){
+  const[grain,setGrain]=useState('week');
+  const[data,setData]=useState<any>(null);
+  const[error,setError]=useState('');
+  const[engine,setEngine]=useState<{keywords?:any;today?:any;knowledge?:any;error?:string}>({});
+
+  useEffect(()=>{let alive=true;setError('');
+    requestApi<any>('marketingOverview',{grain}).then(result=>{if(alive)setData(result)}).catch(err=>{if(alive)setError((err as Error).message)});
+    return()=>{alive=false}},[grain]);
+
+  // 엔진(파이썬)은 따로 붙인다. 엔진이 죽어도 위쪽 원장 숫자는 그대로 떠야 한다.
+  useEffect(()=>{let alive=true;
+    if(!window.chiyu?.marketingConsole){setEngine({error:'Windows 앱에서만 엔진에 닿습니다.'});return}
+    void Promise.all([
+      window.chiyu.marketingConsole('keywords',{limit:6,sort:'score'}),
+      window.chiyu.marketingConsole('today'),
+      window.chiyu.marketingConsole('knowledge')
+    ]).then(([keywords,today,knowledge])=>{if(!alive)return;
+      setEngine({
+        ...(keywords.ok?{keywords:keywords.data}:{}),
+        ...(today.ok?{today:today.data}:{}),
+        ...(knowledge.ok?{knowledge:knowledge.data}:{}),
+        ...(keywords.ok?{}:{error:keywords.error??'엔진에 닿지 못했습니다.'})
+      })});
+    return()=>{alive=false}},[]);
+
+  if(error)return <><PageTitle title="마케팅 홈" description="이번 달 문의가 어디서 들어왔고 몇 건이 착수까지 갔는지 봅니다."/><ErrorState error={error} retry={()=>setGrain(value=>value)}/></>;
+  if(!data)return <><PageTitle title="마케팅 홈" description="이번 달 문의가 어디서 들어왔고 몇 건이 착수까지 갔는지 봅니다."/><Loading/></>;
+
+  const cards=engine.today?.cards??[];
+  const keywords=engine.keywords?.rows??[];
+  const questions=(engine.knowledge?.overlap??engine.knowledge?.items??[]).slice(0,5);
+  const spend=engine.today?.line?.match(/이번 달 ([\d,]+)원/)?.[1]??null;
+
+  return <>
+    <PageTitle title="마케팅 홈"
+      description={`이번 달 ${data.window.days}일까지 · 지난달 같은 기간과 비교합니다.`}
+      actions={<><Button variant="secondary" icon={<BarChart3/>} onClick={()=>onViewChange('console')}>키워드 분석</Button><Button icon={<Sparkles/>} onClick={()=>onViewChange('ai')}>AI 에이전트</Button></>}/>
+
+    <div className="mk-kpis">
+      <Kpi label="새 문의" note="접수일 기준" data={data.kpi.inquiries} spark={data.spark.inquiries}/>
+      <Kpi label="다음 연락 잡은 건" note="상담 «예약»을 따로 세는 곳이 아직 없어 회신 약속으로 셉니다" data={data.kpi.appointments} spark={data.spark.appointments}/>
+      <Kpi label="착수" note="사건으로 전환한 날 기준" data={data.kpi.intakes} spark={data.spark.intakes}/>
+      <div className="mk-kpi"><span>이번 달 광고비</span>
+        {spend?<><strong>{spend}<i>원</i></strong><small className="note">엔진 집계 · 네이버 검색광고</small></>
+        :<><strong className="unknown">미확인</strong><small className="note">광고계정을 연결하고 수집을 한 번 돌리면 채워집니다.</small><button type="button" className="mk-link" onClick={()=>onViewChange('settings')}>API 설정 열기</button></>}</div>
+    </div>
+
+    <div className="mk-grid">
+      <StackedTrend trend={data.trend.buckets} series={data.trend.series} grain={grain} onGrain={setGrain}/>
+      <Funnel funnel={data.funnel} unavailable={data.unavailable}/>
+
+      <section className="surface mk-sources">
+        <div className="section-head"><div><h2>경로별 성과</h2><p>최근 90일 접수분 기준입니다. 문의가 많아도 착수로 이어지지 않는 경로를 가립니다.</p></div></div>
+        {data.sources.length?<div className="table-scroll"><table><thead><tr><th>경로</th><th className="num">문의</th><th className="num">연락 약속</th><th className="num">착수</th><th className="num">착수율</th></tr></thead>
+          <tbody>{data.sources.map((row:any)=><tr key={row.source}><td><strong>{row.source}</strong></td><td className="num">{row.inquiries}</td><td className="num">{row.scheduled}</td><td className="num">{row.intake}</td><td className="num">{row.inquiries?`${Math.round(row.intake/row.inquiries*100)}%`:'—'}</td></tr>)}</tbody></table></div>
+        :<Empty title="이 기간 문의가 없습니다" description="문의를 등록하면 경로별로 나뉩니다."/>}
+      </section>
+
+      <section className="surface mk-tasks">
+        <div className="section-head"><div><h2>오늘 할 일</h2><p>기한이 임박한 사건과 회신 약속입니다.</p></div>
+          <span className="mk-count">기한 지남 {data.deadlines.overdue} · 48시간 {data.deadlines.urgent}</span></div>
+        {data.tasks.length?<div className="mk-task-list">{data.tasks.slice(0,7).map((task:any,index:number)=>
+          <div key={`${task.task_kind}-${index}`}><Status value={task.task_kind==='case'?task.stage:task.status}/><div><strong>{visibleName(task)||task.title||'제목 없음'}</strong><p>{task.task_kind==='case'?'사건':'문의'} · {task.task_due_at?formatDate(task.task_due_at):'기한 없음'}</p></div><ChevronRight/></div>)}</div>
+        :<Empty title="임박한 일이 없습니다" description="기한이 다가오면 여기에 모입니다."/>}
+      </section>
+
+      <section className="surface mk-keywords">
+        <div className="section-head"><div><h2>노려볼 검색어</h2><p>기회 점수가 높은 순입니다. 광고로 살지 글로 먹을지 함께 봅니다.</p></div>
+          <Button variant="quiet" onClick={()=>onViewChange('console')}>전체 보기</Button></div>
+        {keywords.length?<div className="table-scroll"><table><thead><tr><th>검색어</th><th className="num">검색량</th><th>활용</th><th className="num">점수</th></tr></thead>
+          <tbody>{keywords.slice(0,6).map((row:any)=><tr key={row.키워드}><td><strong>{row.키워드}</strong></td><td className="num">{row.검색량비고?<span className="unknown">가려짐</span>:Number(row.총검색량??0).toLocaleString()}</td><td>{row.채널??'—'}</td><td className="num">{row.기회점수??'—'}</td></tr>)}</tbody></table></div>
+        :<Empty title={engine.error?'엔진에 닿지 못했습니다':'아직 수집한 검색어가 없습니다'} description={engine.error??'「키워드 분석」에서 수집을 한 번 돌리면 채워집니다.'}/>}
+      </section>
+
+      <section className="surface mk-kin">
+        <div className="section-head"><div><h2>답변할 지식iN</h2><p>답변이 적어 새 답변의 가치가 높은 질문입니다.</p></div></div>
+        {questions.length?<div className="mk-kin-list">{questions.map((item:any,index:number)=>
+          <div key={item.link??index}><div><strong>{item.제목??item.title}</strong><p>답변 {item.답변수??item.answers??'미확인'}{item.검색어?` · ${item.검색어}`:''}</p></div><Button variant="quiet" onClick={()=>onViewChange('console')}>확인</Button></div>)}</div>
+        :<Empty title="아직 모은 질문이 없습니다" description="「분석 화면」의 지식iN 탭에서 질문을 찾아 오면 여기에 쌓입니다."/>}
+      </section>
+
+      <aside className="surface mk-side">
+        <div className="section-head"><div><h2>오늘 정할 것</h2><p>엔진이 뽑은 결정입니다.</p></div></div>
+        {cards.length?<div className="mk-decisions">{cards.slice(0,3).map((card:any,index:number)=>
+          <div key={index}><strong>{card.title}</strong><p>{card.detail}</p><Button variant="secondary" onClick={()=>onViewChange('console')}>보러 가기</Button></div>)}</div>
+        :<Empty title={engine.error?'엔진 준비 중입니다':'오늘 정할 것이 없습니다'} description={engine.error??'수집이 끝나면 결정 카드가 올라옵니다.'}/>}
+        {data.integrity.convertedButCaseGone>0&&<Notice tone="warning" title="숫자가 어긋납니다">전환됐다고 표시됐는데 사건이 없는 문의가 {data.integrity.convertedButCaseGone}건 있습니다. 착수 수는 사건 원장 기준으로 셉니다.</Notice>}
+      </aside>
+    </div>
+  </>;
+}
+
 function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(view:MarketingView)=>void}){
   const[runtime,setRuntime]=useState<MarketingRuntimeStatus|null>(null);
   const[aiSeed,setAiSeed]=useState('');
@@ -1011,6 +1170,7 @@ function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(
   const testSettings=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('네이버 API에 읽기 전용 연결을 확인하고 있습니다.');try{const result=await window.chiyu.testMarketingSettings();if(result.status)setSettings(result.status);setMessage(connectionFailed(result.connections)?'연결 오류가 있습니다. 저장된 값과 네이버 콘솔 권한을 확인해 주세요.':'실시간 연결 확인을 마쳤습니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}};
   const clearSettings=async()=>{if(!window.chiyu||!window.confirm('저장된 마케팅 API 인증 정보를 모두 삭제할까요?'))return;setBusy(true);try{const result=await window.chiyu.clearMarketingSettings();if(result.status)setSettings(result.status);if(result.runtime)setRuntime(result.runtime);setMessage('저장된 API 인증 정보를 모두 삭제했습니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}};
   return <section className="marketing-console-page">
+    {view==='home'&&<MarketingHome onViewChange={onViewChange}/>}
     {view==='console'&&<div className="marketing-frame-shell">
       {runtime?.state==='ready'&&runtime.url?<iframe className="marketing-console-frame" src={runtime.url} title="치유 마케팅 분석 콘솔"/>:<div className="marketing-frame-wait"><RefreshCw className={runtime?.state==='starting'||!runtime?'spin':''}/><strong>{runtime?.state==='error'?'마케팅 엔진을 열지 못했습니다':'마케팅 엔진을 준비하고 있습니다'}</strong><p>{runtime?.error??'최초 실행은 분석 모듈을 불러오는 데 잠시 걸릴 수 있습니다.'}</p>{runtime?.state==='error'&&<Button variant="secondary" onClick={()=>void loadRuntime()}>다시 연결</Button>}</div>}
     </div>}

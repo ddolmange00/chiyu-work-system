@@ -288,6 +288,32 @@ app.whenReady().then(async () => {
     const error = await shell.openPath(marketingRuntime.archivePath);
     return { opened: !error, path: marketingRuntime.archivePath, ...(error ? { error } : {}) };
   });
+  // 마케팅 엔진의 읽기 전용 조회를 화면까지 중계한다. 렌더러 CSP 가 connect-src 'self' 라
+  // 화면이 http://127.0.0.1:PORT 를 직접 부를 수 없다 — 그건 우회할 제약이 아니라 지킬 제약이다.
+  // 이름은 화이트리스트에서만 고른다. 임의 경로를 받으면 이 통로가 로컬 SSRF 가 된다.
+  const CONSOLE_READS = new Set(['today', 'summary', 'keywords', 'knowledge', 'performance', 'operations', 'archive', 'algorithms']);
+  ipcMain.handle('marketing:console', async (_event, name: unknown, query: unknown) => {
+    const key = String(name ?? '');
+    if (!CONSOLE_READS.has(key)) return { ok: false, error: `허용하지 않는 조회입니다: ${key}` };
+    if (!marketingRuntime) return { ok: false, error: '마케팅 엔진이 아직 준비되지 않았습니다.' };
+    const status = marketingRuntime.status();
+    // 엔진이 안 떴으면 화면이 통째로 비지 않도록 «왜» 를 그대로 넘긴다.
+    if (status.state !== 'ready' || !status.url) {
+      return { ok: false, state: status.state, error: status.error ?? '마케팅 엔진이 아직 준비되지 않았습니다.' };
+    }
+    const base = new URL(status.url);
+    const target = new URL(`/api/console/${key}`, base.origin);
+    for (const [field, value] of Object.entries((query ?? {}) as Record<string, unknown>)) {
+      if (value !== undefined && value !== null) target.searchParams.set(field, String(value));
+    }
+    try {
+      const response = await fetch(target, { signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) return { ok: false, error: `엔진이 ${response.status} 를 돌려주었습니다.` };
+      return { ok: true, data: await response.json() };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
+  });
   ipcMain.handle('marketing:settings-status', async () => {
     if (!marketingCredentials) throw new Error('MARKETING_CREDENTIAL_STORE_NOT_READY');
     return marketingCredentialStatus(await marketingCredentials.load(), await marketingCredentials.encryptionAvailable());

@@ -21,6 +21,7 @@ declare global {
       printDocument(html:string):Promise<{printed:boolean;reason?:string}>;
       marketingStatus():Promise<MarketingRuntimeStatus>;
       openMarketingArchive():Promise<{opened:boolean;path:string;error?:string}>;
+      marketingConsole(name:string,query?:Record<string,string|number>):Promise<{ok:boolean;data?:any;state?:string;error?:string}>;
       marketingSettingsStatus():Promise<MarketingSettingsStatus>;
       saveMarketingSettings(patch:Record<string,string>):Promise<MarketingSettingsResult>;
       testMarketingSettings():Promise<MarketingSettingsResult>;

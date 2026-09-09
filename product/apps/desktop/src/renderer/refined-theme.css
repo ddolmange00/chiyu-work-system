@@ -2463,3 +2463,205 @@ textarea::placeholder {
 .professional-desk .ai-connect-dock .ai-connect-quick { padding: 9px 16px 0; }
 .professional-desk .ai-connect-dock .ai-connect-input { padding: 10px 16px; }
 .professional-desk .ai-connect-dock .ai-connect-help { padding: 8px 16px 12px; }
+
+/* ── 마케팅 홈 ─────────────────────────────────────────────────────────
+   본문 실폭 904~1460px(창 1180~1760 − 사이드바 224~236 − 여백 52~68).
+   그 안에서 빈 칸을 남기지 않는 것이 이 화면의 규칙이다 — 매일 아침 여는
+   화면이고, 스크롤을 두 번 하면 아래 것은 안 본다. */
+.professional-desk .mk-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.professional-desk .mk-kpi {
+  display: grid;
+  grid-template-rows: auto auto auto auto;
+  gap: 2px;
+  min-height: 128px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.professional-desk .mk-kpi > span { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.professional-desk .mk-kpi strong {
+  color: var(--ink);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+.professional-desk .mk-kpi strong i { margin-left: 3px; font-size: 14px; font-weight: 600; font-style: normal; color: var(--muted); }
+.professional-desk .mk-kpi strong.unknown { font-size: 20px; color: var(--muted); }
+.professional-desk .mk-kpi .note { color: var(--muted); font-size: 11.5px; line-height: 1.45; word-break: keep-all; }
+.professional-desk .mk-kpi .mk-link {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.professional-desk .spark { width: 100%; height: 26px; margin: 2px 0; }
+.professional-desk .spark polyline { fill: none; stroke: var(--brand); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.professional-desk .delta { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.professional-desk .delta.up { color: var(--success); }
+.professional-desk .delta.down { color: var(--danger); }
+.professional-desk .delta.same,
+.professional-desk .delta.none { color: var(--muted); font-weight: 600; }
+
+.professional-desk .mk-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 250px;
+  gap: 14px;
+  /* start 로 두면 같은 줄에서 짧은 카드 아래가 빈 채로 남는다. 늘려서 채우고,
+     남는 자리는 카드 안에서 «맨 아래에 있어야 할 것»이 가져간다. */
+  align-items: stretch;
+}
+.professional-desk .mk-grid > section,
+.professional-desk .mk-grid > aside {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 16px;
+}
+/* 빈 상태는 카드 가운데에 선다 */
+.professional-desk .mk-grid .empty { margin: auto 0; }
+.professional-desk .mk-grid .table-scroll { flex: 1; }
+.professional-desk .mk-grid .section-head { margin-bottom: 10px; }
+.professional-desk .mk-grid .section-head h2 { font-size: 15px; }
+.professional-desk .mk-grid .section-head p { font-size: 12px; line-height: 1.5; word-break: keep-all; }
+.professional-desk .mk-trend { grid-column: 1 / 3; }
+.professional-desk .mk-side { grid-column: 3; grid-row: 1 / span 3; }
+.professional-desk .mk-kin { grid-column: 1 / 3; }
+/* 좁아지면 오른쪽 칸을 지우지 않고 아래로 내린다. 지우면 「오늘 정할 것」이 사라진다. */
+@media (max-width: 1180px) {
+  .professional-desk .mk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .professional-desk .mk-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .professional-desk .mk-side { grid-column: 1 / 3; grid-row: auto; }
+}
+
+/* 유입 경로별 누적 막대 — 이 앱에 누적 막대 선례가 없어 새로 짠다 */
+.professional-desk .mk-grain { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-sunk); }
+.professional-desk .mk-grain button {
+  min-width: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.professional-desk .mk-grain button.active { background: var(--brand); color: #fff; }
+.professional-desk .mk-bars { display: flex; align-items: flex-end; gap: 6px; height: 168px; padding-top: 4px; }
+.professional-desk .mk-bar { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+.professional-desk .mk-bar-stack {
+  display: flex;
+  width: 100%;
+  max-width: 46px;
+  flex: 1;
+  flex-direction: column-reverse;
+  justify-content: flex-start;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+}
+.professional-desk .mk-bar-stack i { width: 100%; min-height: 2px; }
+.professional-desk .mk-bar b { color: var(--ink); font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.professional-desk .mk-bar span { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+.professional-desk .mk-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 10px; }
+.professional-desk .mk-legend span { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11.5px; }
+.professional-desk .mk-legend i { width: 9px; height: 9px; border-radius: 2px; }
+
+/* 퍼널 — 단계마다 앞 단계 대비 전환율을 함께 적는다 */
+.professional-desk .mk-funnel-rows { display: grid; gap: 7px; }
+.professional-desk .mk-funnel-rows > div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr) 34px 44px;
+  align-items: center;
+  gap: 8px;
+}
+.professional-desk .mk-funnel-rows > div > span { color: var(--ink); font-size: 12.5px; font-weight: 600; word-break: keep-all; }
+.professional-desk .mk-funnel-rows > div > div { height: 22px; border-radius: 4px; background: var(--surface-sunk); overflow: hidden; }
+.professional-desk .mk-funnel-rows > div > div i { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
+.professional-desk .mk-funnel-rows > div > b { color: var(--ink); font-size: 14px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.professional-desk .mk-funnel-rows > div > em { color: var(--muted); font-size: 11.5px; font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.professional-desk .mk-funnel-rows > div > small { grid-column: 2 / 5; margin-top: -4px; color: var(--muted); font-size: 11px; }
+.professional-desk .mk-cannot { margin-top: auto; padding-top: 10px; border-top: 1px dashed var(--line); display: grid; gap: 5px; }
+.professional-desk .mk-cannot p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.55; word-break: keep-all; }
+.professional-desk .mk-cannot b { color: var(--ink); font-weight: 700; }
+
+/* 표 두 개(경로별·검색어) — 촘촘하게 */
+.professional-desk .mk-grid table { width: 100%; border-collapse: collapse; }
+.professional-desk .mk-grid th,
+.professional-desk .mk-grid td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.professional-desk .mk-grid th { color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.professional-desk .mk-grid td { font-size: 12.5px; }
+.professional-desk .mk-grid td strong { font-weight: 600; }
+.professional-desk .mk-grid .num { text-align: right; font-variant-numeric: tabular-nums; }
+.professional-desk .mk-grid tbody tr:last-child td { border-bottom: 0; }
+.professional-desk .mk-grid .unknown { color: var(--muted); }
+
+.professional-desk .mk-count { color: var(--muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.professional-desk .mk-task-list { display: grid; gap: 2px; }
+.professional-desk .mk-task-list > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.professional-desk .mk-task-list > div:last-child { border-bottom: 0; }
+.professional-desk .mk-task-list strong { display: block; font-size: 12.5px; font-weight: 600; }
+.professional-desk .mk-task-list p { margin: 0; color: var(--muted); font-size: 11px; }
+.professional-desk .mk-task-list svg { width: 15px; height: 15px; color: var(--muted); }
+
+.professional-desk .mk-kin-list { display: grid; gap: 2px; }
+.professional-desk .mk-kin-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.professional-desk .mk-kin-list > div:last-child { border-bottom: 0; }
+.professional-desk .mk-kin-list strong { display: block; font-size: 12.5px; font-weight: 600; word-break: keep-all; }
+.professional-desk .mk-kin-list p { margin: 1px 0 0; color: var(--muted); font-size: 11px; }
+
+.professional-desk .mk-decisions { display: grid; gap: 8px; }
+.professional-desk .mk-decisions > div { padding: 10px 11px; border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 8px; }
+.professional-desk .mk-decisions strong { display: block; margin-bottom: 3px; font-size: 12.5px; font-weight: 700; line-height: 1.45; word-break: keep-all; }
+.professional-desk .mk-decisions p {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+  word-break: keep-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.professional-desk .mk-side .empty { padding: 16px 8px; }
+.professional-desk .mk-grid .empty { padding: 20px 8px; }
+
+.professional-desk .mk-funnel-aside {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.professional-desk .mk-funnel-aside > div { display: flex; align-items: baseline; gap: 6px; }
+.professional-desk .mk-funnel-aside span { color: var(--muted); font-size: 11.5px; }
+.professional-desk .mk-funnel-aside b { color: var(--ink); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
