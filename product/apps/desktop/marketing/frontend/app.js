@@ -16,7 +16,7 @@
 
   const state = {
     section: 'marketing',
-    tab: 'analysis',
+    tab: 'today',
     view: 'all',
     grade: 'all',
     competition: 'all',
@@ -757,6 +757,87 @@
     $('#algorithm-rows').innerHTML = modules.length ? modules.map((module) => `<tr><td><span class="algorithm-title">${escapeHTML(module.title)}</span><span class="keyword-sub">${escapeHTML(module.category)}</span></td><td class="module-name">${escapeHTML(module.module)}.py</td><td class="module-description">${escapeHTML(module.description)}</td><td>${escapeHTML(module.surface)}</td><td><span class="tag ${module.state === '보호 실행' ? 'warn' : 'good'}">${escapeHTML(module.state)}</span></td></tr>`).join('') : '<tr><td colspan="5" class="empty-row">일치하는 알고리즘이 없습니다.</td></tr>';
   }
 
+  // ── 오늘 ─────────────────────────────────────────────────────────────
+  // 결정할 것만 보여준다. 차트도 마케팅 용어도 넣지 않는다(build_ops.py 머리말).
+  let todayLoaded = false;
+
+  function cardHTML(card) {
+    const parts = [`<article class="dcard${card.auto ? ' auto' : ''}">`,
+      `<h4>${escapeHTML(card.title)}</h4>`];
+    if (card.detail) parts.push(`<p>${escapeHTML(card.detail)}</p>`);
+    if (card.examples && card.examples.length) {
+      parts.push(`<p class="dcard-eg">예: ${escapeHTML(card.examples.join(', '))}</p>`);
+    }
+    if (card.options && card.options.length) {
+      parts.push('<div class="dcard-opts">' + card.options
+        .map((o, i) => `<button type="button" class="dcard-opt${i === 0 ? ' lead' : ''}">${escapeHTML(o.label)}</button>`)
+        .join('') + '</div>');
+    }
+    // 화면은 무엇을 묻는지만 보여준다. 실제 집행은 광고 탭의 관문을 지나야 한다.
+    parts.push('<p class="dcard-picked"></p>');
+    if (card.limit) parts.push(`<p class="dcard-limit">※ ${escapeHTML(card.limit)}</p>`);
+    parts.push(`<button type="button" class="dcard-ask" data-ask="${escapeHTML(card.title)}">왜 이걸 권하나요</button>`);
+    parts.push('</article>');
+    return parts.join('');
+  }
+
+  function evidenceHTML(e) {
+    if (!e) return '';
+    const rows = [];
+    if (e.hidden) rows.push(['검색량이 가려진 키워드',
+      `${e.hidden.count.toLocaleString()}개 · 월 최대 ${e.hidden.month_cost.toLocaleString()}원 · 상한 ${e.hidden.cap.toLocaleString()}원`]);
+    if (e.channel) rows.push(['채널 배정',
+      Object.entries(e.channel).map(([k, v]) => `${k} ${v}`).join(' · ')]);
+    if (e.wallet) rows.push(['지갑 분리',
+      Object.entries(e.wallet).map(([k, v]) => `${k} ${Number(v).toLocaleString()}원`).join(' · ')]);
+    if (e.bridge) rows.push(['생활어 브릿지', `매핑 ${e.bridge.mapped}개 → 광고 후보 ${e.bridge.candidates}개`]);
+    if (e.scout) rows.push(['소액 정찰', e.scout.ready ? '시작 가능' : e.scout.reason]);
+    if (e.daypart && e.daypart.length) rows.push(['시간대·요일', e.daypart.join(' ')]);
+    return '<dl class="today-dl">' + rows
+      .map(([k, v]) => `<dt>${escapeHTML(k)}</dt><dd>${escapeHTML(v)}</dd>`).join('') + '</dl>';
+  }
+
+  async function loadToday(force) {
+    if (todayLoaded && !force) return;
+    todayLoaded = true;
+    let data;
+    try {
+      data = await api('/api/console/today');
+    } catch (error) {
+      $('#today-line').textContent = '오늘 화면을 불러오지 못했습니다.';
+      return;
+    }
+    const demo = $('#today-demo');
+    demo.hidden = !data.demo;
+    if (data.demo) {
+      demo.textContent = '데모 데이터입니다. 사무소 광고계정 키를 넣기 전이라 실제 수집을 돌리지 못했습니다. 아래 숫자를 실측으로 읽지 마세요.';
+    }
+    $('#today-line').textContent = data.line || '';
+    const cards = data.cards || [];
+    $('#today-cards').innerHTML = cards.length
+      ? cards.map(cardHTML).join('')
+      : '<p class="today-none">오늘 결정하실 것은 없습니다.</p>';
+    const deferred = $('#today-deferred');
+    deferred.hidden = !data.deferred;
+    if (data.deferred) deferred.textContent = `그 밖에 ${data.deferred}건은 다음에 여쭙겠습니다.`;
+    $('#today-evidence').innerHTML = evidenceHTML(data.evidence);
+    $('#today-stamp').textContent = data.generated_at
+      ? `${data.generated_at.replace('T', ' ')} 기준` : '';
+    // 카드를 눌러도 여기서는 아무것도 집행하지 않는다. 무엇을 골랐는지만 남긴다.
+    $$('#today-cards .dcard-opt').forEach((button) => {
+      button.addEventListener('click', () => {
+        const note = button.closest('.dcard').querySelector('.dcard-picked');
+        if (note) note.textContent = `선택: ${button.textContent}`;
+      });
+    });
+    $$('#today-cards .dcard-ask').forEach((button) => {
+      button.addEventListener('click', () => {
+        window.parent.postMessage({ type: 'chiyu-marketing', action: 'open-ai',
+          question: `「${button.dataset.ask}」 이 추천의 근거를 자료에서 찾아 설명해 주세요.` }, '*');
+      });
+    });
+  }
+
   function switchTab(tab) {
     state.tab = tab;
     $$('.subtab').forEach((button) => {
@@ -772,6 +853,7 @@
     });
     $('#source-notice').hidden = !['analysis', 'knowledge', 'performance'].includes(tab);
     updateSelectionDock();
+    if (tab === 'today') loadToday();
     if (tab === 'knowledge') loadKnowledge();
     if (tab === 'ads') {
       renderAdSelection();

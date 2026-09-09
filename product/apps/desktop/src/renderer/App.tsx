@@ -980,6 +980,7 @@ function marketingReportUrl(base:string){
 
 function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(view:MarketingView)=>void}){
   const[runtime,setRuntime]=useState<MarketingRuntimeStatus|null>(null);
+  const[aiSeed,setAiSeed]=useState('');
   const[settings,setSettings]=useState<MarketingSettingsStatus|null>(null);
   const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
   const loadRuntime=useCallback(async()=>{
@@ -994,7 +995,11 @@ function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(
       try{if(event.origin!==new URL(runtime.url).origin)return}catch{return}
       if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-archive')void window.chiyu?.openMarketingArchive();
       if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-settings')onViewChange('settings');
-      if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-ai')onViewChange('ai');
+      if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-ai'){
+        // 결정 카드의 「왜 이걸 권하나요」가 질문을 함께 보낸다. 사용자가 다시 쓰지 않게 채워 둔다.
+        if(typeof event.data.question==='string')setAiSeed(event.data.question);
+        onViewChange('ai');
+      }
     };
     window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);
   },[runtime?.url,onViewChange]);
@@ -1022,7 +1027,7 @@ function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(
         <footer><Button variant="danger" disabled={busy} onClick={clearSettings}>저장값 모두 삭제</Button><span/><Button variant="secondary" disabled={busy} onClick={testSettings}>연결 다시 확인</Button><Button type="submit" disabled={busy}>{busy?'확인 중':'저장하고 연결 확인'}</Button></footer>
       </form>
     </div>}
-    {view==='ai'&&<AiConnect/>}
+    {view==='ai'&&<AiConnect seed={aiSeed}/>}
   </section>;
 }
 
@@ -1043,7 +1048,7 @@ const QUICK_ASKS=[
  *
  * 작업 폴더는 마케팅 산출물 폴더로 고정한다. 사건 금고가 아니라 여기 자료만 본다.
  */
-function AiConnect({variant='page',onExpand,onBusyChange}:{variant?:'page'|'dock';onExpand?:()=>void;onBusyChange?:(busy:boolean)=>void}){
+function AiConnect({variant='page',onExpand,onBusyChange,seed}:{variant?:'page'|'dock';onExpand?:()=>void;onBusyChange?:(busy:boolean)=>void;seed?:string}){
   const[status,setStatus]=useState<ClaudeCliStatus|null>(null);
   const[workspace,setWorkspace]=useState('');
   const[lines,setLines]=useState<ChatLine[]>([]);
@@ -1064,6 +1069,7 @@ function AiConnect({variant='page',onExpand,onBusyChange}:{variant?:'page'|'dock
   },[load]);
   useEffect(()=>{logRef.current?.scrollTo({top:logRef.current.scrollHeight})},[lines,thinking]);
   useEffect(()=>{onBusyChange?.(thinking)},[thinking,onBusyChange]);
+  useEffect(()=>{if(seed)setInput(seed)},[seed]);
   const mode=status?.busy??null;
   useEffect(()=>{
     if(mode!=='login'&&mode!=='install')return;

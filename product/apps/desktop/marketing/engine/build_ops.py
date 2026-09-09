@@ -224,8 +224,13 @@ def section(title: str, body: str, open_: bool = False) -> str:
 
 # ──────────────────────────────────────────────────────────── 조립
 
-def build(say=print) -> Path:
-    settings = Settings.load()
+def compute(settings: Settings | None = None, say=lambda *_a, **_k: None) -> dict:
+    """계산만 한다. HTML 도 콘솔 API 도 이 결과를 쓴다.
+
+    화면마다 따로 계산하면 같은 키워드의 등급이 화면마다 달라진다. 그래서 계산은
+    여기 한 곳이고, 렌더는 각자 한다.
+    """
+    settings = settings or Settings.load()
     df, is_demo = load_or_demo(settings, say)
     say(f"  {len(df):,}행")
 
@@ -274,6 +279,24 @@ def build(say=print) -> Path:
         scout.as_card(scout_targets),
     ]
     deck = decisions.build(cards)
+
+    return {
+        "df": df, "is_demo": is_demo, "deck": deck, "cap": cap, "wal": wal,
+        "t_hidden": t_hidden, "curve": curve, "rec": rec, "routed": routed, "ch": ch,
+        "mapping": mapping, "ad_b": ad_b, "suspects": suspects, "empty_dp": empty_dp,
+        "scout_targets": scout_targets, "scout_ok": scout_ok, "scout_why": scout_why,
+        "st": st, "month_spend": 이번달지출,
+    }
+
+
+def build(say=print) -> Path:
+    data = compute(Settings.load(), say)
+    df = data["df"]; is_demo = data["is_demo"]; deck = data["deck"]; cap = data["cap"]
+    wal = data["wal"]; t_hidden = data["t_hidden"]; curve = data["curve"]; rec = data["rec"]
+    routed = data["routed"]; ch = data["ch"]; mapping = data["mapping"]; ad_b = data["ad_b"]
+    suspects = data["suspects"]; empty_dp = data["empty_dp"]
+    scout_targets = data["scout_targets"]; scout_ok = data["scout_ok"]; scout_why = data["scout_why"]
+    st = data["st"]; 이번달지출 = data["month_spend"]
 
     # ── 렌더 ───────────────────────────────────────────────────
     body = []

@@ -496,3 +496,71 @@ def algorithm_payload() -> dict[str, Any]:
         "unmapped": sorted({p.stem for p in (ROOT / "chiyu").glob("*.py")
                             if p.stem not in {"__init__", "paths"}} - assigned),
     }
+
+
+# ── 오늘 ──────────────────────────────────────────────────────────────────
+# 노무사가 매일 10초 보는 화면. 「결정할 것만, 숫자는 적게」가 규칙이라
+# 분석 탭과 정반대다(build_ops.py 머리말).
+#
+# 계산은 build_ops.compute() 한 곳에서만 한다. 여기서 다시 세면 같은 키워드의
+# 등급이 화면마다 달라진다.
+
+
+def _card_dict(card: dict) -> dict[str, Any]:
+    """결정 카드를 화면이 쓸 모양으로. 값은 손대지 않고 이름만 영문으로 바꾼다."""
+    return {
+        "title": card.get("제목", ""),
+        "detail": card.get("설명", ""),
+        "examples": [str(x) for x in (card.get("예시") or [])][:3],
+        "options": [{"label": o.get("표시", "")} for o in (card.get("옵션") or [])],
+        "limit": card.get("한계", ""),
+        "auto": bool(card.get("자동")),
+    }
+
+
+@lru_cache(maxsize=2)
+def _today_cached(stamp: str) -> dict[str, Any]:
+    import build_ops
+    from chiyu import daypart, ladder
+
+    data = build_ops.compute()
+    deck = data["deck"]
+    hidden_table = data["t_hidden"]
+    routed = data["routed"]
+    return {
+        "demo": data["is_demo"],
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "line": ladder.as_line(data["st"], data["month_spend"], 0),
+        "step": data["st"].get("단계"),
+        "cards": [_card_dict(c) for c in deck.오늘 if c.get("가능")],
+        "deferred": len(deck.미룸),
+        "warnings": list(deck.경고),
+        "evidence": {
+            "hidden": {
+                "count": int(len(hidden_table)),
+                "month_cost": int(hidden_table["월최대비용"].sum()) if not hidden_table.empty else 0,
+                "cap": int(data["cap"]),
+            },
+            "channel": {str(k): int(v) for k, v in data["ch"].items()},
+            "wallet": {str(k): int(v) for k, v in data["wal"].items()},
+            "bridge": {"mapped": int(len(data["mapping"])), "candidates": int(len(data["ad_b"]))},
+            "scout": {"ready": bool(data["scout_ok"]), "reason": data["scout_why"]},
+            "daypart": list(daypart.warn(data["empty_dp"])),
+            "routed_rows": [_row_dict(r) for _, r in routed.head(20).iterrows()],
+        },
+    }
+
+
+def today_payload() -> dict[str, Any]:
+    """계산이 무거워 산출물이 바뀔 때만 다시 돈다."""
+    book = _latest_workbook()
+    stamp = f"{book}|{book.stat().st_mtime_ns}" if book else "demo"
+    try:
+        return _today_cached(stamp)
+    except Exception as error:  # noqa: BLE001 - 첫 화면이 오류로 비면 안 된다
+        return {
+            "demo": True, "cards": [], "deferred": 0, "warnings": [],
+            "line": "오늘 화면을 준비하지 못했습니다.",
+            "error": f"{type(error).__name__}: {error}",
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+        }

@@ -47,7 +47,8 @@
         </header>
 
         <nav class="subtabs" aria-label="마케팅 화면" role="tablist">
-          <button class="subtab active" id="analysis-tab" role="tab" type="button" data-tab="analysis" aria-controls="analysis-view" aria-selected="true" tabindex="0">키워드 분석</button>
+          <button class="subtab active" id="today-tab" role="tab" type="button" data-tab="today" aria-controls="today-view" aria-selected="true" tabindex="0">오늘</button>
+          <button class="subtab" id="analysis-tab" role="tab" type="button" data-tab="analysis" aria-controls="analysis-view" aria-selected="false" tabindex="-1">키워드 분석</button>
           <button class="subtab" id="knowledge-tab" role="tab" type="button" data-tab="knowledge" aria-controls="knowledge-view" aria-selected="false" tabindex="-1">지식iN</button>
           <button class="subtab" id="ads-tab" role="tab" type="button" data-tab="ads" aria-controls="ads-view" aria-selected="false" tabindex="-1">광고 등록</button>
           <button class="subtab" id="performance-tab" role="tab" type="button" data-tab="performance" aria-controls="performance-view" aria-selected="false" tabindex="-1">성과</button>
@@ -62,7 +63,17 @@
           <div><b><span id="selected-count">0</span>개 선택</b><span id="selected-summary">등록할 키워드를 체크하세요.</span></div>
           <div class="dock-actions"><button class="button quiet" id="clear-selection" type="button">선택 해제</button><button class="button primary" id="review-ads" type="button">광고 등록 검토</button></div>
         </section>
-        <section id="analysis-view" class="view active" role="tabpanel" aria-labelledby="analysis-tab" tabindex="0">
+        <section id="today-view" class="view active" role="tabpanel" aria-labelledby="today-tab" tabindex="0">
+          <p class="today-demo" id="today-demo" hidden></p>
+          <p class="today-line" id="today-line">오늘 화면을 준비하고 있습니다…</p>
+          <h3 class="today-head">오늘 결정할 것</h3>
+          <div class="today-cards" id="today-cards"></div>
+          <p class="today-deferred" id="today-deferred" hidden></p>
+          <h3 class="today-head">자세히 — 근거</h3>
+          <div class="today-evidence" id="today-evidence"></div>
+          <p class="today-stamp" id="today-stamp"></p>
+        </section>
+        <section id="analysis-view" class="view" role="tabpanel" aria-labelledby="analysis-tab" tabindex="0" hidden>
           <div class="context-strip" aria-label="분석 요약">
             <span><b id="summary-total">—</b> 전체 키워드</span>
             <span><b id="summary-recommended">—</b> 추천 통과</span>

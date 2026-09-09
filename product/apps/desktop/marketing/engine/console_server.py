@@ -45,6 +45,8 @@ class ConsoleHandler(serve.Handler):
         path = parsed.path
         if path == "/health":
             self._json({"ok": True, "at": datetime.now().isoformat(timespec="seconds")})
+        elif path == "/api/console/today":
+            self._json(console_data.today_payload())
         elif path == "/api/console/summary":
             self._json(console_data.summary_payload())
         elif path == "/api/console/keywords":
