@@ -273,7 +273,9 @@ const WORKSPACE_GUIDE = `# 치유 마케팅 작업실
 export const MARKETING_MCP_NAME = 'chiyu-marketing';
 export const MARKETING_MCP_TOOLS = [
   'keyword_search', 'keyword_summary', 'performance_summary',
-  'knowledge_notes', 'output_files', 'scoring_method', 'ad_copy_draft'
+  'knowledge_notes', 'output_files', 'scoring_method', 'ad_copy_draft',
+  // 화면의 「오늘」·키워드 탭과 같은 값을 에이전트도 본다
+  'today_decisions', 'channel_plan', 'content_queue'
 ].map(tool => `mcp__${MARKETING_MCP_NAME}__${tool}`);
 
 export type McpSpec = { command: string; args: string[]; env?: Record<string, string> };

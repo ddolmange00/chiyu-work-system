@@ -594,3 +594,36 @@ def today_payload() -> dict[str, Any]:
             "error": f"{type(error).__name__}: {error}",
             "generated_at": datetime.now().isoformat(timespec="seconds"),
         }
+
+
+def channel_payload(limit: int = 20) -> dict[str, Any]:
+    """채널 배정 — 이 검색어를 광고로 살 것인가, 글로 먹을 것인가."""
+    from chiyu import channel
+
+    df, source = _frame("all")
+    routed = _with_channel(df)
+    if routed.empty or "채널" not in routed.columns:
+        return {"summary": {}, "ad": [], "content": [], "source": source,
+                "limits": channel.limits(), "cap": _channel_cap()}
+    return {
+        "summary": {str(k): int(v) for k, v in channel.summary(routed).items()},
+        "cap": _channel_cap(),
+        "ad": [_row_dict(r) for _, r in channel.ad_targets(routed).head(limit).iterrows()],
+        "content": [_row_dict(r) for _, r in channel.content_targets(routed).head(limit).iterrows()],
+        "source": source,
+        "limits": channel.limits(),
+    }
+
+
+def content_payload(limit: int = 20) -> dict[str, Any]:
+    """글로 먹을 검색어. 광고비가 들지 않는 쪽이다."""
+    data = channel_payload(limit)
+    rows = data.get("content", [])
+    return {
+        "rows": rows,
+        "count": len(rows),
+        "summary": data.get("summary", {}),
+        "source": data.get("source"),
+        "note": "채널이 「콘텐츠」 또는 「광고+콘텐츠」인 검색어입니다. 계절 캘린더는 "
+                "데이터랩 수집 결과가 있을 때만 붙습니다.",
+    }

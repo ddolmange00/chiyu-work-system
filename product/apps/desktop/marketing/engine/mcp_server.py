@@ -89,6 +89,18 @@ def scoring_method(_args: dict[str, Any]) -> dict[str, Any]:
     return _text(console_data.algorithm_payload())
 
 
+def today_decisions(_args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.today_payload())
+
+
+def channel_plan(args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.channel_payload(min(50, max(1, int(args.get("limit", 20))))))
+
+
+def content_queue(args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.content_payload(min(50, max(1, int(args.get("limit", 20))))))
+
+
 def ad_copy_draft(args: dict[str, Any]) -> dict[str, Any]:
     items = args.get("keywords")
     if not isinstance(items, list) or not items:
@@ -154,6 +166,39 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
+        "name": "today_decisions",
+        "title": "오늘 결정할 것",
+        "description": (
+            "노무사가 오늘 정해야 할 것을 최대 3장으로 받습니다. 화면의 「오늘」 탭과 같은 값입니다. "
+            "「왜 이걸 권하나」를 물으면 이 도구로 카드와 근거를 먼저 확인하십시오."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "channel_plan",
+        "title": "채널 배정",
+        "description": (
+            "검색어마다 광고로 살지, 글로 먹을지, 건너뛸지 배정한 결과입니다. 판정 사유와 "
+            "진입가 상한이 함께 옵니다. 광고비를 쓸지 말지 물을 때 부르십시오."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"limit": {"type": "integer", "description": "채널별로 가져올 줄 수. 기본 20"}},
+        },
+    },
+    {
+        "name": "content_queue",
+        "title": "글로 먹을 검색어",
+        "description": (
+            "광고비를 쓰지 않고 글로 상단을 노릴 검색어입니다. 블로그·지식iN 소재를 고를 때 "
+            "부르십시오."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"limit": {"type": "integer", "description": "가져올 줄 수. 기본 20"}},
+        },
+    },
+    {
         "name": "ad_copy_draft",
         "title": "광고 문구 초안",
         "description": (
@@ -176,6 +221,9 @@ HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "knowledge_notes": knowledge_notes,
     "output_files": output_files,
     "scoring_method": scoring_method,
+    "today_decisions": today_decisions,
+    "channel_plan": channel_plan,
+    "content_queue": content_queue,
     "ad_copy_draft": ad_copy_draft,
 }
 
