@@ -313,7 +313,7 @@ def build(say=print) -> Path:
             '없어(T-03) 실제 수집을 돌리지 못했습니다. '
             '<b>아래 숫자를 실측으로 읽지 마세요.</b> 화면 구조와 기능 동작만 보시면 됩니다.</div>')
 
-    body.append(f'<div class="line">{E(ladder.as_line(st, 이번달지출, 0))}</div>')
+    body.append(f'<div class="line">{E(ladder.as_line(st, 이번달지출, None))}</div>')
 
     body.append("<h2>오늘 결정할 것</h2>")
     if deck.오늘:

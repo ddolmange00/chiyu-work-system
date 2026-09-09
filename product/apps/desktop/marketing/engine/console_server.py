@@ -71,6 +71,13 @@ class ConsoleHandler(serve.Handler):
                 "write_default": "일시중지 상태로 등록",
                 "confirmation": "계정 진단 + 명시적 확인 필요",
             }
+            # 엔진 경고는 「오늘」이 아니라 여기가 자리다. 오늘 화면은 사무소가
+            # 고를 것만 담고, 계산이 어디서 막혔는지는 운영에서 읽는다.
+            # today_payload 는 산출물 mtime 으로 캐시되므로 두 번째부터는 공짜다.
+            try:
+                payload["warnings"] = list(console_data.today_payload().get("warnings") or [])
+            except Exception as error:  # noqa: BLE001 - 경고를 못 읽어도 운영은 떠야 한다
+                payload["warnings_error"] = f"{type(error).__name__}: {error}"
             self._json(payload)
         elif path == "/api/console/knowledge":
             self._json(console_data.knowledge_payload())

@@ -544,12 +544,28 @@ def algorithm_payload() -> dict[str, Any]:
 
 
 def _card_dict(card: dict) -> dict[str, Any]:
-    """결정 카드를 화면이 쓸 모양으로. 값은 손대지 않고 이름만 영문으로 바꾼다."""
+    """결정 카드를 화면이 쓸 모양으로. 값은 손대지 않고 이름만 영문으로 바꾼다.
+
+    옵션의 `예산초과`·`추천` 을 화면까지 넘긴다. 예전에는 표시 문자열만 넘겨서
+    화면이 「⚠️ 예산 초과」 라는 **글자를 찾아** 위험을 판정해야 했다 — 문구가
+    바뀌면 조용히 못 찾는다. 판정은 그것을 계산한 쪽(bidcurve)이 한다.
+    """
+    추천 = card.get("추천")
     return {
         "title": card.get("제목", ""),
         "detail": card.get("설명", ""),
         "examples": [str(x) for x in (card.get("예시") or [])][:3],
-        "options": [{"label": o.get("표시", "")} for o in (card.get("옵션") or [])],
+        "options": [{
+            # label 은 꼬리까지 붙은 완성 문장(MCP·리포트가 읽는다).
+            # 화면은 text + tags 로 그린다 — 꼬리를 뱃지로 내기 위해서다.
+            "label": o.get("표시", ""),
+            "text": o.get("본문") or o.get("표시", ""),
+            "tags": [str(t) for t in (o.get("꼬리") or [])],
+            "value": o.get("값"),
+            "over": bool(o.get("예산초과")),
+            # 추천이 없는 카드(브릿지·정찰 등)에서는 아무 칸도 추천이 아니다.
+            "recommended": 추천 is not None and o.get("값") == 추천,
+        } for o in (card.get("옵션") or [])],
         "limit": card.get("한계", ""),
         "auto": bool(card.get("자동")),
     }
@@ -563,11 +579,12 @@ def _today_cached(stamp: str) -> dict[str, Any]:
     data = build_ops.compute()
     deck = data["deck"]
     hidden_table = data["t_hidden"]
-    routed = data["routed"]
     return {
         "demo": data["is_demo"],
         "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "line": ladder.as_line(data["st"], data["month_spend"], 0),
+        # 상담 건수를 0 으로 넘기지 않는다. 광고로 들어온 상담을 세는 수단이
+        # 아직 없어서 «모른다» 인데, 0 으로 적으면 «광고가 헛돌았다» 로 읽힌다.
+        "line": ladder.as_line(data["st"], data["month_spend"], None),
         "step": data["st"].get("단계"),
         "cards": [_card_dict(c) for c in deck.오늘 if c.get("가능")],
         "deferred": len(deck.미룸),
@@ -583,7 +600,6 @@ def _today_cached(stamp: str) -> dict[str, Any]:
             "bridge": {"mapped": int(len(data["mapping"])), "candidates": int(len(data["ad_b"]))},
             "scout": {"ready": bool(data["scout_ok"]), "reason": data["scout_why"]},
             "daypart": list(daypart.warn(data["empty_dp"])),
-            "routed_rows": [_row_dict(r) for _, r in routed.head(20).iterrows()],
         },
     }
 
