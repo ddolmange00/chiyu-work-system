@@ -127,15 +127,45 @@ def _row_dict(row: pd.Series) -> dict[str, Any]:
         "경쟁정도", "노출광고수", "예상CPC", "최소노출입찰가", "검색의도",
         "매칭질병", "매칭직종", "검색표현", "기회점수", "추천등급", "콘텐츠제안",
         "발견깊이", "조회일", "제외사유", "고객군", "구분", "사무소권역",
+        # 채널 배정과 괴리. 「광고로 살까 글로 먹을까」와 그 근거다.
+        "채널", "채널사유", "블로그문서수", "괴리도", "사분면",
     )
     out = {key: _clean(row.get(key)) for key in fields}
     out["행동"] = _action(row)
     return out
 
 
+def _channel_cap() -> int:
+    """채널 배정에 쓰는 진입가 상한.
+
+    「오늘」 화면과 같은 값을 쓴다. 화면마다 다르면 같은 검색어가 여기서는 광고,
+    저기서는 콘텐츠가 된다.
+    """
+    try:
+        book = _latest_workbook()
+        stamp = f"{book}|{book.stat().st_mtime_ns}" if book else "demo"
+        return int(_today_cached(stamp)["evidence"]["hidden"]["cap"])
+    except Exception:  # noqa: BLE001 - 상한을 못 구해도 표는 떠야 한다
+        from chiyu import adpush
+        return int(adpush.bid_ceiling())
+
+
+def _with_channel(df: pd.DataFrame) -> pd.DataFrame:
+    """엑셀에 채널 열이 없으면 지금 붙인다. 판정에 필요한 열이 없으면 route 가
+    스스로 「판정불가」를 낸다 — 없는 근거를 지어내지 않는다."""
+    if df.empty or "채널" in df.columns:
+        return df
+    try:
+        from chiyu import channel
+        return channel.route(df, bid_cap=_channel_cap())
+    except Exception:  # noqa: BLE001
+        return df
+
+
 def keyword_payload(params: dict[str, str]) -> dict[str, Any]:
     view = params.get("view", "all")
     df, source = _frame(view)
+    df = _with_channel(df)
     q = params.get("q", "").strip().lower()
     if q:
         searchable = [c for c in ("키워드", "매칭질병", "매칭직종", "검색표현",

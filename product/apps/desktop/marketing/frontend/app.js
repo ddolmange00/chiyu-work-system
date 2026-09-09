@@ -66,6 +66,25 @@
   const shortIntent = (value) => String(value || '확인 필요').replace(/^\d_/, '').replace(/[()]/g, ' ');
   const gradeClass = (grade) => grade === 'S' || grade === 'A' ? 'good' : grade === '대형' ? 'warn' : 'muted';
   const actionClass = (action) => /우선|실행/.test(action) ? 'good' : /회피/.test(action) ? 'warn' : 'muted';
+  // 채널 배정 — 광고로 살 것인가, 글로 먹을 것인가, 건너뛸 것인가
+  const channelClass = (value) => {
+    const text = String(value || '');
+    if (text === '건너뜀') return 'warn';
+    if (text === '판정불가' || !text) return 'muted';
+    return 'good';
+  };
+  // 괴리 = 광고 경쟁 백분위 − 블로그 공급 백분위. 클수록 「돈은 몰리는데 글이 적다」
+  const gapText = (value) => {
+    if (value === null || value === undefined || value === '') return '—';
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    return (n > 0 ? '+' : '') + n.toFixed(0);
+  };
+  const gapClass = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 'muted';
+    return n >= 25 ? 'good' : n <= -25 ? 'warn' : 'muted';
+  };
 
   async function api(url, options = {}) {
     const response = await fetch(url, options);
@@ -174,6 +193,8 @@
         <td>${escapeHTML(row.경쟁정도 || '—')}</td>
         <td class="num">${fmtWon(row.예상CPC)}</td>
         <td class="num score">${fmt(row.기회점수)}</td>
+        <td><span class="tag ${channelClass(row.채널)}" title="${escapeHTML(row.채널사유 || '')}">${escapeHTML(row.채널 || '판정불가')}</span></td>
+        <td class="num gap ${gapClass(row.괴리도)}" title="${escapeHTML(row.블로그문서수 ? `블로그 ${Number(row.블로그문서수).toLocaleString()}건` : '블로그 문서수 미확인')}">${gapText(row.괴리도)}</td>
         <td><span class="tag ${actionClass(row.행동)}">${escapeHTML(row.행동)}</span></td>
       </tr>`;
     }).join('');
@@ -251,6 +272,8 @@
         <div class="evidence-row"><dt>광고 경쟁</dt><dd>${escapeHTML(row.경쟁정도 || '미확인')}</dd></div>
         <div class="evidence-row"><dt>예상 클릭비</dt><dd>${fmtWon(row.예상CPC)}</dd></div>
         <div class="evidence-row"><dt>추천등급</dt><dd><span class="tag ${gradeClass(row.추천등급)}">${escapeHTML(row.추천등급 || '미분류')}</span></dd></div>
+        <div class="evidence-row"><dt>채널</dt><dd><span class="tag ${channelClass(row.채널)}">${escapeHTML(row.채널 || '판정불가')}</span>${row.채널사유 ? `<span class="evidence-note">${escapeHTML(row.채널사유)}</span>` : ''}</dd></div>
+        <div class="evidence-row"><dt>광고·블로그 괴리</dt><dd><b class="${gapClass(row.괴리도)}">${gapText(row.괴리도)}</b>${row.블로그문서수 ? `<span class="evidence-note">블로그 ${Number(row.블로그문서수).toLocaleString()}건${row.사분면 ? ` · ${escapeHTML(String(row.사분면).replace(/^\d_/, ''))}` : ''}</span>` : '<span class="evidence-note">블로그 문서수 미확인</span>'}</dd></div>
         ${sourceLabel ? `<div class="evidence-row"><dt>분류 근거</dt><dd>${escapeHTML(sourceLabel)}</dd></div>` : ''}
       </dl>
       <section class="signal-block" aria-labelledby="signal-title"><h3 id="signal-title">비교 신호</h3>
