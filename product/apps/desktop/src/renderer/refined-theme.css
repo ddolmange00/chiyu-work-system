@@ -2666,3 +2666,64 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.55;
 }
+
+.professional-desk .ai-connect { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto; }
+
+.professional-desk .ai-connect-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.professional-desk .ai-connect-spacer { flex: 1; }
+
+.professional-desk .ai-connect-path {
+  margin: 0;
+  padding: 9px 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  word-break: break-all;
+}
+.professional-desk .ai-connect-path b { margin-right: 8px; color: var(--brand); }
+
+.professional-desk .ai-connect-empty { padding: 28px 0; color: var(--muted); text-align: center; }
+.professional-desk .ai-connect-empty p { margin: 0; font-size: 12px; }
+
+.professional-desk .ai-line { margin: 0 0 10px; white-space: pre-wrap; }
+.professional-desk .ai-line-user {
+  margin-left: auto;
+  max-width: 76%;
+  width: fit-content;
+  padding: 9px 13px;
+  border-radius: 9px 9px 2px 9px;
+  background: var(--brand-soft);
+}
+.professional-desk .ai-line-user b { font-weight: 600; }
+.professional-desk .ai-line-ai { max-width: 84%; color: var(--ink); line-height: 1.7; }
+.professional-desk .ai-line-note { color: var(--muted); font-size: 11px; }
+
+.professional-desk .ai-connect-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 11px 20px 0;
+}
+.professional-desk .ai-connect-quick button {
+  padding: 7px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: white;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.professional-desk .ai-connect-quick button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+.professional-desk .ai-connect-quick button:disabled { opacity: .5; cursor: default; }
+
+.professional-desk .ai-connect-input input:disabled { background: #f4f6f5; color: var(--subtle); }
+
+.professional-desk .ai-connect-help { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.professional-desk .ai-connect-help b { color: var(--brand); white-space: nowrap; }

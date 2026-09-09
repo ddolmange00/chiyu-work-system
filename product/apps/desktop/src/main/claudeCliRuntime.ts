@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -57,13 +58,20 @@ function candidatePaths(): string[] {
 }
 
 type Captured = { code: number | null; stdout: string; stderr: string };
+type CaptureOptions = { sanitize?: boolean; stdin?: string; cwd?: string };
 
-function capture(command: string, args: string[], timeoutMs: number, sanitize = true): Promise<Captured> {
+function capture(command: string, args: string[], timeoutMs: number, options: CaptureOptions | boolean = {}): Promise<Captured> {
+  const { sanitize = true, stdin, cwd } = typeof options === 'boolean' ? { sanitize: options } as CaptureOptions : options;
   return new Promise(resolve => {
     const child = spawn(command, args, {
       windowsHide: true,
-      env: sanitize ? cliEnvironment() : process.env
+      env: sanitize ? cliEnvironment() : process.env,
+      ...(cwd ? { cwd } : {})
     });
+    if (stdin !== undefined) {
+      child.stdin?.on('error', () => { /* 프로세스가 먼저 끝나면 무시한다 */ });
+      child.stdin?.end(stdin);
+    }
     let stdout = '';
     let stderr = '';
     let settled = false;
@@ -100,18 +108,14 @@ export async function locateCli(): Promise<string | null> {
  * 창을 숨기면 "Paste code here if prompted" 같은 프롬프트에서 막히고, 그 프롬프트는
  * Anthropic 자체 플로우의 일부라 우리가 대신 처리해서도 안 된다.
  */
-function openConsole(command: string, args: string[]): void {
+function openConsole(command: string, args: string[], cwd?: string): void {
+  const base = { detached: true, stdio: 'ignore' as const, env: cliEnvironment(), ...(cwd ? { cwd } : {}) };
   if (process.platform !== 'win32') {
-    spawn(command, args, { detached: true, stdio: 'ignore', env: cliEnvironment() }).unref();
+    spawn(command, args, base).unref();
     return;
   }
   // start 의 첫 인자는 창 제목이다. 빈 제목을 주지 않으면 경로가 제목으로 먹힌다.
-  const child = spawn('cmd.exe', ['/c', 'start', '', command, ...args], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: false,
-    env: cliEnvironment()
-  });
+  const child = spawn('cmd.exe', ['/c', 'start', '치유 AI 작업실', command, ...args], { ...base, windowsHide: false });
   child.unref();
 }
 
@@ -214,6 +218,175 @@ export async function startInstall(): Promise<ClaudeCliStatus> {
 /** 설치·로그인 창이 끝난 뒤 화면이 다시 물어볼 때 진행 표시를 내린다. */
 export function clearBusy(): void {
   busy = null;
+}
+
+// ── 작업실 ────────────────────────────────────────────────────────────────
+
+/**
+ * 작업실 지침. Claude Code 는 작업 폴더의 CLAUDE.md 를 스스로 읽으므로,
+ * 이 파일 한 장이 터미널·대화 양쪽의 기본 지침이 된다.
+ *
+ * 이미 있으면 덮지 않는다 — 사무소가 고쳐 쓰는 파일이다.
+ */
+const WORKSPACE_GUIDE = `# 치유 마케팅 작업실
+
+이 폴더는 노동법률사무소 치유의 마케팅 산출물이 쌓이는 곳입니다.
+여기서 도는 AI 는 **마케팅 조언자**이며, 사건 판단을 하지 않습니다.
+
+## 사무소
+
+산업재해·직업병 전문 노무사 사무소입니다. 고객은 전국의 산재 근로자와 유족이고,
+건설·제조·조선 종사자, 요양보호사, 조리원, 청소원, 배달기사가 주요 고객군입니다.
+채널은 네이버 블로그·스마트플레이스·파워링크입니다.
+
+## 전략
+
+대표 키워드(\`산재 노무사\`)는 대형 법인이 선점했으므로 피합니다.
+질병·직종이 붙은 롱테일(\`회전근개파열 산재 인정\`, \`요양보호사 허리디스크 산재\`)을 분산해서 잡고,
+그중 **불승인·재심사 계열**을 최우선으로 봅니다. 이미 거절당한 사람이 곧 상담 수요입니다.
+
+## 이 폴더의 자료
+
+키워드 발굴 엑셀, 성과 리포트, 수집 결과가 이 폴더와 하위 폴더에 있습니다.
+숫자를 말할 때는 **파일에서 실제로 읽은 값**만 씁니다. 없으면 없다고 말합니다.
+
+검색량 \`9\` 나 \`18\` 은 "월 9회"가 아니라 **"네이버가 값을 가렸다 = 모른다"** 는 뜻입니다.
+\`참고\` 등급도 "가치가 낮다"가 아니라 "실측 근거가 없다"는 뜻입니다.
+
+## 넘지 않는 선
+
+- 광고·콘텐츠 문구에 승인 보장, 성공률 단정, \`100%\` 같은 과장을 쓰지 않습니다
+  (표시광고법 제3조, 공인노무사법 제13조·제27조의2).
+- 개별 사건의 승인 가능성을 예측하거나 확률로 말하지 않습니다. 노무사의 판단입니다.
+- 고객 실명·연락처·주민등록번호·재해 경위를 이 폴더에 두지 않습니다.
+- 확인하지 않은 수치를 지어내지 않습니다.
+
+## 말투
+
+한국어 존댓말. 사무소가 바로 쓸 수 있게 구체적으로. 근거가 된 파일명을 함께 적습니다.
+`;
+
+/** 작업 폴더를 만들고 지침을 깔아 둔다. 이미 있는 지침은 손대지 않는다. */
+export async function ensureWorkspace(cwd: string): Promise<{ path: string; guide: string }> {
+  await mkdir(cwd, { recursive: true });
+  const guide = path.join(cwd, 'CLAUDE.md');
+  if (!existsSync(guide)) await writeFile(guide, WORKSPACE_GUIDE, 'utf8');
+  return { path: cwd, guide };
+}
+
+/** 작업실 터미널을 연다. 실제 Claude Code 가 이 폴더를 작업공간으로 삼아 열린다. */
+export async function openWorkspaceTerminal(cwd: string): Promise<{ ok: boolean; path?: string; error?: string }> {
+  const executable = await locateCli();
+  if (!executable) return { ok: false, error: 'Claude Code 가 설치되지 않았습니다. 먼저 설치해 주세요.' };
+  const signature = await verifySignature(executable);
+  if (!signature.valid) return { ok: false, error: `실행파일 서명을 확인하지 못했습니다 (${signature.status}).` };
+  const workspace = await ensureWorkspace(cwd);
+  openConsole(executable, [], workspace.path);
+  return { ok: true, path: workspace.path };
+}
+
+// ── 대화 ──────────────────────────────────────────────────────────────────
+
+export type AskResult = {
+  ok: boolean;
+  text?: string;
+  sessionId?: string;
+  costUsd?: number;
+  blocked?: string[];
+  error?: string;
+};
+
+/**
+ * 클라우드로 나가기 전에 거르는 것. 문서가 아니라 코드가 막는다.
+ *
+ * 확실한 것만 막는다. 사람 이름은 문자열만으로 가릴 수 없어서 호칭이 붙은 꼴만 잡고,
+ * 나머지는 화면 안내로 줄인다. 오탐이면 사용자가 문구를 고치면 되지만,
+ * 놓치면 되돌릴 수 없다.
+ */
+const OUTBOUND_GUARDS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  { label: '주민등록번호', pattern: /\d{6}\s*[-–]\s*[1-4]\d{6}/ },
+  { label: '휴대전화 번호', pattern: /01[016-9][-–\s]?\d{3,4}[-–\s]?\d{4}/ },
+  { label: '일반 전화번호', pattern: /0(2|3[1-3]|4[1-4]|5[1-5]|6[1-4])[-–\s]?\d{3,4}[-–\s]?\d{4}/ },
+  { label: '계좌번호로 보이는 숫자', pattern: /\d{2,6}[-–]\d{2,6}[-–]\d{2,7}/ },
+  { label: '이메일 주소', pattern: /[\w.+-]+@[\w-]+\.[\w.-]+/ },
+  { label: '고객 실명으로 보이는 표현', pattern: /[가-힣]{2,4}\s*(씨|님|재해자|의뢰인)(?![\w가-힣])/ }
+];
+
+export function screenOutbound(text: string): string[] {
+  return OUTBOUND_GUARDS.filter(guard => guard.pattern.test(text)).map(guard => guard.label);
+}
+
+/**
+ * 사무소 맥락과 넘지 않을 선. 개별 사건 판단이 아니라 마케팅 조력이 이 대화의 일이다.
+ * 짧게 유지한다 — 길어질수록 매 호출의 토큰이 늘고, 지시가 서로 묻힌다.
+ */
+const SYSTEM_PROMPT = [
+  '당신은 산업재해·직업병 전문 노무사 사무소(노동법률사무소 치유)의 마케팅을 돕습니다.',
+  '고객은 전국의 산재 근로자와 유족이며, 건설·제조·조선 종사자, 요양보호사, 조리원, 청소원, 배달기사가 주요 고객군입니다.',
+  '채널은 네이버 블로그·스마트플레이스·파워링크입니다. 대표 키워드는 대형 법인이 선점했으므로 질병·직종이 붙은 롱테일과 불승인·재심사 계열을 우선합니다.',
+  '',
+  '지킬 것:',
+  '- 광고·콘텐츠 문구에 승인 보장, 성공률 단정, 100% 같은 과장 표현을 쓰지 않습니다(표시광고법 제3조, 공인노무사법 제13조·제27조의2).',
+  '- 개별 사건의 승인 가능성을 예측하거나 확률로 말하지 않습니다. 그것은 노무사의 판단입니다.',
+  '- 확인하지 않은 수치를 지어내지 않습니다. 모르면 모른다고 말하고 무엇을 확인해야 하는지 알려 줍니다.',
+  '- 답은 한국어 존댓말로, 사무소가 바로 쓸 수 있게 구체적으로 씁니다.'
+].join('\n');
+
+const DENIED_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'KillShell'];
+
+/**
+ * 한 번 묻고 한 번 답받는다. 로그인한 자격증명을 Claude Code 가 그대로 쓰므로
+ * 이 앱은 키를 알 필요가 없다.
+ *
+ * 파일을 고치거나 셸을 여는 도구는 뺀다 — 이 컴퓨터에는 사건 금고가 있다.
+ */
+export async function ask(prompt: string, options: { sessionId?: string; cwd?: string; model?: string } = {}): Promise<AskResult> {
+  const question = prompt.trim();
+  if (!question) return { ok: false, error: '물어볼 내용을 적어 주세요.' };
+
+  const blocked = screenOutbound(question);
+  if (blocked.length > 0) {
+    return { ok: false, blocked, error: '보내기 전에 걸렀습니다. 아래 내용이 들어 있어 클라우드로 내보내지 않았습니다.' };
+  }
+
+  const executable = await locateCli();
+  if (!executable) return { ok: false, error: 'Claude Code 가 설치되지 않았습니다. /INSTALL 을 먼저 실행해 주세요.' };
+
+  const args = [
+    '-p',
+    '--output-format', 'json',
+    '--permission-mode', 'dontAsk',
+    '--disallowedTools', ...DENIED_TOOLS,
+    '--append-system-prompt', SYSTEM_PROMPT,
+    '--model', options.model ?? 'opus'
+  ];
+  if (options.sessionId) args.push('--resume', options.sessionId);
+
+  const result = await capture(executable, args, 300_000, {
+    stdin: question,
+    ...(options.cwd ? { cwd: options.cwd } : {})
+  });
+
+  if (!result.stdout.trim()) {
+    const reason = result.stderr.trim();
+    return { ok: false, error: reason || (result.code === null ? '응답이 오지 않아 5분 만에 끊었습니다.' : 'AI 응답을 받지 못했습니다.') };
+  }
+  try {
+    const parsed = JSON.parse(result.stdout.trim()) as {
+      result?: string; session_id?: string; is_error?: boolean; total_cost_usd?: number; subtype?: string;
+    };
+    if (parsed.is_error) {
+      return { ok: false, error: parsed.result || `AI 가 응답을 마치지 못했습니다 (${parsed.subtype ?? '원인 미상'}).` };
+    }
+    return {
+      ok: true,
+      text: parsed.result ?? '',
+      ...(parsed.session_id ? { sessionId: parsed.session_id } : {}),
+      ...(typeof parsed.total_cost_usd === 'number' ? { costUsd: parsed.total_cost_usd } : {})
+    };
+  } catch {
+    return { ok: false, error: 'AI 응답 형식을 알아보지 못했습니다.' };
+  }
 }
 
 export const CLAUDE_INSTALL_COMMAND = INSTALL_COMMAND;

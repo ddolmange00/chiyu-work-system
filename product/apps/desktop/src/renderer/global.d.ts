@@ -29,8 +29,21 @@ declare global {
       claudeLogin():Promise<ClaudeCliStatus>;
       claudeLogout():Promise<ClaudeCliStatus>;
       claudeInstall():Promise<ClaudeCliStatus>;
+      claudeAsk(prompt:string,sessionId?:string):Promise<ClaudeAskResult>;
+      claudeWorkspace():Promise<{path:string;guide:string}>;
+      claudeTerminal():Promise<{ok:boolean;path?:string;error?:string}>;
+      openClaudeWorkspace():Promise<{opened:boolean;path:string;error?:string}>;
     };
   }
+
+  type ClaudeAskResult = {
+    ok:boolean;
+    text?:string;
+    sessionId?:string;
+    costUsd?:number;
+    blocked?:string[];
+    error?:string;
+  };
 
   type ClaudeCliStatus = {
     installed:boolean;

@@ -7,7 +7,7 @@ import { folderFor, prepareDataFolders, type DataFolderKind } from './dataFolder
 import { LocalVaultError, openLocalVault, type LocalVault } from './localVault.js';
 import { createMarketingCredentialStore, marketingCredentialStatus, mergeMarketingCredentialPatch, MarketingCredentialValidationError } from './marketingCredentials.js';
 import { MarketingRuntime } from './marketingRuntime.js';
-import { clearBusy as clearClaudeCliBusy, readStatus as readClaudeCliStatus, startInstall as startClaudeCliInstall, startLogin as startClaudeCliLogin, startLogout as startClaudeCliLogout } from './claudeCliRuntime.js';
+import { ask as askClaude, clearBusy as clearClaudeCliBusy, ensureWorkspace as ensureClaudeWorkspace, openWorkspaceTerminal as openClaudeTerminal, readStatus as readClaudeCliStatus, startInstall as startClaudeCliInstall, startLogin as startClaudeCliLogin, startLogout as startClaudeCliLogout } from './claudeCliRuntime.js';
 
 app.setName('치유 업무 시스템');
 app.setAppUserModelId('kr.chiyu.worksystem');
@@ -323,6 +323,21 @@ app.whenReady().then(async () => {
   ipcMain.handle('claude:auth-login', async () => startClaudeCliLogin());
   ipcMain.handle('claude:auth-logout', async () => startClaudeCliLogout());
   ipcMain.handle('claude:install', async () => startClaudeCliInstall());
+  // 작업 폴더는 사건 금고가 아니라 마케팅 산출물 폴더다. AI 는 여기 자료만 본다.
+  const claudeWorkspace = () => marketingRuntime ? marketingRuntime.archivePath : path.join(app.getPath('documents'), '치유 업무자료', '마케팅');
+  ipcMain.handle('claude:ask', async (_event, prompt: unknown, sessionId: unknown) => {
+    if (typeof prompt !== 'string') return { ok: false, error: '물어볼 내용을 문자열로 보내 주세요.' };
+    const cwd = claudeWorkspace();
+    await ensureClaudeWorkspace(cwd);
+    return askClaude(prompt, { cwd, ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}) });
+  });
+  ipcMain.handle('claude:workspace', async () => ensureClaudeWorkspace(claudeWorkspace()));
+  ipcMain.handle('claude:terminal', async () => openClaudeTerminal(claudeWorkspace()));
+  ipcMain.handle('claude:workspace-open', async () => {
+    const workspace = await ensureClaudeWorkspace(claudeWorkspace());
+    const error = await shell.openPath(workspace.path);
+    return { opened: !error, path: workspace.path, ...(error ? { error } : {}) };
+  });
   ipcMain.handle('chiyu:request', async (_event, operation: string, payload: Record<string, unknown> = {}) => {
     try {
       if (!localVault) throw localVaultError ?? new LocalVaultError('LOCAL_VAULT_NOT_READY', '개인금고를 열지 못했습니다.');

@@ -29,5 +29,9 @@ contextBridge.exposeInMainWorld('chiyu', {
   claudeStatus: (settle?: boolean) => ipcRenderer.invoke('claude:auth-status', settle === true),
   claudeLogin: () => ipcRenderer.invoke('claude:auth-login'),
   claudeLogout: () => ipcRenderer.invoke('claude:auth-logout'),
-  claudeInstall: () => ipcRenderer.invoke('claude:install')
+  claudeInstall: () => ipcRenderer.invoke('claude:install'),
+  claudeAsk: (prompt: string, sessionId?: string) => ipcRenderer.invoke('claude:ask', prompt, sessionId ?? ''),
+  claudeWorkspace: () => ipcRenderer.invoke('claude:workspace'),
+  claudeTerminal: () => ipcRenderer.invoke('claude:terminal'),
+  openClaudeWorkspace: () => ipcRenderer.invoke('claude:workspace-open')
 });

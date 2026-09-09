@@ -1060,94 +1060,129 @@ function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(
   </section>;
 }
 
-type ConsoleLine={kind:'in'|'out'|'err';text:string};
+type ChatLine={kind:'user'|'ai'|'note'|'err';text:string};
 
-function describeClaude(status:ClaudeCliStatus):string{
-  if(!status.installed)return 'Claude Code 가 이 컴퓨터에 없습니다. /INSTALL 을 치면 설치 창이 열립니다.';
-  const version=status.version?` (${status.version})`:'';
-  if(status.error)return `설치됨${version} · ${status.error}`;
-  if(!status.loggedIn)return `설치됨${version}. 아직 로그인 전입니다 — /LOGIN 을 치세요.`;
-  return `연결됨${version} · 인증 방식 ${status.authMethod??'확인됨'}`;
-}
+const QUICK_ASKS=[
+  {label:'이번 달 글감 3개',prompt:'이 폴더의 키워드 자료를 읽고 이번 달 블로그 글감 3개를 제안해 주세요. 각각 어떤 검색어를 노리는지, 왜 그 순서인지, 근거가 된 파일이 무엇인지 함께 적어 주세요.'},
+  {label:'블로그 초안 쓰기',prompt:'우선순위가 가장 높은 글감 하나를 골라 블로그 초안을 써 주세요. 사례형 제목, 도입, 본문 소제목, 상담 안내 순으로 구성하고 승인 보장이나 성공률 같은 과장 표현은 넣지 마세요.'},
+  {label:'광고 문구 점검',prompt:'이 폴더에서 지금 쓰고 있는 광고 문구를 찾아 표시광고법 제3조와 공인노무사법 기준으로 문제 소지가 있는 표현을 짚어 주세요. 고칠 문구도 함께 제안해 주세요.'}
+];
 
 /**
- * AI 연결 — 명령 한 줄로 노무사님 Claude 계정에 로그인한다.
- * 로그인 자체는 Claude Code 가 자기 창에서 수행하고, 이 화면은 상태를 읽어 보여 줄 뿐이다.
- * 계정 비밀번호·토큰은 이 앱을 지나가지 않는다.
+ * AI — 노무사님 Claude 계정으로 연결해 마케팅 조언을 받는 자리.
+ *
+ * 로그인은 버튼 하나다. 실제 로그인은 Claude Code 가 자기 창에서 자기 플로우로 하고,
+ * 이 화면은 상태만 읽는다. 계정 비밀번호와 토큰은 이 프로그램을 지나가지 않는다.
+ *
+ * 작업 폴더는 마케팅 산출물 폴더로 고정한다. 사건 금고가 아니라 여기 자료만 본다.
  */
 function AiConnect(){
   const[status,setStatus]=useState<ClaudeCliStatus|null>(null);
-  const[lines,setLines]=useState<ConsoleLine[]>([{kind:'out',text:'명령을 입력하세요. /HELP 를 치면 쓸 수 있는 명령이 나옵니다.'}]);
+  const[workspace,setWorkspace]=useState('');
+  const[lines,setLines]=useState<ChatLine[]>([]);
   const[input,setInput]=useState('');
+  const[sessionId,setSessionId]=useState('');
+  const[cost,setCost]=useState(0);
+  const[thinking,setThinking]=useState(false);
   const[busy,setBusy]=useState(false);
   const logRef=useRef<HTMLDivElement|null>(null);
-  const say=useCallback((kind:ConsoleLine['kind'],text:string)=>setLines(prev=>[...prev.slice(-200),{kind,text}]),[]);
+  const say=useCallback((kind:ChatLine['kind'],text:string)=>setLines(prev=>[...prev.slice(-120),{kind,text}]),[]);
   const load=useCallback(async(settle=false)=>{
     if(!window.chiyu)return null;
     try{const next=await window.chiyu.claudeStatus(settle);setStatus(next);return next}
     catch(error){say('err',(error as Error).message);return null}
   },[say]);
-  useEffect(()=>{void load()},[load]);
-  useEffect(()=>{logRef.current?.scrollTo({top:logRef.current.scrollHeight})},[lines]);
+  useEffect(()=>{
+    void load();
+    if(window.chiyu)void window.chiyu.claudeWorkspace().then(result=>setWorkspace(result.path)).catch(()=>undefined);
+  },[load]);
+  useEffect(()=>{logRef.current?.scrollTo({top:logRef.current.scrollHeight})},[lines,thinking]);
   const mode=status?.busy??null;
   useEffect(()=>{
     if(mode!=='login'&&mode!=='install')return;
     const startedAt=Date.now();
     const timer=window.setInterval(()=>{
       void(async()=>{
-        if(Date.now()-startedAt>300_000){window.clearInterval(timer);await load(true);say('err','시간이 초과됐습니다. 창에서 절차를 마치셨다면 /STATUS 로 확인해 주세요.');return}
+        if(Date.now()-startedAt>300_000){window.clearInterval(timer);await load(true);say('err','시간이 초과됐습니다. 창에서 절차를 마치셨다면 「상태 새로고침」을 눌러 주세요.');return}
         const next=await load();
         if(!next)return;
-        if(mode==='login'&&next.loggedIn){window.clearInterval(timer);await load(true);say('out','로그인되었습니다.')}
-        if(mode==='install'&&next.installed){window.clearInterval(timer);await load(true);say('out',`설치가 확인됐습니다${next.version?` — ${next.version}`:''}. 이제 /LOGIN 을 치세요.`)}
+        if(mode==='login'&&next.loggedIn){window.clearInterval(timer);await load(true);say('note','로그인되었습니다. 이제 아래에 물어보시면 됩니다.')}
+        if(mode==='install'&&next.installed){window.clearInterval(timer);await load(true);say('note',`설치가 확인됐습니다${next.version?` — ${next.version}`:''}. 이제 「내 계정으로 로그인」을 눌러 주세요.`)}
       })();
     },3_000);
     return()=>window.clearInterval(timer);
   },[mode,load,say]);
-  const run=async(raw:string)=>{
-    const command=raw.trim();if(!command)return;
-    say('in',command);setInput('');
+  const act=async(run:()=>Promise<void>)=>{if(!window.chiyu){say('err','설치된 데스크톱 앱에서만 사용할 수 있습니다.');return}setBusy(true);try{await run()}catch(error){say('err',(error as Error).message)}finally{setBusy(false)}};
+  const install=()=>act(async()=>{
+    const next=await window.chiyu!.claudeInstall();setStatus(next);
+    say(next.error?'err':'note',next.error??'설치 창을 열었습니다. 창의 안내를 끝까지 따라가 주세요.');
+  });
+  const login=()=>act(async()=>{
+    const next=await window.chiyu!.claudeLogin();setStatus(next);
+    say(next.error?'err':'note',next.error??'로그인 창을 열었습니다. 브라우저에서 노무사님 Claude 계정으로 승인해 주세요.');
+  });
+  const logout=()=>act(async()=>{const next=await window.chiyu!.claudeLogout();setStatus(next);setSessionId('');say('note','로그아웃했습니다.')});
+  const terminal=()=>act(async()=>{
+    const result=await window.chiyu!.claudeTerminal();
+    say(result.ok?'note':'err',result.ok?`작업실 터미널을 열었습니다 — ${result.path}`:result.error??'터미널을 열지 못했습니다.');
+  });
+  const ask=async(question:string)=>{
+    const text=question.trim();if(!text||thinking)return;
     if(!window.chiyu){say('err','설치된 데스크톱 앱에서만 사용할 수 있습니다.');return}
-    const key=command.replace(/^\//,'').toLowerCase();
-    setBusy(true);
+    if(!status?.loggedIn){say('err','먼저 「내 계정으로 로그인」을 눌러 주세요.');return}
+    say('user',text);setInput('');setThinking(true);
     try{
-      if(key==='help'||key==='도움말')say('out','/LOGIN 로그인 · /LOGOUT 로그아웃 · /STATUS 연결 상태 · /INSTALL 최초 설치');
-      else if(key==='login'||key==='로그인'){
-        const next=await window.chiyu.claudeLogin();setStatus(next);
-        if(next.error)say('err',next.error);
-        else say('out','로그인 창을 열었습니다. 브라우저에서 노무사님 Claude 계정으로 승인해 주세요. 끝나면 이 화면의 상태가 바뀝니다.');
+      const result=await window.chiyu.claudeAsk(text,sessionId||undefined);
+      if(result.blocked?.length){say('err',`보내지 않았습니다. ${result.blocked.join(', ')}이(가) 들어 있습니다. 고객 정보를 빼고 다시 물어봐 주세요.`)}
+      else if(!result.ok)say('err',result.error??'답을 받지 못했습니다.');
+      else{
+        say('ai',result.text??'');
+        if(result.sessionId)setSessionId(result.sessionId);
+        if(typeof result.costUsd==='number')setCost(prev=>prev+result.costUsd!);
       }
-      else if(key==='logout'||key==='로그아웃'){const next=await window.chiyu.claudeLogout();setStatus(next);say('out','로그아웃했습니다.')}
-      else if(key==='status'||key==='상태'){const next=await load(true);if(next)say('out',describeClaude(next))}
-      else if(key==='install'||key==='설치'){
-        const next=await window.chiyu.claudeInstall();setStatus(next);
-        if(next.error)say('err',next.error);
-        else say('out','설치 창을 열었습니다. 창의 안내를 끝까지 따라가 주세요. 끝나면 이 화면의 상태가 바뀝니다.');
-      }
-      else say('err',`모르는 명령입니다: ${command} — /HELP 를 쳐 보세요.`);
     }catch(error){say('err',(error as Error).message)}
-    finally{setBusy(false)}
+    finally{setThinking(false)}
   };
   const connected=status?.loggedIn===true;
+  const installed=status?.installed===true;
   return <div className="ai-connect">
     <header>
-      <div><span>ANTHROPIC 자체 로그인</span><h2>AI 연결</h2><p>노무사님 Claude 계정으로 로그인합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고, Claude Code 가 직접 보관합니다.</p></div>
+      <div>
+        <span>ANTHROPIC 자체 로그인</span><h2>AI 마케팅 조언</h2>
+        <p>노무사님 Claude 계정으로 연결합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고 Claude Code 가 직접 보관합니다. AI 가 보는 자료는 아래 작업 폴더뿐이며 사건 금고는 열지 않습니다.</p>
+      </div>
       <p className={connected?'ai-connect-badge ready':'ai-connect-badge'}>
-        <b>{connected?'연결됨':status?.installed?'로그인 전':'설치 필요'}</b>
-        <span>{status?status.version??(status.installed?'버전 확인 중':'Claude Code 없음'):'상태를 읽는 중'}</span>
+        <b>{connected?'연결됨':installed?'로그인 전':'설치 필요'}</b>
+        <span>{status?(status.version??(installed?'버전 확인 중':'Claude Code 없음')):'상태를 읽는 중'}</span>
       </p>
     </header>
-    <div className="ai-connect-log" ref={logRef} role="log" aria-live="polite">
-      {lines.map((line,index)=><p key={index} className={`ai-line ai-line-${line.kind}`}>{line.kind==='in'?<b>&gt; {line.text}</b>:line.text}</p>)}
-      {mode&&<p className="ai-line ai-line-out"><RefreshCw className="spin"/>{mode==='login'?'로그인 창에서 승인을 기다리는 중입니다.':'설치 창에서 진행을 기다리는 중입니다.'}</p>}
+    <div className="ai-connect-actions">
+      {!installed&&<Button disabled={busy||mode==='install'} onClick={install}>{mode==='install'?'설치 진행 중':'Claude Code 설치'}</Button>}
+      {installed&&!connected&&<Button disabled={busy||mode==='login'} onClick={login}>{mode==='login'?'로그인 창에서 승인 대기 중':'내 계정으로 로그인'}</Button>}
+      {connected&&<Button onClick={terminal} disabled={busy}>작업실 터미널 열기</Button>}
+      <Button variant="secondary" disabled={busy} onClick={()=>void window.chiyu?.openClaudeWorkspace()}>작업 폴더 열기</Button>
+      <Button variant="secondary" disabled={busy} onClick={()=>{void load(true);say('note','상태를 다시 읽었습니다.')}}>상태 새로고침</Button>
+      <span className="ai-connect-spacer"/>
+      {connected&&<Button variant="secondary" disabled={busy||!sessionId} onClick={()=>{setSessionId('');say('note','새 대화를 시작합니다.')}}>새 대화</Button>}
+      {connected&&<Button variant="danger" disabled={busy} onClick={logout}>로그아웃</Button>}
     </div>
-    <form className="ai-connect-input" onSubmit={event=>{event.preventDefault();void run(input)}}>
-      <span>&gt;</span>
-      <input value={input} onChange={event=>setInput(event.target.value)} placeholder="/LOGIN" autoComplete="off" spellCheck={false} aria-label="명령 입력"/>
-      <Button type="submit" disabled={busy}>{busy?'실행 중':'실행'}</Button>
+    {workspace&&<p className="ai-connect-path"><b>작업 폴더</b> {workspace}</p>}
+    <div className="ai-connect-log" ref={logRef} role="log" aria-live="polite">
+      {lines.length===0&&<div className="ai-connect-empty">
+        <p>{connected?'무엇을 도와드릴까요. 아래 버튼을 누르거나 직접 물어보십시오.':installed?'「내 계정으로 로그인」을 누르면 브라우저가 열립니다.':'「Claude Code 설치」를 먼저 눌러 주세요. 한 번만 하면 됩니다.'}</p>
+      </div>}
+      {lines.map((line,index)=><p key={index} className={`ai-line ai-line-${line.kind}`}>{line.kind==='user'?<b>{line.text}</b>:line.text}</p>)}
+      {thinking&&<p className="ai-line ai-line-note"><RefreshCw className="spin"/>생각하는 중입니다. 길면 1~2분 걸립니다.</p>}
+      {mode&&<p className="ai-line ai-line-note"><RefreshCw className="spin"/>{mode==='login'?'로그인 창에서 승인을 기다리는 중입니다.':'설치 창에서 진행을 기다리는 중입니다.'}</p>}
+    </div>
+    {connected&&<div className="ai-connect-quick">{QUICK_ASKS.map(item=><button key={item.label} type="button" disabled={thinking} onClick={()=>void ask(item.prompt)}>{item.label}</button>)}</div>}
+    <form className="ai-connect-input" onSubmit={event=>{event.preventDefault();void ask(input)}}>
+      <input value={input} onChange={event=>setInput(event.target.value)} placeholder={connected?'무엇이든 물어보십시오':'로그인 후 사용할 수 있습니다'} autoComplete="off" disabled={!connected||thinking} aria-label="AI 에게 물어보기"/>
+      <Button type="submit" disabled={!connected||thinking}>{thinking?'답하는 중':'보내기'}</Button>
     </form>
     <footer className="ai-connect-help">
-      <span>Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요합니다. 무료 플랜으로는 로그인해도 사용할 수 없습니다.</span>
+      <span>고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며 무료 플랜으로는 사용할 수 없습니다.</span>
+      {cost>0&&<b>이번 실행 누적 {cost.toFixed(2)} USD</b>}
     </footer>
   </div>;
 }
