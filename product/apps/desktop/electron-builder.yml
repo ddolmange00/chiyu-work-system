@@ -20,3 +20,15 @@ files:
 extraResources:
   - from: ../../.runtime/local/public-archive.sqlite3
     to: archive/public-archive.sqlite3
+  # 마케팅 엔진과 그 파이썬. 이것이 빠지면 사무소 PC 에서 분석 화면도 MCP 도 열리지 않는다.
+  - from: marketing
+    to: marketing
+    filter:
+      - "**/*"
+      - "!**/__pycache__"
+      - "!engine/output"
+      - "!engine/.env"
+  # 시스템 파이썬에 기대지 않는 독립 런타임(python.org embeddable + pandas·openpyxl·requests).
+  # venv 는 만든 PC 의 파이썬을 참조하므로 배포에 쓸 수 없다.
+  - from: ../../.runtime/marketing-embedded
+    to: marketing/runtime

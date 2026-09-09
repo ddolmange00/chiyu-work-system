@@ -75,7 +75,12 @@ export function runtimeRoot(): string {
 
 export function pythonExecutable(marketingRoot: string): { command: string; args: string[] } {
   const developmentRuntime = path.resolve(app.getAppPath(), '..', '..', '.runtime', 'marketing-python', 'Scripts', 'python.exe');
-  const candidates = [path.join(marketingRoot, '.venv', 'Scripts', 'python.exe'), developmentRuntime];
+  const candidates = [
+    // 설치본에 동봉한 독립 런타임. venv 와 달리 만든 PC 의 파이썬을 참조하지 않는다.
+    path.join(marketingRoot, 'runtime', 'python.exe'),
+    path.join(marketingRoot, '.venv', 'Scripts', 'python.exe'),
+    developmentRuntime
+  ];
   const match = candidates.find(existsSync);
   if (match) return { command: match, args: [] };
   return process.platform === 'win32' ? { command: 'py', args: ['-3'] } : { command: 'python3', args: [] };
