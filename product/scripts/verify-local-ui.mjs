@@ -50,7 +50,7 @@ try {
   for (const name of ['오늘 할 일', '문의·상담', '사건 운영', '기한·일정', '아카이브', '마케팅', '설정']) {
     await expect(page.getByRole('navigation').getByRole('button', { name, exact: true })).toBeVisible();
   }
-  for (const removed of ['마케팅 작업실', '매출·수납', '계정·기기 관리', '서버·Vault 연결']) {
+  for (const removed of ['마케팅 작업실', '매출·수납', '계정·기기 관리', '서버·Vault 연결', 'AI 질문']) {
     await expect(page.getByRole('navigation').getByRole('button', { name: removed, exact: true })).toHaveCount(0);
   }
   await expect(page.getByText('이 컴퓨터에 저장')).toBeVisible();

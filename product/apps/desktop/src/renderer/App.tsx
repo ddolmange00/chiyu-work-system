@@ -16,7 +16,7 @@ import { RecordDeleteDialog } from './RecordDeleteDialog.js';
 
 type MarketingSection = 'overview'|'keywords'|'banners'|'news';
 type MarketingView = 'console'|'report'|'settings'|'ai';
-type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'ai-ask'|'marketing-overview'|'marketing-keywords'|'marketing-banners'|'marketing-news'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
+type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'marketing-overview'|'marketing-keywords'|'marketing-banners'|'marketing-news'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
 type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'|'reviewer'};device:{id:string;name:string;status:string;networkZone:string};vault:{status:string;aLayer:string;bLayer:string}};
 type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;source_detail?:string;disease_detail?:string;received_at?:string;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
 type CaseRow = {case_id:string;title:string;disease_id:string;stage:string;next_action?:string;due_at?:string;agreement_at:string;intake_at:string;customer_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;owner:string};
@@ -107,7 +107,7 @@ function Empty({title,description,action}:{title:string;description:string;actio
 // 불복 대응은 독립 메뉴가 아니라 사건 상세 안에서 열리고, AI 는 전용 화면과 각 화면의 옆 패널 양쪽에 붙는다.
 const navGroups=[
   {label:'업무',items:[['today','오늘 할 일',House],['consultations','문의·상담',Inbox],['cases','사건 운영',BriefcaseBusiness],['deadlines','기한·일정',CalendarClock]]},
-  {label:'지식',items:[['archive','아카이브',Search],['ai-ask','AI 질문',Sparkles]]},
+  {label:'지식',items:[['archive','아카이브',Search]]},
   {label:'성장',items:[['marketing-overview','마케팅',Megaphone]]},
   {label:'경영',items:[['analytics-revenue','경영 분석',BarChart3]]},
   {label:'관리',owner:true,items:[['system','설정',Settings]]}
@@ -120,7 +120,6 @@ export function App(){
   const[page,setPage]=useState<Page>('today');const[selectedInquiry,setSelectedInquiry]=useState<Inquiry|null>(null);const[selectedCase,setSelectedCase]=useState<string|null>(null);const[navOpen,setNavOpen]=useState(false);
   const[navFolded,setNavFolded]=useState(()=>localStorage.getItem('chiyu.nav.folded')==='1');
   const[marketingView,setMarketingView]=useState<MarketingView>('console');
-  const[archiveSeed,setArchiveSeed]=useState('');
   const session=useRemote<Session>('session');
 
   // ── Windows 단축키 ────────────────────────────────────────────
@@ -187,8 +186,7 @@ export function App(){
         {page==='cases'&&<Cases onOpen={openCase}/>} 
         {page==='case-detail'&&selectedCase&&<IntegratedCaseDetail id={selectedCase} role={role} onBack={()=>navigate('cases')} onDeleted={()=>{setSelectedCase(null);navigate('cases')}}/>} 
         {page==='deadlines'&&<Deadlines onOpenCase={openCase}/>} 
-        {page==='archive'&&<IntegratedArchive key={archiveSeed} role={role} onOpenCase={openCase} initialQuery={archiveSeed}/>}
-        {page==='ai-ask'&&<AiAsk onOpenArchive={query=>{setArchiveSeed(query);navigate('archive')}}/>}
+        {page==='archive'&&<IntegratedArchive role={role} onOpenCase={openCase}/>}
         {page==='analytics-revenue'&&<BusinessAnalytics/>}
         {page==='marketing-overview'&&<MarketingConsole view={marketingView} onViewChange={setMarketingView}/>}
         {page==='system'&&<LocalDataManagement/>} 
@@ -205,41 +203,6 @@ function LocalVaultGate({error}:{error:ApiRequestError}){
   return <div className="connection-gate"><section><div className="gate-mark"><Database/></div><h1>개인금고를 열지 못했습니다</h1><p>{error.message}</p><ol><li>프로그램을 완전히 종료한 뒤 다시 실행합니다.</li><li>Windows 로그인 계정이 바뀌지 않았는지 확인합니다.</li><li>계속되면 위 오류 문구와 함께 설치 담당자에게 전달합니다.</li></ol>{message&&<p className="pair-result">{message}</p>}<Button variant="secondary" icon={<RefreshCw/>} disabled={busy} onClick={retry}>{busy?'다시 여는 중':'개인금고 다시 열기'}</Button></section></div>
 }
 
-// AI 질문 — 읽는 범위는 아카이브(공공 판례 + 검수된 자체 카드)뿐이다.
-// 실명·주민번호·경위 원문에는 접근 경로 자체를 두지 않는다. 모든 주장에 출처를 붙이고,
-// 출처를 못 붙이는 문장은 내지 않는다. 모델이 없으면 「없다」고 말하고 검색 결과만 보여 준다.
-function AiAsk({onOpenArchive}:{onOpenArchive:(q:string)=>void}){
-  const[question,setQuestion]=useState('');
-  const[asked,setAsked]=useState('');
-  const status=useRemote<{state?:string;model?:string}>('aiStatus');
-  const ready=status.data?.state==='ready';
-  return <>
-    <PageTitle title="AI 질문" description="아카이브에 쌓인 판례와 검수된 우리 판단만 읽습니다. 고객 실명·주민번호·재해 경위는 읽지 않습니다."/>
-    <form className="surface ai-ask-form" onSubmit={(event:FormEvent)=>{event.preventDefault();setAsked(question.trim())}}>
-      <label className="sr-only" htmlFor="ai-question">질문</label>
-      <input id="ai-question" value={question} onChange={event=>setQuestion(event.target.value)}
-        placeholder="예: 야간 교대근무 뇌출혈 건에서 과로가 인정된 기준이 뭔가요"/>
-      <Button type="submit" icon={<Sparkles/>} disabled={!question.trim()}>묻기</Button>
-    </form>
-    {!ready&&<Notice tone="warning" title="답변 모델이 아직 연결되지 않았습니다">
-      모델을 연결하면 이 자리에서 답변합니다. 그때까지는 아카이브에서 같은 조건으로 직접 찾으실 수 있습니다 — 공공 판단자료 149,008건이 이미 들어와 있습니다.
-      <span className="notice-actions"><Button variant="secondary" icon={<Search/>} onClick={()=>onOpenArchive(question.trim())}>{question.trim()?'이 질문으로 아카이브 찾기':'아카이브 열기'}</Button></span>
-    </Notice>}
-    {asked&&<section className="surface ai-answer">
-      <header className="section-head"><div><h2>읽은 범위</h2><p>이 질문에 답하려고 무엇을 읽었는지 먼저 밝힙니다.</p></div></header>
-      <div className="ai-scope">
-        <div><span>공공 판례</span><strong>아카이브 전체</strong></div>
-        <div><span>우리 판단 카드</span><strong>검수 통과분만</strong></div>
-        <div><span>읽지 않는 것</span><strong>실명 · 주민번호 · 경위 원문 · 검수 안 된 카드</strong></div>
-      </div>
-      <Notice tone="info" title="아직 답변을 만들지 않습니다">
-        근거를 찾아 인용을 붙이는 통로가 준비되는 대로 이 자리에 답변이 나옵니다. 출처를 붙이지 못하는 문장은 내지 않습니다.
-      </Notice>
-    </section>}
-  </>;
-}
-
-// 경영 분석 — 마케팅 화면과 같은 숫자를 본다. 자체 사건과 공개 표본을 한 비율로 합치지 않는다.
 function BusinessAnalytics(){
   const dash=useRemote<any>('dashboard');
   if(dash.loading)return <Loading/>;
@@ -1029,6 +992,7 @@ function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(
       try{if(event.origin!==new URL(runtime.url).origin)return}catch{return}
       if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-archive')void window.chiyu?.openMarketingArchive();
       if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-settings')onViewChange('settings');
+      if(event.data?.type==='chiyu-marketing'&&event.data.action==='open-ai')onViewChange('ai');
     };
     window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);
   },[runtime?.url,onViewChange]);

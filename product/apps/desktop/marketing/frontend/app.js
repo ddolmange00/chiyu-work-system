@@ -1066,15 +1066,23 @@
     $('#settings-back').addEventListener('click', () => switchSection('marketing'));
     $('#settings-command-back').addEventListener('click', () => switchSection('marketing'));
     const tabs = $$('.subtab');
+    // AI 탭은 콘솔 안에서 그리지 않는다. 앱 화면이 대화창을 갖고 있으므로 그쪽으로 넘긴다.
+    const activate = (button) => {
+      if (button.dataset.jump) {
+        window.parent.postMessage({ type: 'chiyu-marketing', action: `open-${button.dataset.jump}` }, '*');
+        return;
+      }
+      switchTab(button.dataset.tab);
+    };
     tabs.forEach((button, index) => {
-      button.addEventListener('click', () => switchTab(button.dataset.tab));
+      button.addEventListener('click', () => activate(button));
       button.addEventListener('keydown', (event) => {
         const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
         if (!keys.includes(event.key)) return;
         event.preventDefault();
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
         tabs[next].focus();
-        switchTab(tabs[next].dataset.tab);
+        activate(tabs[next]);
       });
     });
     $('#keyword-search').addEventListener('input', debounce((event) => {

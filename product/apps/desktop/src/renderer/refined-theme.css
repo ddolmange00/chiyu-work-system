@@ -7,7 +7,6 @@ html {
   font-optical-sizing: auto;
   background: var(--desk-bg);
 }
-
 body {
   min-width: 320px;
   color: var(--ink);
@@ -18,7 +17,6 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
-
 button,
 input,
 select,
@@ -26,7 +24,6 @@ textarea {
   font: inherit;
   letter-spacing: inherit;
 }
-
 button,
 a,
 input,
@@ -35,12 +32,10 @@ textarea,
 summary {
   -webkit-tap-highlight-color: transparent;
 }
-
 ::selection {
   color: #071611;
   background: #a8dfd1;
 }
-
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
@@ -51,24 +46,20 @@ summary:focus-visible {
   outline-offset: 2px;
   box-shadow: 0 0 0 1px var(--brand);
 }
-
 input::placeholder,
 textarea::placeholder {
   color: #657670 !important;
   opacity: 1;
 }
-
 .professional-desk {
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100vh;
   color: var(--ink);
   background: var(--desk-bg);
 }
-
 .professional-desk.nav-folded {
   grid-template-columns: var(--sidebar-folded) minmax(0, 1fr);
 }
-
 /* App chrome: one quiet material layer above the work surface. */
 .professional-desk .sidebar {
   width: var(--sidebar-width);
@@ -78,11 +69,9 @@ textarea::placeholder {
   box-shadow: 8px 0 28px rgba(10, 30, 25, .08);
   transition: transform 220ms var(--ease-out);
 }
-
 .professional-desk.nav-folded .sidebar {
   width: var(--sidebar-folded);
 }
-
 .professional-desk .brand {
   height: 74px;
   gap: 12px;
@@ -90,7 +79,6 @@ textarea::placeholder {
   border-bottom: 1px solid rgba(255, 255, 255, .08);
   background: transparent;
 }
-
 .professional-desk .brand-seal,
 .boot .brand-seal {
   flex: 0 0 auto;
@@ -106,25 +94,21 @@ textarea::placeholder {
   background-size: cover;
   box-shadow: 0 8px 20px rgba(2, 20, 16, .18);
 }
-
 .professional-desk .brand-text {
   min-width: 0;
 }
-
 .professional-desk .brand strong {
   color: #f8fbfa;
   font-size: 14px;
   font-weight: 720;
   letter-spacing: -.02em;
 }
-
 .professional-desk .brand span {
   margin-top: 2px;
   color: #9fb7b0;
   font-size: 11.5px;
   font-weight: 500;
 }
-
 .professional-desk .nav-fold-btn,
 .professional-desk .mobile-close {
   width: 34px;
@@ -133,26 +117,21 @@ textarea::placeholder {
   color: #a9beb8;
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 90ms ease-out;
 }
-
 .professional-desk .nav-fold-btn:hover,
 .professional-desk .mobile-close:hover {
   color: #fff;
   background: rgba(255, 255, 255, .09);
 }
-
 .professional-desk .nav-fold-btn:active,
 .professional-desk .mobile-close:active {
   transform: scale(.94);
 }
-
 .professional-desk .sidebar nav {
   padding: 15px 10px 88px;
 }
-
 .professional-desk .nav-group {
   margin: 0 0 16px;
 }
-
 .professional-desk .nav-group > span {
   display: block;
   padding: 5px 11px 7px;
@@ -162,7 +141,6 @@ textarea::placeholder {
   letter-spacing: -.01em;
   white-space: nowrap;
 }
-
 .professional-desk .nav-group button {
   position: relative;
   min-height: 43px;
@@ -177,7 +155,6 @@ textarea::placeholder {
   background: transparent;
   transition: color 120ms ease-out, background-color 150ms var(--ease-out), transform 90ms ease-out;
 }
-
 .professional-desk .nav-group button::after {
   position: absolute;
   inset: 5px auto 5px -10px;
@@ -189,7 +166,6 @@ textarea::placeholder {
   transition: opacity 150ms ease-out, transform 180ms var(--ease-out);
   content: "";
 }
-
 .professional-desk .nav-group button svg {
   width: 18px;
   height: 18px;
@@ -197,7 +173,6 @@ textarea::placeholder {
   stroke-width: 1.8;
   transition: color 120ms ease-out, transform 180ms var(--ease-out);
 }
-
 .professional-desk .nav-group button b {
   overflow: hidden;
   font-size: 13px;
@@ -207,57 +182,46 @@ textarea::placeholder {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
 .professional-desk .nav-group button:hover {
   color: #fff;
   background: rgba(255, 255, 255, .075);
 }
-
 .professional-desk .nav-group button:hover svg {
   color: #c8e5de;
   transform: translateX(1px);
 }
-
 .professional-desk .nav-group button:active {
   transform: scale(.985);
 }
-
 .professional-desk .nav-group button.active {
   color: #fff;
   background: rgba(100, 205, 180, .14);
   box-shadow: inset 0 0 0 1px rgba(137, 222, 202, .12);
 }
-
 .professional-desk .nav-group button.active::after {
   opacity: 1;
   transform: scaleY(1);
 }
-
 .professional-desk .nav-group button.active svg {
   color: #77d7c0;
 }
-
 .professional-desk .nav-group button.active i {
   width: 5px;
   height: 5px;
   background: #79dbc4;
   box-shadow: 0 0 0 4px rgba(121, 219, 196, .08);
 }
-
 .professional-desk.nav-folded .brand {
   justify-content: center;
   padding-inline: 0;
 }
-
 .professional-desk.nav-folded .brand-seal {
   width: 36px;
   height: 36px;
 }
-
 .professional-desk.nav-folded .sidebar nav {
   padding-inline: 9px;
 }
-
 .professional-desk.nav-folded .nav-group button {
   width: 44px;
   min-height: 44px;
@@ -266,42 +230,35 @@ textarea::placeholder {
   margin-inline: auto;
   padding: 0;
 }
-
 .professional-desk.nav-folded .nav-group button::after {
   left: -9px;
 }
-
 .professional-desk .vault-state {
   min-height: 70px;
   padding: 14px 16px;
   border-top: 1px solid rgba(255, 255, 255, .08);
   background: rgba(4, 20, 16, .18);
 }
-
 .professional-desk .vault-state .signal {
   width: 8px;
   height: 8px;
   background: #70d7ad;
   box-shadow: 0 0 0 4px rgba(112, 215, 173, .12);
 }
-
 .professional-desk .vault-state strong {
   color: #f4faf8;
   font-size: 12px;
   font-weight: 680;
 }
-
 .professional-desk .vault-state small {
   margin-top: 2px;
   color: #96afa8;
   font-size: 11px;
 }
-
 .professional-desk .workspace {
   min-width: 0;
   background: var(--desk-bg);
 }
-
 .professional-desk .topbar {
   position: sticky;
   top: 0;
@@ -313,21 +270,18 @@ textarea::placeholder {
   box-shadow: 0 6px 20px rgba(12, 37, 31, .035);
   backdrop-filter: blur(24px) saturate(135%);
 }
-
 .professional-desk .connection {
   gap: 9px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 560;
 }
-
 .professional-desk .connection svg {
   width: 18px;
   height: 18px;
   color: var(--brand);
   stroke-width: 1.9;
 }
-
 .professional-desk .connection b {
   padding: 4px 8px;
   border: 1px solid #b9dcd3;
@@ -337,18 +291,15 @@ textarea::placeholder {
   font-size: 11px;
   font-weight: 700;
 }
-
 .professional-desk .role-switch {
   gap: 8px;
   margin-right: 18px;
 }
-
 .professional-desk .role-switch span,
 .professional-desk .profile small {
   color: var(--subtle);
   font-size: 11.5px;
 }
-
 .professional-desk .role-switch select {
   height: 38px;
   padding-inline: 12px 34px;
@@ -359,13 +310,11 @@ textarea::placeholder {
   font-size: 13px;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .profile {
   gap: 10px;
   padding-left: 18px;
   border-left: 1px solid var(--line);
 }
-
 .professional-desk .profile > span {
   width: 34px;
   height: 34px;
@@ -376,13 +325,11 @@ textarea::placeholder {
   font-weight: 750;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
 }
-
 .professional-desk .profile b {
   color: var(--ink);
   font-size: 13px;
   font-weight: 720;
 }
-
 .professional-desk .content {
   width: 100%;
   max-width: 1780px;
@@ -390,7 +337,6 @@ textarea::placeholder {
   margin-inline: auto;
   padding: 30px 34px 60px;
 }
-
 .professional-desk .version-bar {
   min-height: 34px;
   gap: 18px;
@@ -401,12 +347,10 @@ textarea::placeholder {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-
 .professional-desk .version-bar b {
   color: var(--brand-strong);
   font-weight: 720;
 }
-
 /* Typography and page rhythm */
 .professional-desk .page-title,
 .professional-desk .archive-page-head {
@@ -416,12 +360,10 @@ textarea::placeholder {
   padding-bottom: 18px;
   border-bottom: 1px solid rgba(190, 202, 197, .86);
 }
-
 .professional-desk .page-title > div:first-child,
 .professional-desk .archive-page-head > div:first-child {
   min-width: 0;
 }
-
 .professional-desk .page-title h1,
 .professional-desk .archive-page-head h1,
 .professional-desk .archive-v3 .archive-page-head h1 {
@@ -433,7 +375,6 @@ textarea::placeholder {
   letter-spacing: -.035em;
   text-wrap: balance;
 }
-
 .professional-desk .page-title p,
 .professional-desk .archive-page-head p {
   max-width: 72ch;
@@ -443,7 +384,6 @@ textarea::placeholder {
   line-height: 1.55;
   text-wrap: pretty;
 }
-
 .professional-desk h2 {
   color: var(--ink);
   font-size: 16px;
@@ -451,37 +391,31 @@ textarea::placeholder {
   letter-spacing: -.022em;
   text-wrap: balance;
 }
-
 .professional-desk h3 {
   color: var(--ink);
   font-size: 14px;
   font-weight: 700;
   letter-spacing: -.015em;
 }
-
 .professional-desk .section-head {
   min-height: 58px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--line);
 }
-
 .professional-desk .section-head h2 {
   margin: 0;
 }
-
 .professional-desk .section-head p {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 12.5px;
 }
-
 .professional-desk .page-actions,
 .professional-desk .button-row,
 .professional-desk .marketing-actions,
 .professional-desk .data-folder-actions {
   gap: 9px;
 }
-
 .professional-desk .back-button {
   min-height: 34px;
   gap: 6px;
@@ -493,16 +427,13 @@ textarea::placeholder {
   font-weight: 650;
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 90ms ease-out;
 }
-
 .professional-desk .back-button:hover {
   color: var(--ink);
   background: rgba(255, 255, 255, .72);
 }
-
 .professional-desk .back-button:active {
   transform: translateX(-2px);
 }
-
 /* Controls: tactile enough to invite a click, restrained enough for all-day use. */
 .professional-desk .button {
   min-height: 36px;
@@ -517,63 +448,53 @@ textarea::placeholder {
   transition: transform 90ms var(--ease-press), background-color 150ms ease-out,
     border-color 150ms ease-out, color 150ms ease-out, box-shadow 180ms var(--ease-out);
 }
-
 .professional-desk .button svg {
   width: 17px;
   height: 17px;
   stroke-width: 2;
 }
-
 .professional-desk .button.primary {
   color: #fff;
   background: var(--brand);
   border-color: var(--brand);
   box-shadow: 0 1px 1px rgba(4, 69, 58, .16);
 }
-
 .professional-desk .button.primary:hover {
   background: var(--brand-strong);
   border-color: var(--brand-strong);
   box-shadow: 0 7px 16px rgba(5, 100, 84, .15);
 }
-
 .professional-desk .button.secondary {
   color: #29403a;
   background: rgba(255, 255, 255, .94);
   border-color: var(--line-strong);
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .button.secondary:hover {
   color: var(--brand-strong);
   background: #fff;
   border-color: #9ebdb5;
 }
-
 .professional-desk .button.quiet {
   color: var(--muted);
   background: transparent;
   border-color: transparent;
 }
-
 .professional-desk .button.quiet:hover {
   color: var(--ink);
   background: rgba(255, 255, 255, .72);
 }
-
 .professional-desk .button.danger {
   color: #fff;
   background: var(--danger);
   border-color: var(--danger);
 }
-
 .professional-desk .button:not(:disabled):active,
 .professional-desk .icon-button:not(:disabled):active,
 .professional-desk .row-action:not(:disabled):active {
   transform: scale(.975);
   transition-duration: 70ms;
 }
-
 .professional-desk .button:disabled {
   color: #8a9692;
   background: #edf1ef;
@@ -582,7 +503,6 @@ textarea::placeholder {
   cursor: not-allowed;
   opacity: 1;
 }
-
 .professional-desk .icon-button,
 .professional-desk .row-action,
 .professional-desk .menu-button {
@@ -595,7 +515,6 @@ textarea::placeholder {
   transition: transform 90ms ease-out, color 120ms ease-out, background-color 120ms ease-out,
     border-color 120ms ease-out;
 }
-
 .professional-desk .icon-button:hover,
 .professional-desk .row-action:hover,
 .professional-desk .menu-button:hover {
@@ -603,7 +522,6 @@ textarea::placeholder {
   background: #fff;
   border-color: #a8c8c0;
 }
-
 .professional-desk input:not([type="checkbox"]):not([type="radio"]),
 .professional-desk select,
 .professional-desk textarea {
@@ -616,46 +534,39 @@ textarea::placeholder {
   box-shadow: inset 0 1px 1px rgba(12, 35, 30, .02), var(--shadow-rest);
   transition: border-color 140ms ease-out, box-shadow 160ms ease-out, background-color 140ms ease-out;
 }
-
 .professional-desk textarea {
   min-height: 108px;
   line-height: 1.6;
   resize: vertical;
 }
-
 .professional-desk input:not([type="checkbox"]):not([type="radio"]):hover,
 .professional-desk select:hover,
 .professional-desk textarea:hover {
   border-color: #9fb6af;
 }
-
 .professional-desk input:not([type="checkbox"]):not([type="radio"]):focus,
 .professional-desk select:focus,
 .professional-desk textarea:focus {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px rgba(8, 123, 105, .12);
 }
-
 .professional-desk input[type="checkbox"],
 .professional-desk input[type="radio"] {
   width: 17px;
   height: 17px;
   accent-color: var(--brand);
 }
-
 .professional-desk label > span,
 .professional-desk legend {
   color: #3f544e;
   font-size: 12px;
   font-weight: 650;
 }
-
 .professional-desk .field-help {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.55;
 }
-
 /* Shared surfaces and semantic states */
 .professional-desk .surface,
 .professional-desk .panel,
@@ -681,12 +592,10 @@ textarea::placeholder {
   background: var(--surface);
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .surface-flat {
   border-color: var(--line);
   background: rgba(255, 255, 255, .72);
 }
-
 .professional-desk .status {
   min-height: 25px;
   padding: 3px 8px;
@@ -699,26 +608,22 @@ textarea::placeholder {
   line-height: 1;
   letter-spacing: -.005em;
 }
-
 .professional-desk .status.success {
   color: var(--success);
   background: var(--success-soft);
   border-color: #c8e3d8;
 }
-
 .professional-desk .status.attention,
 .professional-desk .status.warning {
   color: var(--warning);
   background: var(--warning-soft);
   border-color: #ead6a9;
 }
-
 .professional-desk .status.danger {
   color: var(--danger);
   background: var(--danger-soft);
   border-color: #edc9c3;
 }
-
 .professional-desk .notice {
   min-height: 58px;
   gap: 12px;
@@ -729,55 +634,46 @@ textarea::placeholder {
   background: var(--brand-faint);
   box-shadow: none;
 }
-
 .professional-desk .notice > svg {
   width: 19px;
   height: 19px;
   margin-top: 1px;
   color: var(--brand);
 }
-
 .professional-desk .notice strong {
   color: #183a32;
   font-size: 13px;
   font-weight: 720;
 }
-
 .professional-desk .notice p {
   margin: 3px 0 0;
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.55;
 }
-
 .professional-desk .notice.warning {
   color: #684914;
   background: #fdf7e9;
   border-color: #ead7af;
 }
-
 .professional-desk .notice.warning > svg,
 .professional-desk .notice.warning strong {
   color: var(--warning);
 }
-
 .professional-desk .notice.danger {
   color: #78362f;
   background: #fcf0ee;
   border-color: #ecc8c3;
 }
-
 .professional-desk .notice.danger > svg,
 .professional-desk .notice.danger strong {
   color: var(--danger);
 }
-
 .professional-desk .notice.success {
   color: #285c4b;
   background: #edf8f3;
   border-color: #c9e4d8;
 }
-
 .professional-desk .segmented,
 .professional-desk .tabs,
 .professional-desk .integrated-tabs,
@@ -790,7 +686,6 @@ textarea::placeholder {
   background: #e8eeec;
   box-shadow: inset 0 1px 2px rgba(12, 35, 30, .025);
 }
-
 .professional-desk .segmented button,
 .professional-desk .tabs button,
 .professional-desk .integrated-tabs button,
@@ -806,14 +701,12 @@ textarea::placeholder {
   transition: color 120ms ease-out, background-color 150ms ease-out,
     box-shadow 170ms var(--ease-out), transform 90ms ease-out;
 }
-
 .professional-desk .segmented button:hover,
 .professional-desk .tabs button:hover,
 .professional-desk .integrated-tabs button:hover,
 .professional-desk .marketing-tabs button:hover {
   color: var(--ink);
 }
-
 .professional-desk .segmented button.active,
 .professional-desk .tabs button.active,
 .professional-desk .integrated-tabs button.active,
@@ -822,14 +715,12 @@ textarea::placeholder {
   background: #fff;
   box-shadow: 0 1px 3px rgba(12, 35, 30, .11), 0 0 0 1px rgba(189, 203, 198, .45);
 }
-
 .professional-desk .segmented button:active,
 .professional-desk .tabs button:active,
 .professional-desk .integrated-tabs button:active,
 .professional-desk .marketing-tabs button:active {
   transform: scale(.985);
 }
-
 .professional-desk .metric-strip,
 .professional-desk .marketing-metrics,
 .professional-desk .security-summary,
@@ -841,7 +732,6 @@ textarea::placeholder {
   background: var(--surface);
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .metric-strip > div,
 .professional-desk .marketing-metrics > div,
 .professional-desk .security-summary > div,
@@ -851,7 +741,6 @@ textarea::placeholder {
   padding: 17px 18px;
   border-color: var(--line);
 }
-
 .professional-desk .metric-strip span,
 .professional-desk .marketing-metrics span,
 .professional-desk .security-summary span,
@@ -861,7 +750,6 @@ textarea::placeholder {
   font-size: 11.5px;
   font-weight: 580;
 }
-
 .professional-desk .metric-strip strong,
 .professional-desk .marketing-metrics strong,
 .professional-desk .security-summary strong,
@@ -875,7 +763,6 @@ textarea::placeholder {
   letter-spacing: -.025em;
   font-variant-numeric: tabular-nums;
 }
-
 .professional-desk .metric-strip small,
 .professional-desk .marketing-metrics small,
 .professional-desk .security-summary small,
@@ -886,7 +773,6 @@ textarea::placeholder {
   font-size: 11.5px;
   line-height: 1.4;
 }
-
 /* Home workbench and widgets */
 .professional-desk .ai-briefing,
 .professional-desk .ai-briefing-bar {
@@ -898,7 +784,6 @@ textarea::placeholder {
   background: #eaf7f3;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .ai-mark {
   width: 44px;
   height: 44px;
@@ -906,33 +791,28 @@ textarea::placeholder {
   color: #fff;
   background: var(--brand-deep);
 }
-
 .professional-desk .ai-mark svg {
   width: 22px;
   height: 22px;
 }
-
 .professional-desk .ai-headline,
 .professional-desk .ai-briefing-label {
   color: var(--brand-strong);
   font-size: 12px;
   font-weight: 760;
 }
-
 .professional-desk .ai-briefing p,
 .professional-desk .ai-briefing-bar p {
   color: #34534b;
   font-size: 13px;
   line-height: 1.55;
 }
-
 .professional-desk .dday-strip {
   gap: 10px;
   padding: 0;
   border: 0;
   background: transparent;
 }
-
 .professional-desk .dday-chip {
   min-height: 64px;
   padding: 12px 14px;
@@ -944,28 +824,23 @@ textarea::placeholder {
   transition: transform 110ms var(--ease-out), border-color 140ms ease-out,
     box-shadow 180ms var(--ease-out), background-color 140ms ease-out;
 }
-
 .professional-desk .dday-chip:hover {
   border-color: #aac8c0;
   background: #fbfdfc;
   box-shadow: 0 8px 20px rgba(12, 40, 33, .07);
   transform: translateY(-1px);
 }
-
 .professional-desk .dday-chip:active {
   transform: translateY(0) scale(.985);
 }
-
 .professional-desk .dday-chip strong {
   font-size: 19px;
   font-weight: 760;
   font-variant-numeric: tabular-nums;
 }
-
 .professional-desk .home-grid {
   gap: 16px;
 }
-
 .professional-desk .widget,
 .professional-desk .widget-memo {
   overflow: hidden;
@@ -974,24 +849,20 @@ textarea::placeholder {
   background: #fff;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .widget-head {
   min-height: 58px;
   padding: 13px 16px;
   border-bottom: 1px solid var(--line);
   background: #fbfcfc;
 }
-
 .professional-desk .widget-head h2 {
   font-size: 14px;
 }
-
 .professional-desk .widget-meta,
 .professional-desk .widget-foot {
   color: var(--subtle);
   font-size: 11.5px;
 }
-
 .professional-desk .agenda-row,
 .professional-desk .reply-row,
 .professional-desk .news-row,
@@ -999,36 +870,30 @@ textarea::placeholder {
   border-color: var(--line);
   transition: background-color 130ms ease-out, box-shadow 130ms ease-out;
 }
-
 .professional-desk .agenda-row:hover,
 .professional-desk .reply-row:hover,
 .professional-desk .news-row:hover,
 .professional-desk .work-row:hover {
   background: var(--desk-hover);
 }
-
 .professional-desk .month-calendar,
 .professional-desk .upcoming-agenda {
   border-radius: var(--radius-panel);
 }
-
 .professional-desk .calendar-grid > button {
   min-height: 84px;
   border-color: var(--line);
   background: #fff;
   transition: background-color 130ms ease-out, box-shadow 140ms ease-out;
 }
-
 .professional-desk .calendar-grid > button:hover {
   background: var(--desk-hover);
   box-shadow: inset 0 0 0 1px #bad6cf;
 }
-
 .professional-desk .calendar-grid > button.current {
   background: var(--brand-faint);
   box-shadow: inset 0 0 0 2px var(--brand);
 }
-
 /* Lists, ledgers and dense operating surfaces */
 .professional-desk .table-toolbar,
 .professional-desk .case-ledger-head,
@@ -1040,7 +905,6 @@ textarea::placeholder {
   border-bottom: 1px solid var(--line);
   background: #fbfcfc;
 }
-
 .professional-desk .search-field,
 .professional-desk .case-search,
 .professional-desk .news-search,
@@ -1053,7 +917,6 @@ textarea::placeholder {
   background: #fff;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .search-field:focus-within,
 .professional-desk .case-search:focus-within,
 .professional-desk .news-search:focus-within,
@@ -1062,7 +925,6 @@ textarea::placeholder {
   border-color: var(--brand);
   box-shadow: 0 0 0 3px rgba(8, 123, 105, .11);
 }
-
 .professional-desk .search-field input,
 .professional-desk .case-search input,
 .professional-desk .archive-query-v2 input,
@@ -1072,11 +934,9 @@ textarea::placeholder {
   box-shadow: none !important;
   font-size: 14px;
 }
-
 .professional-desk table {
   font-size: 13px;
 }
-
 .professional-desk th {
   min-height: 42px;
   padding: 10px 12px;
@@ -1087,34 +947,28 @@ textarea::placeholder {
   font-weight: 710;
   text-align: left;
 }
-
 .professional-desk td {
   padding: 12px;
   border-color: var(--line);
   color: var(--ink);
   line-height: 1.45;
 }
-
 .professional-desk tbody tr {
   transition: background-color 120ms ease-out;
 }
-
 .professional-desk tbody tr:hover {
   background: var(--desk-hover);
 }
-
 .professional-desk .case-data-row {
   min-height: 68px;
   border-color: var(--line);
   background: #fff;
   transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
 }
-
 .professional-desk .case-data-row:hover {
   background: var(--desk-hover);
   box-shadow: inset 0 0 0 1px var(--brand-line);
 }
-
 .professional-desk .case-cell-primary strong,
 .professional-desk .case-cell-action strong,
 .professional-desk .case-cell-dates strong {
@@ -1122,7 +976,6 @@ textarea::placeholder {
   font-size: 13px;
   font-weight: 720;
 }
-
 .professional-desk .case-cell-primary small,
 .professional-desk .case-cell-action small,
 .professional-desk .case-cell-dates small,
@@ -1130,20 +983,17 @@ textarea::placeholder {
   color: var(--muted);
   font-size: 11.5px;
 }
-
 .professional-desk .case-flow-overview,
 .professional-desk .case-operations-rail,
 .professional-desk .case-operations-layout {
   border-radius: var(--radius-panel);
 }
-
 .professional-desk .case-flow-overview {
   overflow: hidden;
   border: 1px solid var(--line);
   background: #fff;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .case-flow-strip button {
   min-height: 86px;
   padding: 14px 16px;
@@ -1151,22 +1001,18 @@ textarea::placeholder {
   background: #fff;
   transition: color 130ms ease-out, background-color 130ms ease-out, box-shadow 160ms ease-out;
 }
-
 .professional-desk .case-flow-strip button:hover {
   background: var(--desk-hover);
 }
-
 .professional-desk .case-flow-strip button.active {
   color: var(--brand-strong);
   background: var(--brand-soft);
   box-shadow: inset 0 3px 0 var(--brand);
 }
-
 .professional-desk .case-flow-strip button b,
 .professional-desk .case-flow-total strong {
   font-variant-numeric: tabular-nums;
 }
-
 /* Forms, settings and case detail */
 .professional-desk .field-grid,
 .professional-desk .engagement-fields,
@@ -1177,7 +1023,6 @@ textarea::placeholder {
 .professional-desk .form-cards {
   gap: 14px;
 }
-
 .professional-desk .file-picker {
   min-height: 42px;
   display: inline-flex;
@@ -1198,21 +1043,17 @@ textarea::placeholder {
   transition: border-color 140ms ease-out, background-color 140ms ease-out,
     transform 100ms var(--ease-out), box-shadow 160ms var(--ease-out);
 }
-
 .professional-desk .file-picker:hover {
   border-color: var(--brand-line);
   background: var(--brand-soft);
 }
-
 .professional-desk .file-picker:active {
   transform: scale(.985);
 }
-
 .professional-desk .file-picker:focus-within {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
-
 .professional-desk .file-picker input {
   width: 1px;
   height: 1px;
@@ -1224,16 +1065,13 @@ textarea::placeholder {
   white-space: nowrap;
   border: 0;
 }
-
 .professional-desk .file-picker svg {
   width: 17px;
   height: 17px;
 }
-
 .professional-desk .security-layout {
   align-items: start;
 }
-
 .professional-desk .dense-form-section,
 .professional-desk .form-step,
 .professional-desk .case-form,
@@ -1252,7 +1090,6 @@ textarea::placeholder {
   background: #fff;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .identity-band {
   gap: 18px;
   padding: 18px 20px;
@@ -1261,7 +1098,6 @@ textarea::placeholder {
   background: #f7faf9;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .identity-person > span,
 .professional-desk .case-owner-mark,
 .professional-desk .device-icon {
@@ -1269,13 +1105,11 @@ textarea::placeholder {
   color: var(--brand-strong);
   background: var(--brand-soft);
 }
-
 .professional-desk .sticky-submit {
   border-top-color: var(--line);
   background: rgba(250, 252, 251, .92);
   backdrop-filter: blur(18px) saturate(125%);
 }
-
 .professional-desk .protected-box,
 .professional-desk .privacy-panel,
 .professional-desk .unlock-panel,
@@ -1284,13 +1118,11 @@ textarea::placeholder {
   border-radius: 13px;
   background: #f5f9f8;
 }
-
 /* Marketing: actions are a work queue, not a repeated feature-card gallery. */
 .professional-desk .marketing-overview,
 .professional-desk .marketing-workboard {
   gap: 14px;
 }
-
 .professional-desk .marketing-workboard > button,
 .professional-desk .marketing-overview > button,
 .professional-desk .module-slot {
@@ -1304,7 +1136,6 @@ textarea::placeholder {
   transition: transform 150ms var(--ease-out), border-color 140ms ease-out,
     background-color 140ms ease-out, box-shadow 180ms var(--ease-out);
 }
-
 .professional-desk .marketing-workboard > button:hover,
 .professional-desk .marketing-overview > button:hover,
 .professional-desk .module-slot:hover {
@@ -1313,13 +1144,11 @@ textarea::placeholder {
   box-shadow: 0 12px 28px rgba(12, 40, 33, .07);
   transform: translateY(-2px);
 }
-
 .professional-desk .marketing-workboard > button:active,
 .professional-desk .marketing-overview > button:active,
 .professional-desk .module-slot:active {
   transform: translateY(0) scale(.988);
 }
-
 .professional-desk .marketing-workboard > button > svg,
 .professional-desk .marketing-overview > button > svg,
 .professional-desk .module-slot > svg {
@@ -1331,35 +1160,29 @@ textarea::placeholder {
   background: var(--brand-soft);
   stroke-width: 1.9;
 }
-
 .professional-desk .news-row {
   min-height: 70px;
   padding: 13px 15px;
 }
-
 .professional-desk .news-row.featured {
   min-height: 126px;
   background: var(--brand-faint);
 }
-
 .professional-desk .news-row h2,
 .professional-desk .news-row h3 {
   line-height: 1.4;
 }
-
 .professional-desk .banner-list article,
 .professional-desk .candidate-row,
 .professional-desk .saved-watches > article {
   border-color: var(--line);
   transition: background-color 130ms ease-out, box-shadow 130ms ease-out;
 }
-
 .professional-desk .banner-list article:hover,
 .professional-desk .candidate-row:hover,
 .professional-desk .saved-watches > article:hover {
   background: var(--desk-hover);
 }
-
 /* Archive: retain research density while increasing reading comfort. */
 .professional-desk .archive-v3 {
   --archive-ink: var(--ink);
@@ -1369,7 +1192,6 @@ textarea::placeholder {
   --archive-accent: var(--brand);
   --archive-deep: var(--brand-deep);
 }
-
 .professional-desk .archive-dataset-tabs {
   min-height: 52px;
   margin-bottom: 12px;
@@ -1379,7 +1201,6 @@ textarea::placeholder {
   background: #fff;
   box-shadow: var(--shadow-rest);
 }
-
 .professional-desk .archive-dataset-tabs button {
   min-height: 50px;
   padding: 0 17px;
@@ -1390,94 +1211,76 @@ textarea::placeholder {
   font-weight: 690;
   transition: color 130ms ease-out, background-color 150ms ease-out, box-shadow 160ms ease-out;
 }
-
 .professional-desk .archive-dataset-tabs button:hover {
   color: var(--ink);
   background: var(--desk-hover);
 }
-
 .professional-desk .archive-dataset-tabs button.active {
   color: #fff;
   background: var(--brand-deep);
   box-shadow: inset 0 -3px 0 #69cdb6;
 }
-
 .professional-desk .archive-site-filter,
 .professional-desk .archive-filter-bar {
   margin-bottom: 12px;
   border-radius: 14px;
 }
-
 .professional-desk .archive-site-filter > header,
 .professional-desk .archive-filter-bar > header {
   padding: 13px 16px;
   background: #fbfcfc;
   border-bottom: 1px solid var(--line);
 }
-
 .professional-desk .archive-site-filter h2,
 .professional-desk .archive-filter-bar h2 {
   font-size: 14px;
 }
-
 .professional-desk .archive-site-filter header p,
 .professional-desk .archive-filter-bar header p {
   margin-top: 4px;
   font-size: 12px;
 }
-
 .professional-desk .archive-site-options > label {
   min-height: 62px;
   padding: 10px 14px;
   border-color: var(--line);
   transition: background-color 130ms ease-out;
 }
-
 .professional-desk .archive-site-options > label:hover {
   background: var(--desk-hover);
 }
-
 .professional-desk .archive-site-options > label.checked {
   background: var(--brand-soft);
 }
-
 .professional-desk .archive-site-options b {
   font-size: 12.5px;
 }
-
 .professional-desk .archive-site-options small {
   font-size: 11px;
 }
-
 .professional-desk .archive-check-group {
   padding: 14px 15px;
   border-color: var(--line);
 }
-
 .professional-desk .archive-check-group legend {
   font-size: 12px;
 }
-
 .professional-desk .archive-check-group label {
   min-height: 31px;
   gap: 7px;
 }
-
 .professional-desk .archive-check-group label > span {
   font-size: 12px;
 }
-
 .professional-desk .archive-check-group label > small {
   font-size: 10.5px;
 }
-
 .professional-desk .archive-research-shell,
 .professional-desk .archive-v3 .archive-research-shell {
   min-height: 700px;
   overflow: hidden;
   border-radius: var(--radius-panel);
 }
-
 .professional-desk .archive-results-v2 > header,
 .professional-desk .archive-v3 .archive-results-v2 > header,
 .professional-desk .archive-document-head,
@@ -1486,7 +1289,6 @@ textarea::placeholder {
   background: #fbfcfc;
   border-bottom-color: var(--line);
 }
-
 .professional-desk .archive-result-list-v2 > button,
 .professional-desk .archive-v3 .archive-result-list-v2 > button {
   min-height: 184px;
@@ -1495,63 +1297,52 @@ textarea::placeholder {
   background: #fff;
   transition: background-color 130ms ease-out, box-shadow 140ms ease-out;
 }
-
 .professional-desk .archive-result-list-v2 > button:hover,
 .professional-desk .archive-v3 .archive-result-list-v2 > button:hover {
   background: var(--desk-hover);
 }
-
 .professional-desk .archive-result-list-v2 > button.selected,
 .professional-desk .archive-v3 .archive-result-list-v2 > button.selected {
   background: var(--brand-soft);
   box-shadow: inset 0 0 0 1px #88bdb1;
 }
-
 .professional-desk .archive-result-list-v2 h3,
 .professional-desk .archive-v3 .archive-result-list-v2 h3 {
   font-size: 15px;
   line-height: 1.42;
 }
-
 .professional-desk .archive-result-list-v2 p,
 .professional-desk .archive-v3 .archive-result-list-v2 p {
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.62;
 }
-
 .professional-desk .archive-document-head h2,
 .professional-desk .archive-v3 .archive-document-head h2 {
   font-size: 22px;
   line-height: 1.38;
   letter-spacing: -.028em;
 }
-
 .professional-desk .archive-essential-facts {
   padding: 18px 21px;
   background: var(--surface-2);
   border-color: var(--line);
 }
-
 .professional-desk .archive-essential-facts dl {
   border-color: var(--line);
 }
-
 .professional-desk .archive-essential-facts dl > div {
   min-height: 72px;
   padding: 11px 12px;
   border-color: var(--line);
 }
-
 .professional-desk .archive-essential-facts dt {
   font-size: 11px;
 }
-
 .professional-desk .archive-essential-facts dd {
   margin-top: 5px;
   font-size: 13px;
 }
-
 .professional-desk .archive-structured-summary,
 .professional-desk .archive-decision-reason,
 .professional-desk .archive-major-content,
@@ -1559,28 +1350,24 @@ textarea::placeholder {
   padding: 21px;
   border-color: var(--line);
 }
-
 .professional-desk .archive-structured-summary p,
 .professional-desk .archive-decision-reason .legal-copy {
   color: #354c46;
   font-size: 13.5px;
   line-height: 1.78;
 }
-
 .professional-desk .archive-major-content summary,
 .professional-desk .archive-detail-more > summary {
   min-height: 48px;
   color: #29483f;
   font-size: 12.5px;
 }
-
 .professional-desk .archive-major-content details p {
   color: #2f413d;
   font-family: "Noto Serif KR", "Nanum Myeongjo", Georgia, serif;
   font-size: 14px;
   line-height: 1.9;
 }
-
 .professional-desk .archive-source-evidence p {
   padding: 10px 11px;
   border-color: var(--line);
@@ -1588,13 +1375,11 @@ textarea::placeholder {
   font-size: 11.5px;
   line-height: 1.6;
 }
-
 .professional-desk .archive-pagination {
   min-height: 58px;
   border-color: var(--line);
   background: #fbfcfc;
 }
-
 /* Loading, empty and connection states */
 .professional-desk .skeleton-stack i,
 .professional-desk .ai-skeleton i,
@@ -1603,12 +1388,10 @@ textarea::placeholder {
   background: #e5ebe9;
   animation: chiyu-pulse 1.25s ease-in-out infinite alternate;
 }
-
 @keyframes chiyu-pulse {
   from { opacity: .56; }
   to { opacity: 1; }
 }
-
 .professional-desk .empty,
 .professional-desk .state-page,
 .professional-desk .archive-empty,
@@ -1622,7 +1405,6 @@ textarea::placeholder {
   color: var(--muted);
   background: #fafcfa;
 }
-
 .professional-desk .empty > svg,
 .professional-desk .state-page > svg {
   width: 30px;
@@ -1630,40 +1412,34 @@ textarea::placeholder {
   color: #78938c;
   stroke-width: 1.6;
 }
-
 .professional-desk .empty strong,
 .professional-desk .state-page h2 {
   color: var(--ink);
   font-size: 15px;
   font-weight: 720;
 }
-
 .boot,
 .connection-gate {
   color: var(--ink);
   background: var(--desk-bg);
 }
-
 .boot .brand-seal {
   width: 58px;
   height: 58px;
   border-radius: 17px;
   box-shadow: var(--shadow-raised);
 }
-
 .boot strong {
   margin-top: 16px;
   color: var(--ink-strong);
   font-size: 17px;
   font-weight: 740;
 }
-
 .boot span {
   margin-top: 5px;
   color: var(--muted);
   font-size: 13px;
 }
-
 .connection-gate > section {
   max-width: 560px;
   padding: 34px;
@@ -1672,7 +1448,6 @@ textarea::placeholder {
   background: #fff;
   box-shadow: var(--shadow-raised);
 }
-
 .connection-gate .gate-mark {
   width: 54px;
   height: 54px;
@@ -1680,12 +1455,10 @@ textarea::placeholder {
   color: var(--brand);
   background: var(--brand-soft);
 }
-
 .connection-gate h1 {
   font-size: 25px;
   letter-spacing: -.03em;
 }
-
 .connection-gate p,
 .connection-gate li,
 .connection-gate small {
@@ -1693,88 +1466,71 @@ textarea::placeholder {
   font-size: 13px;
   line-height: 1.65;
 }
-
 /* Responsive behavior follows content pressure, not device names. */
 @media (max-width: 1500px) {
   :root { --sidebar-width: 236px; }
-
   .professional-desk .content {
     padding-inline: 26px;
   }
-
   .professional-desk .nav-group button b {
     font-size: 12.5px;
   }
 }
-
 @media (max-width: 1180px) {
   :root { --sidebar-width: 224px; }
-
   .professional-desk .content {
     padding: 26px 22px 52px;
   }
-
   .professional-desk .topbar {
     padding-inline: 20px;
   }
-
   .professional-desk .page-title h1,
   .professional-desk .archive-page-head h1,
   .professional-desk .archive-v3 .archive-page-head h1 {
     font-size: 26px;
   }
-
   .professional-desk .home-grid,
   .professional-desk .marketing-workboard {
     gap: 12px;
   }
 }
-
 @media (max-width: 800px) {
   .professional-desk,
   .professional-desk.nav-folded {
     display: block;
   }
-
   .professional-desk .sidebar,
   .professional-desk.nav-folded .sidebar {
     width: 280px;
     box-shadow: 18px 0 46px rgba(6, 26, 21, .28);
   }
-
   .professional-desk.nav-folded .brand-text,
   .professional-desk.nav-folded .nav-group > span,
   .professional-desk.nav-folded .nav-group button b,
   .professional-desk.nav-folded .vault-state > div {
     display: block;
   }
-
   .professional-desk.nav-folded .brand {
     justify-content: flex-start;
     padding-inline: 16px 14px;
   }
-
   .professional-desk.nav-folded .sidebar nav {
     padding-inline: 10px;
   }
-
   .professional-desk.nav-folded .nav-group button {
     width: 100%;
     grid-template-columns: 22px minmax(0, 1fr) 8px;
     justify-items: stretch;
     padding-inline: 11px;
   }
-
   .professional-desk .topbar {
     height: 58px;
     padding-inline: 14px;
   }
-
   .professional-desk .content {
     min-height: calc(100vh - 58px);
     padding: 22px 14px 46px;
   }
-
   .professional-desk .page-title,
   .professional-desk .archive-page-head {
     align-items: flex-start;
@@ -1783,48 +1539,38 @@ textarea::placeholder {
     margin-bottom: 18px;
     padding-bottom: 16px;
   }
-
   .professional-desk .page-title h1,
   .professional-desk .archive-page-head h1,
   .professional-desk .archive-v3 .archive-page-head h1 {
     font-size: 24px;
   }
-
   .professional-desk .page-title p,
   .professional-desk .archive-page-head p {
     font-size: 13px;
   }
-
   .professional-desk .page-actions {
     width: 100%;
     flex-wrap: wrap;
   }
-
   .professional-desk .page-actions .button {
     flex: 1 1 auto;
   }
-
   .professional-desk .button {
     min-height: 44px;
   }
-
   .professional-desk input:not([type="checkbox"]):not([type="radio"]),
   .professional-desk select {
     min-height: 44px;
   }
-
   .professional-desk .role-switch {
     margin-right: 8px;
   }
-
   .professional-desk .profile {
     padding-left: 9px;
   }
-
   .professional-desk .version-bar {
     padding-inline: 14px;
   }
-
   .professional-desk .metric-strip > div,
   .professional-desk .marketing-metrics > div,
   .professional-desk .security-summary > div,
@@ -1832,20 +1578,17 @@ textarea::placeholder {
   .professional-desk .archive-healthline > div {
     padding: 15px;
   }
-
   .professional-desk .archive-site-filter,
   .professional-desk .archive-filter-bar,
   .professional-desk .archive-research-shell,
   .professional-desk .archive-v3 .archive-research-shell {
     border-radius: 13px;
   }
-
   .professional-desk .archive-result-list-v2 > button,
   .professional-desk .archive-v3 .archive-result-list-v2 > button {
     min-height: 0;
   }
 }
-
 @media (max-width: 440px) {
   .professional-desk .connection span,
   .professional-desk .connection b,
@@ -1855,25 +1598,20 @@ textarea::placeholder {
   .professional-desk .version-bar span:nth-child(3) {
     display: none;
   }
-
   .professional-desk .topbar {
     gap: 8px;
   }
-
   .professional-desk .profile {
     margin-left: auto;
   }
-
   .professional-desk .page-title h1,
   .professional-desk .archive-page-head h1,
   .professional-desk .archive-v3 .archive-page-head h1 {
     font-size: 22px;
   }
-
   .professional-desk .notice {
     align-items: flex-start;
   }
-
   .professional-desk .segmented,
   .professional-desk .tabs,
   .professional-desk .integrated-tabs,
@@ -1881,7 +1619,6 @@ textarea::placeholder {
     max-width: 100%;
     overflow-x: auto;
   }
-
   .professional-desk .segmented button,
   .professional-desk .tabs button,
   .professional-desk .integrated-tabs button,
@@ -1889,13 +1626,11 @@ textarea::placeholder {
     flex: 0 0 auto;
     white-space: nowrap;
   }
-
   .connection-gate > section {
     margin: 14px;
     padding: 24px 20px;
   }
 }
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -1906,7 +1641,6 @@ textarea::placeholder {
     transition-duration: .01ms !important;
   }
 }
-
 @media (prefers-reduced-transparency: reduce) {
   .professional-desk .topbar,
   .professional-desk .sticky-submit {
@@ -1914,7 +1648,6 @@ textarea::placeholder {
     backdrop-filter: none;
   }
 }
-
 @media (prefers-contrast: more) {
   :root {
     --line: #99aaa4;
@@ -1922,18 +1655,15 @@ textarea::placeholder {
     --muted: #344a43;
     --subtle: #41564f;
   }
-
   .professional-desk .topbar,
   .professional-desk .sticky-submit {
     background: #fff;
     backdrop-filter: none;
   }
-
   .professional-desk .sidebar {
     border-right-color: #718981;
   }
 }
-
 .professional-desk .record-delete-dialog {
   width: min(480px, calc(100vw - 32px));
   padding: 0;
@@ -1944,7 +1674,6 @@ textarea::placeholder {
   background: #fff;
   box-shadow: 0 24px 70px rgba(25, 38, 35, .24);
 }
-
 .professional-desk .record-delete-dialog::backdrop { background: rgba(21, 35, 32, .46); }
 .professional-desk .record-delete-dialog > header { display: grid; grid-template-columns: 42px minmax(0, 1fr) 34px; gap: 13px; align-items: start; padding: 22px; border-bottom: 1px solid var(--line); }
 .professional-desk .record-delete-dialog > header > span { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 9px; color: var(--danger); background: var(--danger-soft); }
@@ -1957,13 +1686,11 @@ textarea::placeholder {
 .professional-desk .record-delete-body small { color: var(--muted); font-size: 11px; }
 .professional-desk .record-delete-body p { margin: 4px 0 0; padding: 10px; border-radius: 6px; color: var(--danger); background: var(--danger-soft); font-size: 12px; }
 .professional-desk .record-delete-dialog > footer { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--line); background: var(--surface-2); }
-
 .professional-desk .record-edit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .professional-desk .record-edit-form { padding: 19px; }
 .professional-desk .record-edit-form .form-footer { margin-top: 18px; padding: 14px 0 0; }
 .professional-desk .record-edit-note { margin-top: 8px; color: var(--muted); font-size: 11px; }
 .professional-desk .case-record-editor { margin-bottom: 14px; }
-
 /* 근속 검색에서 대표 근무기간과 다른 후보가 걸렸을 때 실제 일치값을 함께 보인다 */
 .archive-result-facts .archive-matched-tenure {
   display: block;
@@ -1973,7 +1700,6 @@ textarea::placeholder {
   font-weight: 600;
   color: var(--accent-strong, #1d4ed8);
 }
-
 /* 2026-09-03 신규 업무 화면
    App.tsx에 추가된 화면은 기존 컴포넌트 문법을 그대로 사용하되, 화면별 배치와
    상태 규칙이 반드시 있어야 한다. 이 층은 기본 HTML fieldset/button으로
@@ -1989,45 +1715,9 @@ textarea::placeholder {
   filter: brightness(0) invert(1);
   opacity: .96;
 }
-
 .professional-desk .brand > .brand-seal { display: none; }
 .professional-desk.nav-folded .brand-logo { display: none; }
 .professional-desk.nav-folded .brand > .brand-seal { display: block; }
-
-/* AI 질문 */
-.professional-desk .ai-ask-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  margin-bottom: 14px;
-  padding: 14px;
-}
-
-.professional-desk .ai-ask-form input {
-  width: 100%;
-  min-width: 0;
-}
-
-.professional-desk .ai-answer { overflow: hidden; }
-.professional-desk .ai-answer > .notice { margin: 0 18px 18px; }
-.professional-desk .ai-scope {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-bottom: 1px solid var(--line);
-}
-
-.professional-desk .ai-scope > div {
-  min-width: 0;
-  padding: 16px 18px;
-  border-right: 1px solid var(--line);
-}
-
-.professional-desk .ai-scope > div:last-child { border-right: 0; }
-.professional-desk .ai-scope span,
-.professional-desk .ai-scope strong { display: block; }
-.professional-desk .ai-scope span { color: var(--muted); font-size: 11px; }
-.professional-desk .ai-scope strong { margin-top: 6px; font-size: 13px; line-height: 1.5; }
-
 /* 사건 원장 안의 엑셀 삽입·추출 */
 .professional-desk .case-workbook {
   overflow: hidden;
@@ -2036,7 +1726,6 @@ textarea::placeholder {
   border-radius: 0;
   background: var(--surface);
 }
-
 .professional-desk .case-workbook-head {
   min-height: 72px;
   display: flex;
@@ -2045,14 +1734,12 @@ textarea::placeholder {
   gap: 16px;
   padding: 14px 16px;
 }
-
 .professional-desk .case-workbook-head h2 { font-size: 14px; }
 .professional-desk .case-workbook-head p {
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 11px;
 }
-
 .professional-desk .case-workbook-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .professional-desk .case-workbook > .notice { margin: 0 16px 14px; }
 .professional-desk .case-workbook-body {
@@ -2064,7 +1751,6 @@ textarea::placeholder {
   border-top: 1px solid var(--line);
   background: var(--surface-2);
 }
-
 .professional-desk .case-workbook-body .case-select { width: min(430px, 100%); }
 .professional-desk .case-workbook-note {
   flex: 1 1 300px;
@@ -2073,7 +1759,6 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.55;
 }
-
 .professional-desk .workbook-preview {
   flex: 1 0 100%;
   display: grid;
@@ -2081,7 +1766,6 @@ textarea::placeholder {
   min-width: 0;
   margin-top: 4px;
 }
-
 .professional-desk .workbook-preview-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2090,32 +1774,27 @@ textarea::placeholder {
   border-radius: 7px;
   background: var(--surface);
 }
-
 .professional-desk .workbook-preview-summary > div {
   padding: 11px 13px;
   border-right: 1px solid var(--line);
 }
-
 .professional-desk .workbook-preview-summary > div:last-child { border-right: 0; }
 .professional-desk .workbook-preview-summary span,
 .professional-desk .workbook-preview-summary b { display: block; }
 .professional-desk .workbook-preview-summary span { color: var(--muted); font-size: 10px; }
 .professional-desk .workbook-preview-summary b { margin-top: 4px; font-size: 17px; }
 .professional-desk .workbook-preview-summary .attention { color: var(--warning); background: var(--warning-soft); }
-
 .professional-desk .workbook-sheets {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 8px;
 }
-
 .professional-desk .workbook-sheets article {
   padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--surface);
 }
-
 .professional-desk .workbook-sheets header { display: flex; justify-content: space-between; gap: 10px; }
 .professional-desk .workbook-sheets strong { font-size: 12px; }
 .professional-desk .workbook-sheets header span { color: var(--muted); font-size: 10px; }
@@ -2123,14 +1802,12 @@ textarea::placeholder {
 .professional-desk .workbook-unmatched { margin: 8px 0 0; font-size: 11px; line-height: 1.5; }
 .professional-desk .workbook-matched { color: var(--success); }
 .professional-desk .workbook-unmatched { color: var(--warning); }
-
 .professional-desk .workbook-rows {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--surface);
 }
-
 .professional-desk .workbook-rows > header {
   display: flex;
   align-items: baseline;
@@ -2139,7 +1816,6 @@ textarea::placeholder {
   padding: 11px 13px;
   border-bottom: 1px solid var(--line);
 }
-
 .professional-desk .workbook-rows > header strong { font-size: 12px; }
 .professional-desk .workbook-rows > header span { color: var(--muted); font-size: 10px; }
 .professional-desk .workbook-row-scroll { max-height: 340px; overflow: auto; }
@@ -2151,13 +1827,11 @@ textarea::placeholder {
   padding: 0;
   accent-color: var(--brand);
 }
-
 /* 설정: 사건 양식과 사용자·프로그램 */
 .professional-desk .access-panel {
   margin-bottom: 14px;
   overflow: hidden;
 }
-
 .professional-desk .access-panel > header {
   min-height: 66px;
   display: flex;
@@ -2167,24 +1841,20 @@ textarea::placeholder {
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
-
 .professional-desk .access-panel > header > svg {
   width: 20px;
   height: 20px;
   color: var(--brand);
 }
-
 .professional-desk .access-panel > header > div {
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 9px;
 }
-
 .professional-desk .access-panel > header h2 { font-size: 15px; }
 .professional-desk .access-panel > .notice { margin: 14px 16px 0; }
 .professional-desk .access-empty { margin: 0; padding: 24px 17px; color: var(--muted); font-size: 12px; }
-
 .professional-desk .access-block { min-width: 0; overflow-x: auto; }
 .professional-desk .access-block + .access-block { border-top: 1px solid var(--line); }
 .professional-desk .access-block-head {
@@ -2195,7 +1865,6 @@ textarea::placeholder {
   gap: 16px;
   padding: 13px 17px;
 }
-
 .professional-desk .access-block-head h3 { font-size: 13px; }
 .professional-desk .access-block-head p {
   margin: 4px 0 0;
@@ -2203,7 +1872,6 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.5;
 }
-
 .professional-desk .template-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .professional-desk .template-picker {
   display: grid;
@@ -2212,7 +1880,6 @@ textarea::placeholder {
   padding: 0 17px 16px;
   background: var(--surface);
 }
-
 .professional-desk .template-picker > button {
   min-width: 0;
   min-height: 64px;
@@ -2224,21 +1891,18 @@ textarea::placeholder {
   background: var(--surface);
   text-align: left;
 }
-
 .professional-desk .template-picker > button:hover { background: var(--desk-hover); }
 .professional-desk .template-picker > button.active {
   color: var(--brand-strong);
   background: var(--brand-soft);
   box-shadow: inset 0 0 0 1px var(--brand-line);
 }
-
 .professional-desk .template-picker strong,
 .professional-desk .template-picker small,
 .professional-desk .template-picker em { display: block; }
 .professional-desk .template-picker strong { font-size: 12px; }
 .professional-desk .template-picker small { margin-top: 4px; color: var(--muted); font-size: 10px; }
 .professional-desk .template-picker em { margin-top: 5px; color: var(--brand); font-size: 10px; font-style: normal; font-weight: 700; }
-
 .professional-desk .access-add-form {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
@@ -2248,7 +1912,6 @@ textarea::placeholder {
   border-top: 1px solid var(--line);
   background: var(--surface-2);
 }
-
 .professional-desk .access-add-form label > span {
   display: block;
   margin-bottom: 6px;
@@ -2256,16 +1919,13 @@ textarea::placeholder {
   font-size: 11px;
   font-weight: 700;
 }
-
 .professional-desk .access-add-form input,
 .professional-desk .access-add-form select { width: 100%; }
-
 .professional-desk .access-table {
   min-width: 820px;
   table-layout: fixed;
   border-top: 1px solid var(--line);
 }
-
 .professional-desk .access-table th { height: 36px; font-size: 10px; }
 .professional-desk .access-table td { height: 48px; padding: 8px 12px; font-size: 11px; }
 .professional-desk .access-table td strong,
@@ -2273,7 +1933,6 @@ textarea::placeholder {
 .professional-desk .access-table td small { margin-top: 3px; color: var(--muted); font-size: 10px; line-height: 1.4; }
 .professional-desk .access-table tr.template-hidden { color: var(--subtle); background: var(--surface-2); }
 .professional-desk .access-table tr.access-pending { background: var(--warning-soft); }
-
 .professional-desk .template-table th:nth-child(1) { width: 72px; }
 .professional-desk .template-table th:nth-child(2) { width: 260px; }
 .professional-desk .template-table th:nth-child(3) { width: 160px; }
@@ -2281,7 +1940,6 @@ textarea::placeholder {
 .professional-desk .template-table th:nth-child(5) { width: 100px; }
 .professional-desk .template-table input,
 .professional-desk .template-table select { width: 100%; min-width: 0; }
-
 .professional-desk .template-order { display: flex; gap: 4px; }
 .professional-desk .template-order > button {
   width: 25px;
@@ -2293,7 +1951,6 @@ textarea::placeholder {
   background: var(--surface);
   font-size: 12px;
 }
-
 .professional-desk .template-order > button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
 .professional-desk .template-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
 .professional-desk .template-toggle input {
@@ -2303,7 +1960,6 @@ textarea::placeholder {
   padding: 0;
   accent-color: var(--brand);
 }
-
 .professional-desk .access-note {
   margin: 0;
   padding: 10px 17px;
@@ -2313,7 +1969,6 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.55;
 }
-
 .professional-desk .access-role,
 .professional-desk .access-device-status,
 .professional-desk .access-locked {
@@ -2329,12 +1984,10 @@ textarea::placeholder {
   font-weight: 700;
   white-space: nowrap;
 }
-
 .professional-desk .access-role-owner,
 .professional-desk .access-device-allowed { color: var(--success); background: var(--success-soft); }
 .professional-desk .access-device-pending { color: var(--warning); background: var(--warning-soft); }
 .professional-desk .access-device-blocked { color: var(--danger); background: var(--danger-soft); }
-
 .professional-desk .access-device-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .professional-desk .access-device-actions > button,
 .professional-desk .access-danger {
@@ -2350,12 +2003,10 @@ textarea::placeholder {
   font-weight: 700;
   white-space: nowrap;
 }
-
 .professional-desk .access-device-actions > button svg,
 .professional-desk .access-danger svg { width: 12px; height: 12px; }
 .professional-desk .access-danger { color: var(--danger); border-color: #ddb8b4; }
 .professional-desk .access-danger:hover:not(:disabled) { background: var(--danger-soft); }
-
 /* 마케팅 내비게이션·콘솔·API 설정 */
 .professional-desk .marketing-topbar { gap: 14px; }
 .professional-desk .marketing-page-title { display: flex; align-items: center; gap: 8px; }
@@ -2376,7 +2027,6 @@ textarea::placeholder {
   font-weight: 700;
   white-space: nowrap;
 }
-
 .professional-desk .marketing-topbar-actions > button svg { width: 14px; height: 14px; }
 .professional-desk .marketing-topbar-actions > button:hover { color: var(--ink); background: var(--surface-2); }
 .professional-desk .marketing-topbar-actions > button.active {
@@ -2384,7 +2034,6 @@ textarea::placeholder {
   color: var(--brand-strong);
   background: var(--brand-soft);
 }
-
 .professional-desk .workspace > .content.marketing-content-console,
 .professional-desk .workspace > .content.marketing-content-report {
   max-width: none;
@@ -2393,13 +2042,11 @@ textarea::placeholder {
   padding: 0;
   overflow: hidden;
 }
-
 .professional-desk .marketing-content-console .marketing-console-page,
 .professional-desk .marketing-content-report .marketing-console-page {
   height: 100%;
   min-height: 0;
 }
-
 .professional-desk .marketing-content-console .marketing-frame-shell,
 .professional-desk .marketing-content-report .marketing-frame-shell {
   height: 100%;
@@ -2407,7 +2054,6 @@ textarea::placeholder {
   border: 0;
   border-radius: 0;
 }
-
 .professional-desk .marketing-console-page { min-height: 100%; }
 .professional-desk .marketing-frame-shell {
   height: calc(100vh - var(--topbar) - var(--statusbar) - 40px);
@@ -2417,7 +2063,6 @@ textarea::placeholder {
   border-radius: 8px;
   background: var(--surface);
 }
-
 .professional-desk .marketing-console-frame { width: 100%; height: 100%; display: block; border: 0; }
 .professional-desk .marketing-frame-wait {
   height: 100%;
@@ -2428,18 +2073,15 @@ textarea::placeholder {
   padding: 28px;
   text-align: center;
 }
-
 .professional-desk .marketing-frame-wait > svg { color: var(--brand); }
 .professional-desk .marketing-frame-wait strong { font-size: 14px; }
 .professional-desk .marketing-frame-wait p { max-width: 54ch; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
-
 .professional-desk .marketing-settings-page {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
 }
-
 .professional-desk .marketing-settings-page > header {
   display: grid;
   grid-template-columns: minmax(280px, 1fr) minmax(460px, .9fr);
@@ -2448,7 +2090,6 @@ textarea::placeholder {
   padding: 18px 20px;
   border-bottom: 1px solid var(--line);
 }
-
 .professional-desk .marketing-settings-page > header > div:first-child > span {
   display: block;
   margin-bottom: 5px;
@@ -2457,7 +2098,6 @@ textarea::placeholder {
   font-weight: 700;
   letter-spacing: 0;
 }
-
 .professional-desk .marketing-settings-page h2 { font-size: 17px; }
 .professional-desk .marketing-settings-page > header > div:first-child > p {
   margin: 6px 0 0;
@@ -2465,27 +2105,23 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.55;
 }
-
 .professional-desk .marketing-connection-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border: 1px solid var(--line);
 }
-
 .professional-desk .marketing-connection-cards > p {
   min-width: 0;
   margin: 0;
   padding: 10px 12px;
   border-right: 1px solid var(--line);
 }
-
 .professional-desk .marketing-connection-cards > p:last-child { border-right: 0; }
 .professional-desk .marketing-connection-cards b,
 .professional-desk .marketing-connection-cards span { display: block; }
 .professional-desk .marketing-connection-cards b { font-size: 11px; }
 .professional-desk .marketing-connection-cards span { margin-top: 3px; color: var(--muted); font-size: 10px; }
 .professional-desk .marketing-connection-cards > p.ready b { color: var(--success); }
-
 .professional-desk .marketing-settings-message {
   margin: 14px 20px 0;
   padding: 10px 12px;
@@ -2496,7 +2132,6 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.55;
 }
-
 .professional-desk .marketing-settings-form { padding: 0 20px 18px; }
 .professional-desk .marketing-settings-form fieldset {
   min-width: 0;
@@ -2505,7 +2140,6 @@ textarea::placeholder {
   border: 0;
   border-bottom: 1px solid var(--line);
 }
-
 .professional-desk .marketing-settings-form legend {
   width: 100%;
   padding: 0 0 11px;
@@ -2513,13 +2147,11 @@ textarea::placeholder {
   font-size: 12px;
   font-weight: 700;
 }
-
 .professional-desk .marketing-settings-form fieldset > div {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
-
 .professional-desk .marketing-settings-form label { min-width: 0; }
 .professional-desk .marketing-settings-form label > span {
   display: flex;
@@ -2531,14 +2163,12 @@ textarea::placeholder {
   font-size: 11px;
   font-weight: 700;
 }
-
 .professional-desk .marketing-settings-form label small {
   color: var(--brand);
   font-size: 9px;
   font-weight: 700;
   white-space: nowrap;
 }
-
 .professional-desk .marketing-settings-form input { width: 100%; }
 .professional-desk .marketing-settings-form > footer {
   display: grid;
@@ -2547,23 +2177,15 @@ textarea::placeholder {
   gap: 7px;
   padding-top: 16px;
 }
-
 @media (max-width: 1180px) {
   .professional-desk .marketing-settings-page > header { grid-template-columns: 1fr; }
   .professional-desk .marketing-settings-form fieldset > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .professional-desk .access-add-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .professional-desk .access-add-form > .button { justify-self: start; }
 }
-
 @media (max-width: 820px) {
   .professional-desk.nav-folded .brand-logo { display: block; }
   .professional-desk.nav-folded .brand > .brand-seal { display: none; }
-  .professional-desk .ai-ask-form,
-  .professional-desk .ai-scope,
-  .professional-desk .marketing-settings-form fieldset > div,
-  .professional-desk .access-add-form { grid-template-columns: 1fr; }
-  .professional-desk .ai-scope > div { border-right: 0; border-bottom: 1px solid var(--line); }
-  .professional-desk .ai-scope > div:last-child { border-bottom: 0; }
   .professional-desk .case-workbook-head,
   .professional-desk .access-block-head { align-items: flex-start; flex-direction: column; }
   .professional-desk .workbook-preview-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2579,7 +2201,6 @@ textarea::placeholder {
   .professional-desk .marketing-settings-form > footer > span { display: none; }
   .professional-desk .marketing-settings-form > footer .button { width: 100%; }
 }
-
 /* AI 연결 — 명령 한 줄로 노무사님 Claude 계정에 로그인하는 자리 */
 .professional-desk .ai-connect {
   display: grid;
@@ -2590,7 +2211,6 @@ textarea::placeholder {
   border-radius: 8px;
   background: var(--surface);
 }
-
 .professional-desk .ai-connect > header {
   display: grid;
   grid-template-columns: minmax(280px, 1fr) minmax(200px, auto);
@@ -2599,7 +2219,6 @@ textarea::placeholder {
   padding: 18px 20px;
   border-bottom: 1px solid var(--line);
 }
-
 .professional-desk .ai-connect > header > div > span {
   display: block;
   margin-bottom: 5px;
@@ -2607,7 +2226,6 @@ textarea::placeholder {
   font-size: 10px;
   font-weight: 700;
 }
-
 .professional-desk .ai-connect h2 { margin: 0; font-size: 17px; }
 .professional-desk .ai-connect > header p {
   margin: 6px 0 0;
@@ -2615,7 +2233,6 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.55;
 }
-
 .professional-desk .ai-connect-badge {
   display: grid;
   gap: 3px;
@@ -2628,7 +2245,6 @@ textarea::placeholder {
 .professional-desk .ai-connect-badge.ready { border-color: var(--brand); background: var(--brand-soft); }
 .professional-desk .ai-connect-badge b { font-size: 13px; }
 .professional-desk .ai-connect-badge span { color: var(--muted); font-size: 11px; }
-
 .professional-desk .ai-connect-log {
   overflow-y: auto;
   padding: 16px 20px;
@@ -2640,7 +2256,6 @@ textarea::placeholder {
 .professional-desk .ai-line-in b { color: var(--ink); font-weight: 700; }
 .professional-desk .ai-line-err { color: var(--warning, #bc6659); }
 .professional-desk .ai-line svg { width: 12px; margin-right: 6px; vertical-align: -2px; }
-
 .professional-desk .ai-connect-input {
   display: flex;
   align-items: center;
@@ -2659,16 +2274,13 @@ textarea::placeholder {
   color: var(--ink);
   font-size: 12px;
 }
-
 .professional-desk .ai-connect-help {
   padding: 10px 20px 14px;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.55;
 }
-
 .professional-desk .ai-connect { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto; }
-
 .professional-desk .ai-connect-actions {
   display: flex;
   align-items: center;
@@ -2677,7 +2289,6 @@ textarea::placeholder {
   border-bottom: 1px solid var(--line);
 }
 .professional-desk .ai-connect-spacer { flex: 1; }
-
 .professional-desk .ai-connect-path {
   margin: 0;
   padding: 9px 20px;
@@ -2687,10 +2298,8 @@ textarea::placeholder {
   word-break: break-all;
 }
 .professional-desk .ai-connect-path b { margin-right: 8px; color: var(--brand); }
-
 .professional-desk .ai-connect-empty { padding: 28px 0; color: var(--muted); text-align: center; }
 .professional-desk .ai-connect-empty p { margin: 0; font-size: 12px; }
-
 .professional-desk .ai-line { margin: 0 0 10px; white-space: pre-wrap; }
 .professional-desk .ai-line-user {
   margin-left: auto;
@@ -2703,7 +2312,6 @@ textarea::placeholder {
 .professional-desk .ai-line-user b { font-weight: 600; }
 .professional-desk .ai-line-ai { max-width: 84%; color: var(--ink); line-height: 1.7; }
 .professional-desk .ai-line-note { color: var(--muted); font-size: 11px; }
-
 .professional-desk .ai-connect-quick {
   display: flex;
   flex-wrap: wrap;
@@ -2722,6 +2330,4 @@ textarea::placeholder {
 }
 .professional-desk .ai-connect-quick button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
 .professional-desk .ai-connect-quick button:disabled { opacity: .5; cursor: default; }
-
 .professional-desk .ai-connect-input input:disabled { background: #f4f6f5; color: var(--subtle); }
-
