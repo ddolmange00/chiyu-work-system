@@ -630,7 +630,6 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .table-scroll { max-height: none; overflow-x: auto; overflow-y: hidden; }
   .global-search kbd { display: none; }
   .page-header, .section-heading { padding: 1.25rem; }
-  #today-view { padding: 1.25rem 1.25rem 2rem; }
   .page-actions { display: none; }
   .subtabs { padding-inline: 1.25rem; }
   .context-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; padding: 0.5rem 0.75rem; font-size: 0.875rem; }
@@ -716,7 +715,11 @@ body.embedded .command-bar {
 body.embedded .global-search { min-height: 2.375rem; }
 body.embedded .global-search input { font-size: 0.875rem; }
 body.embedded .global-search kbd { font-size: 0.75rem; }
-body.embedded .command-meta { gap: 0.625rem; font-size: 0.75rem; }
+/* display 를 여기서 못박는다. 비임베드용 82rem(1312px) 규칙이 임베드에도 걸려
+   1249~1312px 구간에서만 기준 시각이 사라졌고, 그 칸이 비자 4열 그리드의 셋째
+   칸(minmax(12rem,1fr))을 「분석 실행」이 차지해 버튼이 오른쪽 끝까지 늘어났다.
+   임베드는 자기 분기(78rem)에서만 감춘다 — 그 규칙은 아래에 있어 순서로 이긴다. */
+body.embedded .command-meta { display: flex; gap: 0.625rem; font-size: 0.75rem; }
 body.embedded .button { min-height: 2.375rem; padding-inline: 0.875rem; }
 body.embedded .icon-button { width: 2.375rem; height: 2.375rem; }
 body.embedded .workspace { min-height: 0; flex: 1; overflow: hidden; }
@@ -787,18 +790,6 @@ body.embedded .signal-block { margin: 0.875rem 0; }
 body.embedded .signal { margin: 0.35rem 0; }
 body.embedded .reason-list li { padding-block: 0.5rem; }
 
-/* 오늘 탭도 셸 압축(본문 0.875rem)을 따라간다 — 안 하면 좁은 크롬 위에 데스크톱 크기 카드가 얹힌다 */
-body.embedded #today-view { padding: 1rem 1rem 1.5rem; }
-body.embedded .today-demo { margin-bottom: 0.75rem; padding: 0.5rem 0.75rem; font-size: 0.75rem; }
-body.embedded .today-line { margin-bottom: 1rem; padding: 0.75rem 0.875rem; font-size: 0.8125rem; }
-body.embedded .today-head { margin: 1rem 0 0.5rem; font-size: 0.8125rem; }
-body.embedded .dcard { padding: 0.75rem 0.875rem; }
-body.embedded .dcard h4 { font-size: 0.875rem; }
-body.embedded .dcard p { font-size: 0.8125rem; }
-body.embedded .dcard-opt, body.embedded .dcard-ask { min-height: 2.375rem; }
-body.embedded .dcard-opt { padding-inline: 0.75rem; font-size: 0.75rem; }
-body.embedded .today-none { padding: 1.25rem; }
-body.embedded .today-dl { padding: 0.75rem 0.875rem; font-size: 0.75rem; }
 
 body.embedded #knowledge-view.view.active { display: flex; flex-direction: column; overflow: hidden; }
 body.embedded #knowledge-view .section-heading { min-height: 3.5rem; flex: 0 0 auto; align-items: center; padding: 0.55rem 1rem; }
@@ -868,113 +859,299 @@ body.embedded .knowledge-queue-card footer i { width: 0.4375rem; height: 0.4375r
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
 }
 
-/* 오늘 — 결정할 것만. 차트도 마케팅 용어도 넣지 않는다 */
-/* 다른 탭은 page-header·section-heading 이 2rem 거터를 주는데 오늘 탭에는 그 경로가 없어
-   본문이 워크스페이스 끝에 붙고 마지막 줄이 상태바에 맞닿는다 */
-#today-view { padding: 1.5rem 2rem 2.5rem; }
-#today-view > * { max-width: 60rem; }
-.today-demo {
-  margin: 0 0 1.125rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--warning);
-  border-radius: 0.375rem;
-  background: var(--warning-soft);
-  color: oklch(0.42 0.1 78);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  line-height: 1.6;
+/* 오늘 — 결정할 것만. 차트도 마케팅 용어도 넣지 않는다.
+
+   폭 계약(실측): 이 콘솔은 호스트 앱 안 iframe 이다. 창 최소폭이 1180px 이고
+   (src/main/index.ts BrowserWindow minWidth) 사이드바가 224~236px, 접으면 56px 이라
+   iframe 실폭은 945~1704px 다. 즉 두 칸 배치는 어느 창 크기에서도 선다.
+   상한을 두는 이유는 반대쪽이다 — 1704px 짜리 한 줄은 눈이 되돌아올 자리를 잃는다. */
+#today-view { padding: 1.25rem 1.25rem 2rem; }
+.today-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  gap: 1rem;
+  align-items: start;
+  max-width: 64rem;
 }
+.today-grid > * { min-width: 0; }
+/* 화면이 1024×768 처럼 작아 창을 그 폭까지밖에 못 키우는 경우에만 발동한다.
+   근거 칸을 지우지 않고 본문 아래로 내린다 — 판정 근거가 화면에서 사라지면
+   「왜 이걸 권하나」에 답할 수 없다. */
+@media (max-width: 55rem) {
+  .today-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 자료 상태 띠 — 이게 연습용인지 실제인지, 언제 것인지를 한 자리에서 말한다.
+   예전에는 데모 경고가 맨 위, 기준 시각이 맨 아래로 갈라져 있어 끝까지 내려가야
+   언제 것인지 알 수 있었다. */
+.stamp-band {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: -1.25rem -1.25rem 1rem;
+  padding: 0.625rem 1.25rem;
+  border-bottom: 1px solid var(--rule);
+  background: var(--bg);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.stamp-band[data-mode="demo"] {
+  padding-left: 1.0625rem;
+  border-bottom-color: var(--warning);
+  border-left: 0.1875rem solid var(--warning);
+  background: var(--warning-soft);
+  color: oklch(0.4 0.1 78);
+  font-weight: 700;
+}
+/* 로딩 중에는 글자를 바꿔 가며 깜빡이지 않는다. 높이만 잡아 둔다. */
+.stamp-band[data-mode="loading"] { color: transparent; }
+.stamp-band-text { flex: 1; margin: 0; word-break: keep-all; }
+.stamp-band-tail { display: flex; flex: 0 0 auto; align-items: baseline; gap: 0.75rem; }
+.stamp-band-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.stamp-band[data-mode="demo"] .stamp-band-time { color: inherit; }
+.stamp-band-go {
+  min-height: 1.75rem;
+  padding: 0 0.625rem;
+  border: 1px solid currentcolor;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.stamp-band-go:hover { background: oklch(1 0 0 / 0.6); }
+
+/* 지금 자리 — 엔진 문장 원문 */
 .today-line {
-  margin: 0 0 1.5rem;
-  padding: 1rem 1.125rem;
+  margin: 0 0 1.25rem;
+  padding: 0.875rem 1rem;
   border: 1px solid var(--rule);
   border-radius: 0.5rem;
   background: white;
   font-size: 0.875rem;
   line-height: 1.75;
+  word-break: keep-all;
 }
-.today-head { margin: 1.625rem 0 0.75rem; font-size: 0.875rem; color: var(--muted); }
+.today-line[data-fall="1"] { border-left: 0.1875rem solid var(--warning); }
+.today-deck-head { margin: 0 0 0.625rem; color: var(--muted); font-size: 0.8125rem; font-weight: 700; }
 .today-cards { display: grid; gap: 0.75rem; }
 
+/* 결정 카드 */
 .dcard {
-  padding: 1.125rem 1.25rem;
+  padding: 1rem 1.125rem;
   border: 1px solid var(--rule);
   border-left: 0.1875rem solid var(--green-dark);
   border-radius: 0.5rem;
   background: white;
 }
-.dcard.auto { border-left-color: var(--warning); }
-.dcard h4 { margin: 0 0 0.5rem; font-size: 0.96875rem; line-height: 1.45; }
-.dcard p { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.84375rem; line-height: 1.7; }
-/* !important 대신 선택자를 한 단계 올려 .dcard p 를 이긴다 — 카드 문단 스타일을 조정할 때 조용히 무시되지 않게 */
-.dcard p.dcard-eg { margin-top: -0.375rem; font-size: 0.78125rem; }
+/* 이미 처리된 카드는 «고를 것» 이 아니다. 경고색을 쓰면 바로 위 연습용 띠와
+   같은 색이 되어 「믿지 마라」로 읽힌다 — 중립색으로 물러앉힌다. */
+.dcard[data-auto="1"] { border-left-color: var(--rule); }
+.dcard-head { display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.5rem; }
+.dcard-no {
+  flex: 0 0 auto;
+  min-width: 1.25rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dcard-head h4 { margin: 0; font-size: 0.9375rem; line-height: 1.5; word-break: keep-all; }
+.dcard-detail { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.84375rem; line-height: 1.7; word-break: keep-all; }
+.dcard-auto-note { margin: 0 0 0.5rem; color: var(--muted); font-size: 0.8125rem; }
+
 .dcard-opts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.625rem; }
 .dcard-opt {
   display: inline-flex;
-  align-items: center;
+  /* 내용 폭으로 선다. 1 1 로 늘리면 「목록 보기」 같은 짧은 칸이 한 줄을 다 먹어
+     길이가 곧 중요도로 읽힌다. */
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
   min-height: 2.75rem;
-  padding: 0 1rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.875rem;
   border: 1px solid var(--green-dark);
   border-radius: 0.375rem;
   background: transparent;
   color: var(--green-dark);
-  font-size: 0.875rem;
+  font-size: 0.84375rem;
   font-weight: 700;
-  cursor: pointer;
+  line-height: 1.4;
+  text-align: left;
+  transition: border-color 100ms cubic-bezier(0.2, 0, 0, 1), background-color 100ms cubic-bezier(0.2, 0, 0, 1);
 }
-.dcard-opt.lead { background: var(--green-dark); color: white; }
-/* opacity 로 흐리면 .button:disabled 와 신호가 겹쳐 「비활성」처럼 읽힌다 */
+.dcard-opt-text { flex: 1; min-width: 0; word-break: keep-all; }
+/* 추천 칸만 채운다. 세 칸이 다 채워져 있으면 어느 것이 권해진 것인지 알 수 없다. */
+.dcard-opt[data-lead="1"] { background: var(--green-dark); color: white; }
+/* 예산을 넘기는 칸. 색만으로 말하지 않고 「예산 초과」 뱃지를 함께 붙인다. */
+.dcard-opt[data-over="1"] { border-color: var(--warning); color: oklch(0.4 0.1 78); }
 .dcard-opt:hover { border-color: oklch(0.39 0.13 152); color: oklch(0.39 0.13 152); }
-.dcard-opt.lead:hover { border-color: oklch(0.39 0.13 152); background: oklch(0.39 0.13 152); color: white; }
-.dcard p.dcard-picked { margin: 0 0 0.5rem; font-size: 0.78125rem; }
-.dcard p.dcard-limit {
+.dcard-opt[data-lead="1"]:hover { border-color: oklch(0.39 0.13 152); background: oklch(0.39 0.13 152); color: white; }
+.dcard-opt[data-over="1"]:hover { border-color: oklch(0.46 0.13 78); background: var(--warning-soft); color: oklch(0.34 0.11 78); }
+.dcard-opt[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentcolor; }
+.dcard-tag {
+  flex: 0 0 auto;
+  padding: 0 0.375rem;
+  border: 1px solid currentcolor;
+  border-radius: 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+.dcard-opt[data-lead="1"] .dcard-tag { border-color: oklch(1 0 0 / 0.55); }
+
+/* 예산을 넘기는 칸을 고르기 직전 한 단계. 모달을 띄우지 않는다 — 여기서는 아무것도
+   집행하지 않으므로, 집행하지 않는 선택에 모달을 쓰면 진짜 확인창의 무게가 같이
+   가벼워진다. 돈이 실제로 나가는 자리는 「광고 등록」이고 거기에 확인창이 있다. */
+.dcard-confirm {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--warning);
+  border-radius: 0.375rem;
+  background: var(--warning-soft);
+  color: oklch(0.36 0.1 78);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.dcard-confirm p { margin: 0; word-break: keep-all; }
+.dcard-confirm div { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.dcard-confirm button {
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid currentcolor;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.dcard-confirm button:hover { background: oklch(1 0 0 / 0.55); }
+
+.dcard-picked {
+  margin: 0 0 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--green-soft);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+/* 한계 문구는 접지 않는다. 설명을 접어도 비용 제약은 사라지면 안 된다. */
+.dcard-limit {
   margin: 0 0 0.625rem;
   padding-top: 0.625rem;
   border-top: 1px dashed var(--rule);
+  color: var(--muted);
   font-size: 0.78125rem;
+  line-height: 1.65;
+  word-break: keep-all;
 }
-.dcard-ask {
+.dcard-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+.dcard-ask, .dcard-later {
   display: inline-flex;
+  min-height: 2.25rem;
   align-items: center;
-  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.1875rem;
+}
+.dcard-ask { color: var(--green-dark); }
+.dcard-ask:hover { color: oklch(0.39 0.13 152); }
+.dcard-later { color: var(--muted); }
+.dcard-later:hover { color: var(--ink); }
+
+/* [나중에] 로 접은 카드 — 지우지 않고 한 줄로 눕힌다. 지우면 아래 카드가 튀어
+   올라와 무엇이 사라졌는지 모른다. */
+.dcard-folded {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--rule);
+  border-radius: 0.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.dcard-folded b { color: var(--ink); font-weight: 700; }
+.dcard-folded button {
+  min-height: 2rem;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--green-dark);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 700;
-  cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 0.1875rem;
 }
-.dcard-ask:hover { color: oklch(0.39 0.13 152); }
 
-.today-none, .today-deferred, .today-stamp {
-  margin: 0.75rem 0 0;
-  color: var(--muted);
-  font-size: 0.78125rem;
-}
-.today-none {
-  padding: 1.375rem;
+/* 카드가 없는 것과 카드를 만들지 못한 것은 다른 사실이라 다르게 적는다 */
+.today-empty {
+  display: grid;
+  justify-items: start;
+  gap: 0.625rem;
+  padding: 1.25rem;
   border: 1px dashed var(--rule);
   border-radius: 0.5rem;
-  text-align: center;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.7;
 }
-.today-dl {
-  display: grid;
-  grid-template-columns: minmax(7.5rem, auto) 1fr;
-  gap: 0.5rem 1.125rem;
-  margin: 0;
-  padding: 1rem 1.125rem;
+.today-empty p { margin: 0; word-break: keep-all; }
+.today-empty b { color: var(--ink); font-size: 0.875rem; }
+.today-empty button {
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--field-rule);
+  border-radius: 0.375rem;
+  background: white;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.today-empty button:hover { background: var(--surface-strong); }
+
+/* 오른쪽 — 근거와 연결 상태 */
+.today-side { display: grid; gap: 0.75rem; }
+.side-card {
+  padding: 0.875rem 1rem;
   border: 1px solid var(--rule);
   border-radius: 0.5rem;
   background: white;
-  font-size: 0.8125rem;
 }
+.side-card-head { margin: 0 0 0.625rem; font-size: 0.8125rem; font-weight: 700; }
+.side-card-body { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.8125rem; line-height: 1.65; word-break: keep-all; }
+.side-card-go {
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--green-dark);
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--green-dark);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.side-card-go:hover { background: var(--green-soft); }
+
+.today-dl { display: grid; gap: 0.625rem; margin: 0; font-size: 0.78125rem; line-height: 1.6; }
+.today-dl > div { display: grid; gap: 0.125rem; }
 .today-dl dt { color: var(--muted); }
-.today-dl dd { margin: 0; }
-/* 경고가 둘 이상이면 목록으로 쌓는다. dd 안의 기본 ul 여백은 너무 크다. */
-.today-dl dd .today-notes { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; }
+.today-dl dd { margin: 0; word-break: keep-all; }
+.today-dl dd b { font-variant-numeric: tabular-nums; }
+.today-none { margin: 0; color: var(--muted); font-size: 0.78125rem; line-height: 1.65; }
 
 /* 채널 배정과 괴리 — 「광고로 살까 글로 먹을까」 */
 .compact-table .gap, td.gap { font-variant-numeric: tabular-nums; }

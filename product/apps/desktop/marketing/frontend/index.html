@@ -64,14 +64,33 @@
           <div class="dock-actions"><button class="button quiet" id="clear-selection" type="button">선택 해제</button><button class="button primary" id="review-ads" type="button">광고 등록 검토</button></div>
         </section>
         <section id="today-view" class="view active" role="tabpanel" aria-labelledby="today-tab" tabindex="0">
-          <p class="today-demo" id="today-demo" hidden></p>
-          <p class="today-line" id="today-line">오늘 화면을 준비하고 있습니다…</p>
-          <h3 class="today-head">오늘 결정할 것</h3>
-          <div class="today-cards" id="today-cards"></div>
-          <p class="today-deferred" id="today-deferred" hidden></p>
-          <h3 class="today-head">자세히 — 근거</h3>
-          <div class="today-evidence" id="today-evidence"></div>
-          <p class="today-stamp" id="today-stamp"></p>
+          <!-- 자료 상태 띠. 연습용이면 노란 띠, 실제면 기준 시각 한 줄. 스크롤해도 붙어 있는다.
+               예전에는 데모 경고와 기준 시각이 화면 맨 위와 맨 아래로 갈라져 있어
+               아래까지 내려가야 「이게 언제 것인지」를 알 수 있었다. -->
+          <div class="stamp-band" id="today-band" role="status" data-mode="loading">
+            <p class="stamp-band-text" id="today-band-text"></p>
+            <div class="stamp-band-tail"><time class="stamp-band-time" id="today-stamp"></time><button class="stamp-band-go" id="today-band-go" type="button" hidden>설정 열기</button></div>
+          </div>
+          <div class="today-grid">
+            <div class="today-main">
+              <!-- 엔진이 만든 한 문장을 그대로 쓴다. 쪼개지 않는다 — 분기가 네 종이라
+                   정규식으로 나누면 문구가 바뀔 때 조용히 깨진다. -->
+              <p class="today-line" id="today-line">오늘 화면을 준비하고 있습니다…</p>
+              <h3 class="today-deck-head" id="today-deck-head">오늘 정하실 것</h3>
+              <div class="today-cards" id="today-cards"></div>
+            </div>
+            <aside class="today-side" aria-labelledby="today-evidence-head">
+              <section class="side-card">
+                <h3 class="side-card-head" id="today-evidence-head">오늘의 근거</h3>
+                <div id="today-evidence"></div>
+              </section>
+              <section class="side-card" id="today-connect" hidden>
+                <h3 class="side-card-head">광고 결과</h3>
+                <p class="side-card-body" id="today-connect-body"></p>
+                <button class="side-card-go" id="today-connect-go" type="button">설정 열기</button>
+              </section>
+            </aside>
+          </div>
         </section>
         <section id="analysis-view" class="view" role="tabpanel" aria-labelledby="analysis-tab" tabindex="0" hidden>
           <div class="context-strip" aria-label="분석 요약">

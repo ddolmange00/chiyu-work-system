@@ -422,6 +422,25 @@ try {
   // 첫 화면은 「오늘」이다 — 결정 카드가 뜨는지, 그리고 자료 기준 시각이 박히는지 본다.
   await expect(marketingFrame.locator('.subtab[data-tab="today"]')).toBeVisible();
   await expect(marketingFrame.locator('#today-line')).not.toBeEmpty();
+  // 자료 상태 띠. loading 에서 벗어나야 «자료가 언제 것인지» 를 말한 것이다.
+  const band = marketingFrame.locator('#today-band');
+  await expect(band).not.toHaveAttribute('data-mode', 'loading', { timeout: 30_000 });
+  await expect(marketingFrame.locator('#today-stamp')).not.toBeEmpty();
+  // 카드가 있으면 카드를, 없으면 «왜 없는지» 를 반드시 그린다. 빈 화면은 실패다.
+  const deck = marketingFrame.locator('#today-cards .dcard, #today-cards .dcard-folded, #today-cards .today-empty');
+  await expect(deck.first()).toBeVisible({ timeout: 30_000 });
+  // 근거 칸도 마찬가지 — 값이 없으면 없다고 적혀 있어야 한다.
+  await expect(marketingFrame.locator('#today-evidence')).not.toBeEmpty();
+  // 「오늘」은 세로로만 스크롤한다. 가로로 밀리면 오른쪽 근거 칸이 잘린다.
+  const todayOverflow = await marketingFrame.locator('#today-view').evaluate(
+    (view) => Math.round(view.scrollWidth - view.clientWidth));
+  if (todayOverflow > 0) throw new Error(`UI_TODAY_OVERFLOW:${todayOverflow}px`);
+  // 카드 옵션은 엔진이 추천으로 표시한 칸만 채운다. 돈이 나가는 쪽을 앱이 권하는
+  // 것처럼 보이지 않게 하려는 규칙이라, 한 카드 안에 채워진 칸이 둘이면 규칙이 깨진 것이다.
+  const worstLead = await marketingFrame.locator('#today-cards').evaluate((host) => Math.max(0,
+    ...[...host.querySelectorAll('.dcard')].map(
+      (card) => card.querySelectorAll('.dcard-opt[data-lead="1"]').length)));
+  if (worstLead > 1) throw new Error(`UI_TODAY_MULTIPLE_LEAD_OPTIONS:${worstLead}`);
   // 출처 배너는 분석·지식iN·성과 탭에서 뜬다(SOURCE_NOTICE_TABS). 첫 탭이 「오늘」로 바뀌었으므로
   // 그 배너를 확인하려면 분석 탭으로 옮겨야 한다. 「오늘」은 자체 데모 경고와 생성 시각을 갖는다.
   await marketingFrame.locator('.subtab[data-tab="analysis"]').click();

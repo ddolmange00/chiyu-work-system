@@ -791,102 +791,220 @@
 
   // ── 오늘 ─────────────────────────────────────────────────────────────
   // 결정할 것만 보여준다. 차트도 마케팅 용어도 넣지 않는다(build_ops.py 머리말).
-  let todayLoaded = false;
+  //
+  // 이 화면이 답하는 질문: 오늘 사무소가 고를 것은 무엇이고, 지금 무엇이 막혀 있는가.
+  // 답하지 않는 질문: 왜 그 숫자가 나왔는가(→ 근거 탭), 얼마를 썼는가(→ 성과 탭).
 
-  function cardHTML(card) {
-    const parts = [`<article class="dcard${card.auto ? ' auto' : ''}">`,
-      `<h4>${escapeHTML(card.title)}</h4>`];
-    if (card.detail) parts.push(`<p>${escapeHTML(card.detail)}</p>`);
-    if (card.examples && card.examples.length) {
-      parts.push(`<p class="dcard-eg">예: ${escapeHTML(card.examples.join(', '))}</p>`);
+  // 로드에 «성공했는지» 를 담는다. 예전에는 요청을 보내기 전에 true 로 세워서,
+  // 한 번 실패하면 탭을 아무리 다시 눌러도 영영 재시도하지 않았다.
+  let todayLoaded = false;
+  // 카드의 선택·접기는 이 화면 안에서만 산다. 새로고침하면 사라진다는 것을
+  // 접힌 줄에 적어 둔다 — 저장된 줄 알고 넘어가면 안 된다.
+  const todayChoice = new Map();
+  const todayFolded = new Set();
+  let todayCards = [];
+
+  // 엔진 내부 채널 이름을 사무소가 쓰는 말로. 「콘텐츠」는 사무소 말이 아니다.
+  const CHANNEL_WORD = {
+    '광고': '광고로 산다',
+    '콘텐츠': '글로 먹는다',
+    '광고+콘텐츠': '광고와 글 둘 다',
+    '건너뜀': '손대지 않는다',
+    '상담의도없음': '손대지 않는다',
+    '판정불가': '판단 못 함',
+  };
+  // 채널 요약(chiyu/channel.py summary)은 한국어 라벨과 내부 집계키 n 을 한 dict 에
+  // 섞어 보낸다. n 은 채널이 아니라 판정 대상 행수라서 라벨 자리에 끼면 「n 912」로 읽힌다.
+  const CHANNEL_META = new Set(['n']);
+  // 지갑 키는 엔진 내부 이름이다. 화면에는 리포트가 쓰는 이름(engine/build_ops.py #48)을 쓴다.
+  const WALLET_LABEL = { longtail: '롱테일', common: '생활어' };
+
+  function optionHTML(option, index, lead, chosen) {
+    const tags = (option.tags || []).filter((tag) => tag !== '추천');
+    const badges = [
+      ...(option.recommended ? ['추천'] : []),
+      ...tags,
+    ].map((tag) => `<span class="dcard-tag">${escapeHTML(tag)}</span>`).join('');
+    return `<button type="button" class="dcard-opt" data-opt="${index}"`
+      + ` data-lead="${lead ? '1' : '0'}" data-over="${option.over ? '1' : '0'}"`
+      + ` aria-pressed="${chosen ? 'true' : 'false'}">`
+      + `<span class="dcard-opt-text">${escapeHTML(option.text || option.label || '')}</span>`
+      + `${badges}</button>`;
+  }
+
+  function cardHTML(card, index) {
+    if (todayFolded.has(index)) {
+      return `<div class="dcard-folded" data-card="${index}">`
+        + `<b>${escapeHTML(card.title)}</b>`
+        + '<span>내일 다시 여쭙겠습니다. 이 접기는 화면을 새로 열면 풀립니다.</span>'
+        + `<button type="button" data-unfold="${index}">도로 펴기</button></div>`;
     }
-    if (card.options && card.options.length) {
-      parts.push('<div class="dcard-opts">' + card.options
-        .map((o, i) => `<button type="button" class="dcard-opt${i === 0 ? ' lead' : ''}">${escapeHTML(o.label)}</button>`)
-        .join('') + '</div>');
+
+    const parts = [`<article class="dcard" data-card="${index}" data-auto="${card.auto ? '1' : '0'}">`];
+    const numbered = todayCards.length > 1;
+    parts.push('<header class="dcard-head">'
+      + (numbered ? `<span class="dcard-no" aria-hidden="true">${index + 1}</span>` : '')
+      + `<h4>${escapeHTML(card.title)}</h4></header>`);
+    if (card.detail) parts.push(`<p class="dcard-detail">${escapeHTML(card.detail)}</p>`);
+
+    // 자동 처리된 카드에는 고를 것이 없다. 빈 버튼 줄을 그리지 않는다.
+    if (card.auto) {
+      parts.push('<p class="dcard-auto-note">이미 처리했습니다. 고르실 것은 없습니다.</p>');
+    } else if (card.options && card.options.length) {
+      // 엔진이 추천으로 표시한 칸만 채운다. 표시가 없으면 아무 칸도 채우지 않는다 —
+      // 첫 칸을 대신 채우면 「282개 전부 켠다」처럼 돈이 나가는 쪽을 앱이 권하는
+      // 것처럼 읽힌다. 추천이 없는 카드는 그냥 둘 중 하나를 고르는 질문이다.
+      const lead = card.options.findIndex((option) => option.recommended);
+      const picked = todayChoice.get(index);
+      const pickedAt = picked && picked.state === 'picked' ? picked.option : -1;
+      parts.push('<div class="dcard-opts">'
+        + card.options.map((option, i) => optionHTML(option, i, i === lead, i === pickedAt)).join('')
+        + '</div>');
     }
-    // 화면은 무엇을 묻는지만 보여준다. 실제 집행은 광고 탭의 관문을 지나야 한다.
-    parts.push('<p class="dcard-picked"></p>');
-    if (card.limit) parts.push(`<p class="dcard-limit">※ ${escapeHTML(card.limit)}</p>`);
-    parts.push(`<button type="button" class="dcard-ask" data-ask="${escapeHTML(card.title)}">왜 이걸 권하나요</button>`);
+
+    const chosen = todayChoice.get(index);
+    if (chosen && chosen.state === 'confirm') {
+      const option = card.options[chosen.option];
+      parts.push('<div class="dcard-confirm" role="group">'
+        + `<p>이 금액은 이번 달 예산을 넘깁니다 — ${escapeHTML(option.text || option.label || '')}.</p>`
+        + '<div><button type="button" data-confirm="1">그래도 이걸로</button>'
+        + '<button type="button" data-confirm="0">그만두기</button></div></div>');
+    } else if (chosen && chosen.state === 'picked') {
+      const option = card.options[chosen.option];
+      parts.push('<p class="dcard-picked">'
+        + `<b>${escapeHTML(option.text || option.label || '')}</b> 로 정하셨습니다. `
+        + '실제 등록은 「광고 등록」에서 한 번 더 확인하고, 거기서 바꾸실 수 있습니다.</p>');
+    }
+
+    // 엔진 한계 문구는 **강조** 를 마크다운으로 적는다(리포트가 그렇게 쓴다).
+    // 화면에 별표를 그대로 내보내면 오타로 읽힌다 — 이스케이프한 뒤에 굵게 바꾼다.
+    if (card.limit) {
+      const limit = escapeHTML(card.limit).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+      parts.push(`<p class="dcard-limit">※ ${limit}</p>`);
+    }
+    parts.push('<footer class="dcard-foot">'
+      + `<button type="button" class="dcard-ask" data-ask="${escapeHTML(card.title)}">왜 이걸 권하나요</button>`
+      + (card.auto ? '' : `<button type="button" class="dcard-later" data-fold="${index}">나중에</button>`)
+      + '</footer>');
     parts.push('</article>');
     return parts.join('');
   }
 
-  // 채널 요약(chiyu/channel.py summary)은 한국어 라벨과 내부 집계키 n 을 한 dict 에 섞어 보낸다.
-  // n 은 채널이 아니라 판정 대상 행수라서 라벨 자리에 끼면 「n 912」로 읽힌다 — 따로 떼어 낸다.
-  const CHANNEL_META = new Set(['n']);
-  // 지갑 키는 엔진 내부 이름이다. 화면에는 리포트가 쓰는 이름(engine/build_ops.py #48)을 그대로 쓴다.
-  const WALLET_LABEL = { longtail: '롱테일', common: '생활어' };
+  function renderTodayCards() {
+    const host = $('#today-cards');
+    const head = $('#today-deck-head');
+    if (!todayCards.length) return;
+    const open = todayCards.length - todayFolded.size;
+    head.textContent = open === todayCards.length
+      ? `오늘 정하실 것 ${todayCards.length}가지`
+      : `오늘 정하실 것 ${todayCards.length}가지 · ${todayFolded.size}가지는 미뤄 두셨습니다`;
+    host.innerHTML = todayCards.map((card, index) => cardHTML(card, index)).join('');
+  }
 
+  // 근거는 오른쪽 칸에 선다. 카드와 경쟁하지 않도록 줄 수를 줄였다 —
+  // 「채널 배정 대상」과 「생활어 브릿지」는 사무소가 오늘 쓸 일이 없어 뺐다.
   function evidenceHTML(e) {
     if (!e) return '';
     const rows = [];
-    if (e.hidden) rows.push(['검색량이 가려진 키워드',
-      `${fmt(e.hidden.count)}개 · 월 최대 ${fmt(e.hidden.month_cost)}원 · 상한 ${fmt(e.hidden.cap)}원`]);
+    if (e.hidden && e.hidden.count) {
+      rows.push(['검색량이 가려진 검색어',
+        `<b>${fmt(e.hidden.count)}개</b> · 월 최대 <b>${fmt(e.hidden.month_cost)}원</b>`]);
+    }
     if (e.channel) {
       // 0건 버킷은 읽는 사람에게 결정할 거리가 없어 뺀다.
       const buckets = Object.entries(e.channel)
-        .filter(([k, v]) => !CHANNEL_META.has(k) && Number(v) > 0)
-        .map(([k, v]) => `${k} ${fmt(v)}개`).join(' · ');
-      rows.push(['채널 배정', buckets || '해당 없음']);
-      if (Number(e.channel.n) > 0) rows.push(['채널 배정 대상', `${fmt(e.channel.n)}개`]);
+        .filter(([key, value]) => !CHANNEL_META.has(key) && Number(value) > 0)
+        .map(([key, value]) => `${escapeHTML(CHANNEL_WORD[key] || key)} <b>${fmt(value)}개</b>`);
+      if (buckets.length) rows.push(['검색어를 어떻게 나눴나', buckets.join(' · ')]);
     }
-    // 모르는 지갑이 생기면 키 이름이라도 남긴다 — 조용히 사라지면 빠진 줄도 모른다.
-    if (e.wallet) rows.push(['지갑 분리',
-      Object.entries(e.wallet).map(([k, v]) => `${WALLET_LABEL[k] || k} ${fmt(v)}원`).join(' · ')]);
-    if (e.bridge) rows.push(['생활어 브릿지', `매핑 ${e.bridge.mapped}개 → 광고 후보 ${e.bridge.candidates}개`]);
-    if (e.scout) rows.push(['소액 정찰', e.scout.ready ? '시작 가능' : e.scout.reason]);
-    // daypart.warn 은 경고 문장 리스트다. 이어 붙이면 어디까지가 한 경고인지 읽을 수 없어 줄로 나눈다.
-    if (e.daypart && e.daypart.length) rows.push(['시간대·요일', e.daypart]);
-    return '<dl class="today-dl">' + rows.map(([k, v]) => {
-      const list = Array.isArray(v);
-      const body = list && v.length > 1
-        ? `<ul class="today-notes">${v.map((line) => `<li>${escapeHTML(line)}</li>`).join('')}</ul>`
-        : escapeHTML(list ? v[0] : v);
-      return `<dt>${escapeHTML(k)}</dt><dd>${body}</dd>`;
-    }).join('') + '</dl>';
+    if (e.wallet) {
+      rows.push(['따로 잡아 둔 예산', Object.entries(e.wallet)
+        .map(([key, value]) => `${escapeHTML(WALLET_LABEL[key] || key)} <b>${fmt(value)}원</b>`)
+        .join(' · ')]);
+    }
+    if (e.scout && !e.scout.ready) rows.push(['소액 정찰', escapeHTML(e.scout.reason)]);
+    // daypart.warn 한 줄에 사실과 방법론이 함께 온다. 오늘 화면에는 사실 한 문장만
+    // 세우고 나머지는 「근거」 탭 몫으로 둔다. 자르지 못하면 원문을 그대로 쓴다.
+    if (e.daypart && e.daypart.length) {
+      const first = /^[^.]+\./.exec(e.daypart[0]);
+      rows.push(['시간대·요일', escapeHTML(first ? first[0] : e.daypart[0])]);
+    }
+
+    if (!rows.length) return '<p class="today-none">아직 근거로 보여 드릴 실측이 없습니다.</p>';
+    return '<dl class="today-dl">' + rows
+      .map(([term, body]) => `<div><dt>${escapeHTML(term)}</dt><dd>${body}</dd></div>`)
+      .join('') + '</dl>';
+  }
+
+  function setTodayBand(mode, text, stamp) {
+    const band = $('#today-band');
+    band.dataset.mode = mode;
+    $('#today-band-text').textContent = text;
+    $('#today-stamp').textContent = stamp || '';
+    $('#today-band-go').hidden = mode !== 'demo';
+  }
+
+  function openSettings() {
+    window.parent.postMessage({ type: 'chiyu-marketing', action: 'open-settings' }, '*');
   }
 
   async function loadToday(force) {
     if (todayLoaded && !force) return;
-    todayLoaded = true;
+    setTodayBand('loading', '자료를 확인하고 있습니다.', '');
     let data;
     try {
       data = await api('/api/console/today');
     } catch (error) {
-      $('#today-line').textContent = '오늘 화면을 불러오지 못했습니다.';
+      // 실패했으면 플래그를 세우지 않는다. 다시 들어오면 다시 시도해야 한다.
+      setTodayBand('error', '오늘 자료를 불러오지 못했습니다.', '');
+      $('#today-line').textContent = error.message || '엔진에 닿지 못했습니다.';
+      $('#today-deck-head').textContent = '';
+      $('#today-cards').innerHTML = '<div class="today-empty">'
+        + '<p><b>오늘의 제안을 아직 만들지 못했습니다.</b></p>'
+        + '<p>수집이 도는 중이거나 엔진이 응답하지 않습니다. 「운영」에서 상태를 확인해 주세요.</p>'
+        + '<button type="button" data-goto="operations">운영으로 가기</button></div>';
+      $('#today-evidence').innerHTML = '';
+      $('#today-connect').hidden = true;
       return;
     }
-    const demo = $('#today-demo');
-    demo.hidden = !data.demo;
+    todayLoaded = true;
+    todayChoice.clear();
+    todayFolded.clear();
+
+    const stamp = data.generated_at ? data.generated_at.replace('T', ' ') + ' 기준' : '';
     if (data.demo) {
-      demo.textContent = '데모 데이터입니다. 사무소 광고계정 키를 넣기 전이라 실제 수집을 돌리지 못했습니다. 아래 숫자를 실측으로 읽지 마세요.';
+      setTodayBand('demo', '연습용 자료입니다 — 아래 숫자는 사무소의 실제 값이 아닙니다.', stamp);
+      $('#today-connect-body').textContent = '광고 계정을 연결하면 실제 노출·클릭·비용을 가져옵니다. '
+        + '지금 화면의 「미확인」은 결과가 0이라는 뜻이 아닙니다.';
+      $('#today-connect').hidden = false;
+    } else {
+      setTodayBand('live', '', stamp || '기준 시각을 알 수 없습니다.');
+      $('#today-connect').hidden = true;
     }
-    $('#today-line').textContent = data.line || '';
-    const cards = data.cards || [];
-    $('#today-cards').innerHTML = cards.length
-      ? cards.map(cardHTML).join('')
-      : '<p class="today-none">오늘 결정하실 것은 없습니다.</p>';
-    const deferred = $('#today-deferred');
-    deferred.hidden = !data.deferred;
-    if (data.deferred) deferred.textContent = `그 밖에 ${data.deferred}건은 다음에 여쭙겠습니다.`;
+
+    // 엔진 문장을 그대로 쓴다. 쪼개지 않는다 — 분기가 네 종이라 정규식이 조용히 깨진다.
+    const line = data.line || '';
+    $('#today-line').textContent = line;
+    $('#today-line').dataset.fall = line.includes('🔴') ? '1' : '0';
+
+    todayCards = data.cards || [];
+    if (todayCards.length) {
+      renderTodayCards();
+    } else if (data.error) {
+      $('#today-deck-head').textContent = '';
+      $('#today-cards').innerHTML = '<div class="today-empty">'
+        + '<p><b>오늘의 제안을 아직 만들지 못했습니다.</b></p>'
+        + `<p>${escapeHTML(data.error)}</p>`
+        + '<button type="button" data-goto="operations">운영으로 가기</button></div>';
+    } else {
+      $('#today-deck-head').textContent = '';
+      $('#today-cards').innerHTML = '<div class="today-empty">'
+        + '<p><b>오늘 새로 정하실 것은 없습니다.</b></p>'
+        + '<p>새 수집이 끝나면 다시 여쭙겠습니다.</p>'
+        + '<button type="button" data-goto="operations">운영으로 가기</button></div>';
+    }
+
     $('#today-evidence').innerHTML = evidenceHTML(data.evidence);
-    $('#today-stamp').textContent = data.generated_at
-      ? `${data.generated_at.replace('T', ' ')} 기준` : '';
-    // 카드를 눌러도 여기서는 아무것도 집행하지 않는다. 무엇을 골랐는지만 남긴다.
-    $$('#today-cards .dcard-opt').forEach((button) => {
-      button.addEventListener('click', () => {
-        const note = button.closest('.dcard').querySelector('.dcard-picked');
-        if (note) note.textContent = `선택: ${button.textContent}`;
-      });
-    });
-    $$('#today-cards .dcard-ask').forEach((button) => {
-      button.addEventListener('click', () => {
-        window.parent.postMessage({ type: 'chiyu-marketing', action: 'open-ai',
-          question: `「${button.dataset.ask}」 이 추천의 근거를 자료에서 찾아 설명해 주세요.` }, '*');
-      });
-    });
   }
 
   function switchTab(tab) {
@@ -1160,7 +1278,9 @@
         $('#analysis-state').textContent = `${number.format(state.total)}개 분석 준비`;
         if (state.lastJobState === 'running') {
           state.lastJobState = 'done';
-          const refreshes = [loadSummary(), loadKeywords(), loadArchive()];
+          // 오늘 카드는 새 수집 결과로 다시 계산된다. 여기서 갱신하지 않으면
+          // 분석을 돌린 사람이 어제 카드를 보고 오늘을 정한다.
+          const refreshes = [loadSummary(), loadKeywords(), loadArchive(), loadToday(true)];
           if (state.tab === 'knowledge') refreshes.push(loadKnowledge());
           if (state.tab === 'performance') refreshes.push(loadPerformance());
           if (state.tab === 'operations') refreshes.push(loadOperations());
@@ -1181,7 +1301,13 @@
     const csv = '\ufeff' + [columns.join(','), ...state.rows.map((row) => columns.map((column) => quote(row[column])).join(','))].join('\r\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    link.download = `치유_마케팅_${new Date().toISOString().slice(0, 10)}.csv`;
+    // toISOString 은 UTC 라 한국 시각 오전 9시 전에는 파일명이 어제로 찍혔다.
+    // 사무소가 아침에 내려받은 파일이 전날 날짜를 달고 있으면 어느 날 것인지 헷갈린다.
+    const today = new Date();
+    const stamp = [today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, '0'),
+      String(today.getDate()).padStart(2, '0')].join('-');
+    link.download = `치유_마케팅_${stamp}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
     toast('현재 페이지를 CSV로 내보냈습니다.');
@@ -1196,6 +1322,52 @@
   }
 
   function attachEvents() {
+    // 오늘 카드는 매번 innerHTML 로 다시 그려진다. 그릴 때마다 리스너를 새로 붙이면
+    // 그린 횟수만큼 쌓이므로, 컨테이너 한 곳에서 위임으로 받는다.
+    $('#today-cards').addEventListener('click', (event) => {
+      const target = event.target.closest('button');
+      if (!target) return;
+
+      if (target.dataset.goto) { switchTab(target.dataset.goto); return; }
+      if (target.dataset.ask !== undefined) {
+        window.parent.postMessage({ type: 'chiyu-marketing', action: 'open-ai',
+          question: `「${target.dataset.ask}」 이 추천의 근거를 자료에서 찾아 설명해 주세요.` }, '*');
+        return;
+      }
+      if (target.dataset.fold !== undefined) {
+        todayFolded.add(Number(target.dataset.fold));
+        renderTodayCards();
+        return;
+      }
+      if (target.dataset.unfold !== undefined) {
+        todayFolded.delete(Number(target.dataset.unfold));
+        renderTodayCards();
+        return;
+      }
+
+      const card = target.closest('[data-card]');
+      if (!card) return;
+      const index = Number(card.dataset.card);
+
+      if (target.dataset.confirm !== undefined) {
+        const pending = todayChoice.get(index);
+        if (target.dataset.confirm === '1' && pending) todayChoice.set(index, { option: pending.option, state: 'picked' });
+        else todayChoice.delete(index);
+        renderTodayCards();
+        return;
+      }
+      if (target.dataset.opt !== undefined) {
+        const option = Number(target.dataset.opt);
+        // 예산을 넘기는 칸은 한 단계를 더 거친다. 여기서 돈이 나가지는 않지만
+        // 「넘긴다」는 사실을 모르고 지나가면 광고 등록에서야 알게 된다.
+        const over = target.dataset.over === '1';
+        todayChoice.set(index, { option, state: over ? 'confirm' : 'picked' });
+        renderTodayCards();
+      }
+    });
+    $('#today-band-go').addEventListener('click', openSettings);
+    $('#today-connect-go').addEventListener('click', openSettings);
+
     $$('[data-section]').forEach((button) => button.addEventListener('click', () => switchSection(button.dataset.section)));
     $('#mobile-settings').addEventListener('click', () => switchSection('settings'));
     $('#settings-back').addEventListener('click', () => switchSection('marketing'));
