@@ -271,7 +271,7 @@ textarea::placeholder {
   backdrop-filter: blur(24px) saturate(135%);
 }
 .professional-desk .connection {
-  gap: 9px;
+  gap: 8px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 560;
@@ -2233,6 +2233,7 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.55;
 }
+.professional-desk .ai-connect-badge > i { display: none; }
 .professional-desk .ai-connect-badge {
   display: grid;
   gap: 3px;
@@ -2333,53 +2334,76 @@ textarea::placeholder {
 .professional-desk .ai-connect-input input:disabled { background: #f4f6f5; color: var(--subtle); }
 
 /* 오른쪽 아래 AI — 어느 화면에서 일하다가도 부른다 */
-.professional-desk .ai-dock-button {
+/* 오른쪽 아래 AI — 닫혀 있을 때는 막대, 누르면 그 자리에서 위로 펼쳐진다 */
+.professional-desk .ai-dock {
   position: fixed;
-  right: 22px;
-  bottom: 22px;
+  right: 20px;
+  bottom: 18px;
   z-index: 60;
-  width: 54px;
-  height: 54px;
   display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: var(--brand);
-  color: white;
-  box-shadow: 0 8px 22px rgba(18, 51, 44, .28);
-  cursor: pointer;
-  transition: transform .16s ease, box-shadow .16s ease;
+  justify-items: end;
+  gap: 10px;
 }
-.professional-desk .ai-dock-button:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(18, 51, 44, .34); }
-.professional-desk .ai-dock-button:active { transform: translateY(0); }
-.professional-desk .ai-dock-button svg { width: 22px; height: 22px; }
-.professional-desk .ai-dock-button.open { background: #2f4a44; }
+
+.professional-desk .ai-dock-launcher {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 11px 0 13px;
+  border: 1px solid #d3ded9;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #ffffff, #f4f8f6);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(18, 51, 44, .16);
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+.professional-desk .ai-dock-launcher:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand);
+  box-shadow: 0 10px 22px rgba(18, 51, 44, .2);
+}
+.professional-desk .ai-dock-launcher:active { transform: translateY(0); }
+.professional-desk .ai-dock-launcher:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.professional-desk .ai-dock-launcher > svg:first-child { width: 15px; height: 15px; color: var(--brand); }
+.professional-desk .ai-dock-spin { width: 15px; height: 15px; color: var(--brand); animation: spin .9s linear infinite; }
+.professional-desk .ai-dock-caret {
+  width: 14px;
+  height: 14px;
+  color: var(--subtle);
+  transform: rotate(-90deg);
+  transition: transform .2s ease;
+}
+.professional-desk .ai-dock.open .ai-dock-caret { transform: rotate(90deg); }
+.professional-desk .ai-dock.open .ai-dock-launcher { border-color: var(--brand); }
 
 .professional-desk .ai-dock-dot {
-  position: absolute;
-  right: 9px;
-  bottom: 9px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--brand);
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #b9c7c3;
+  background: #c2cecb;
 }
-.professional-desk .ai-dock-button.open .ai-dock-dot { border-color: #2f4a44; }
-.professional-desk .ai-dock-dot.ready { background: #6ee7a8; }
+.professional-desk .ai-dock-dot.ready { background: #34c48a; box-shadow: 0 0 0 3px rgba(52, 196, 138, .18); }
 
+/* 펼쳐지는 대화창. 막대 위에서 자라난다 */
 .professional-desk .ai-dock-panel {
-  position: fixed;
-  right: 22px;
-  bottom: 88px;
-  z-index: 60;
-  width: min(420px, calc(100vw - 44px));
-  height: min(560px, calc(100vh - 130px));
+  position: relative;
+  width: min(420px, calc(100vw - 40px));
+  height: min(560px, calc(100vh - 140px));
   overflow: hidden;
+  border: 1px solid #d3ded9;
   border-radius: 12px;
-  box-shadow: 0 18px 44px rgba(18, 51, 44, .26);
+  background: var(--surface);
+  box-shadow: 0 20px 48px rgba(18, 51, 44, .24);
+  transform-origin: bottom right;
+  animation: ai-dock-open .22s cubic-bezier(.2, .9, .3, 1);
 }
-.professional-desk .ai-dock-panel > .ai-connect { height: 100%; border-radius: 12px; }
+.professional-desk .ai-dock-panel > .ai-connect { height: 100%; border: 0; border-radius: 12px; }
 
 .professional-desk .ai-dock-close {
   position: absolute;
@@ -2400,12 +2424,39 @@ textarea::placeholder {
 .professional-desk .ai-dock-close:hover { background: #eef2f0; color: var(--ink); }
 .professional-desk .ai-dock-close svg { width: 15px; height: 15px; }
 
-/* 좁은 자리에서는 머리와 여백을 줄인다 */
+@keyframes ai-dock-open {
+  from { opacity: 0; transform: translateY(14px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .professional-desk .ai-dock-panel { animation: none; }
+}
+
 .professional-desk .ai-connect-dock { grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; }
-.professional-desk .ai-connect-dock > header { gap: 12px; padding: 14px 16px; padding-right: 42px; }
-.professional-desk .ai-connect-dock h2 { font-size: 14px; }
-.professional-desk .ai-connect-dock .ai-connect-badge { padding: 6px 10px; }
-.professional-desk .ai-connect-dock .ai-connect-badge b { font-size: 11px; }
+.professional-desk .ai-connect-dock > header {
+  align-items: center;
+  gap: 10px;
+  padding: 11px 40px 11px 15px;
+}
+.professional-desk .ai-connect-dock h2 { font-size: 13.5px; line-height: 1.2; }
+/* 좁은 자리에서는 상태를 점 하나와 짧은 말로만 둔다. 큰 상자는 자리를 먹는다 */
+.professional-desk .ai-connect-dock .ai-connect-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+.professional-desk .ai-connect-dock .ai-connect-badge > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c2cecb;
+}
+.professional-desk .ai-connect-dock .ai-connect-badge.ready > i { background: #34c48a; }
+.professional-desk .ai-connect-dock .ai-connect-badge b { font-size: 11px; font-weight: 600; color: var(--muted); }
 .professional-desk .ai-connect-dock .ai-connect-actions { flex-wrap: wrap; padding: 10px 16px; }
 .professional-desk .ai-connect-dock .ai-connect-log { padding: 14px 16px; }
 .professional-desk .ai-connect-dock .ai-connect-quick { padding: 9px 16px 0; }

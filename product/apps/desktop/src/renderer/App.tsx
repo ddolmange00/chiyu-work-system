@@ -176,7 +176,7 @@ export function App(){
       <nav aria-label="주요 메뉴">{navGroups.map(group=>('owner' in group&&group.owner)&&role!=='owner'?null:<div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={shortcutPages.indexOf(id as Page)<9?`${label} (Ctrl+${shortcutPages.indexOf(id as Page)+1})`:label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
       <div className="vault-state"><span className="signal"/><div><strong>이 컴퓨터에 저장</strong><small>{session.data!.device.name} · 외부 서버 없음</small></div></div>
     </aside>
-    <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}><header className={`topbar${page==='marketing-overview'?' marketing-topbar':''}`}><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>{page==='marketing-overview'?<div className="marketing-page-title"><Megaphone/><h1>마케팅</h1></div>:<div className="connection"><Database/><b>암호화 정상</b></div>}<div className="top-spacer"/>{page==='marketing-overview'&&<div className="marketing-topbar-actions" aria-label="마케팅 보조 도구"><button type="button" className={marketingView==='console'?'active':''} aria-pressed={marketingView==='console'} onClick={()=>setMarketingView('console')}><BarChart3/>분석 화면</button><button type="button" className={marketingView==='report'?'active':''} aria-pressed={marketingView==='report'} onClick={()=>setMarketingView('report')}><Newspaper/>분석 리포트</button><button type="button" className={marketingView==='ai'?'active':''} aria-pressed={marketingView==='ai'} onClick={()=>setMarketingView('ai')}><Sparkles/>AI 연결</button><button type="button" className={marketingView==='settings'?'active':''} aria-pressed={marketingView==='settings'} onClick={()=>setMarketingView('settings')}><KeyRound/>API 설정</button><button type="button" onClick={()=>void window.chiyu?.openMarketingArchive()}><Database/>아카이브</button></div>}<div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
+    <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}><header className={`topbar${page==='marketing-overview'?' marketing-topbar':''}`}><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>{page==='marketing-overview'?<div className="marketing-page-title"><Megaphone/><h1>마케팅</h1></div>:<div className="connection"><Database/><b>암호화 정상</b></div>}<div className="top-spacer"/>{page==='marketing-overview'&&<div className="marketing-topbar-actions" aria-label="마케팅 보조 도구"><button type="button" className={marketingView==='console'?'active':''} aria-pressed={marketingView==='console'} onClick={()=>setMarketingView('console')}><BarChart3/>분석 화면</button><button type="button" className={marketingView==='report'?'active':''} aria-pressed={marketingView==='report'} onClick={()=>setMarketingView('report')}><Newspaper/>분석 리포트</button><button type="button" className={marketingView==='ai'?'active':''} aria-pressed={marketingView==='ai'} onClick={()=>setMarketingView('ai')}><Sparkles/>AI 에이전트</button><button type="button" className={marketingView==='settings'?'active':''} aria-pressed={marketingView==='settings'} onClick={()=>setMarketingView('settings')}><KeyRound/>API 설정</button><button type="button" onClick={()=>void window.chiyu?.openMarketingArchive()}><Database/>아카이브</button></div>}<div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
       <div className={`content${page==='marketing-overview'?` marketing-content marketing-content-${marketingView}`:''}`}>
         {page==='today'&&<Today onOpenCase={openCase} onNew={()=>navigate('new-inquiry')} onDeadlines={()=>navigate('deadlines')} onConsultations={()=>navigate('consultations')} actorId={session.data!.actor.id}/>}
         {page==='consultations'&&<Consultations onNew={()=>navigate('new-inquiry')} onOpen={openConsultation} onEngagement={openEngagement}/>} 
@@ -1031,7 +1031,8 @@ type ChatLine={kind:'user'|'ai'|'note'|'err';text:string};
 const QUICK_ASKS=[
   {label:'이번 달 글감 3개',prompt:'이 폴더의 키워드 자료를 읽고 이번 달 블로그 글감 3개를 제안해 주세요. 각각 어떤 검색어를 노리는지, 왜 그 순서인지, 근거가 된 파일이 무엇인지 함께 적어 주세요.'},
   {label:'블로그 초안 쓰기',prompt:'우선순위가 가장 높은 글감 하나를 골라 블로그 초안을 써 주세요. 사례형 제목, 도입, 본문 소제목, 상담 안내 순으로 구성하고 승인 보장이나 성공률 같은 과장 표현은 넣지 마세요.'},
-  {label:'광고 문구 점검',prompt:'이 폴더에서 지금 쓰고 있는 광고 문구를 찾아 표시광고법 제3조와 공인노무사법 기준으로 문제 소지가 있는 표현을 짚어 주세요. 고칠 문구도 함께 제안해 주세요.'}
+  {label:'광고 문구 점검',prompt:'이 폴더에서 지금 쓰고 있는 광고 문구를 찾아 표시광고법 제3조와 공인노무사법 기준으로 문제 소지가 있는 표현을 짚어 주세요. 고칠 문구도 함께 제안해 주세요.'},
+  {label:'초안 파일로 만들기',prompt:'우선순위가 높은 글감 세 개를 골라 각각 블로그 초안을 쓰고, 작업 폴더에 「초안_(검색어).md」 파일로 저장해 주세요. 다 만든 뒤 무엇을 어디에 만들었는지 목록으로 알려 주세요.'}
 ];
 
 /**
@@ -1042,7 +1043,7 @@ const QUICK_ASKS=[
  *
  * 작업 폴더는 마케팅 산출물 폴더로 고정한다. 사건 금고가 아니라 여기 자료만 본다.
  */
-function AiConnect({variant='page',onExpand}:{variant?:'page'|'dock';onExpand?:()=>void}){
+function AiConnect({variant='page',onExpand,onBusyChange}:{variant?:'page'|'dock';onExpand?:()=>void;onBusyChange?:(busy:boolean)=>void}){
   const[status,setStatus]=useState<ClaudeCliStatus|null>(null);
   const[workspace,setWorkspace]=useState('');
   const[lines,setLines]=useState<ChatLine[]>([]);
@@ -1062,6 +1063,7 @@ function AiConnect({variant='page',onExpand}:{variant?:'page'|'dock';onExpand?:(
     if(window.chiyu)void window.chiyu.claudeWorkspace().then(result=>setWorkspace(result.path)).catch(()=>undefined);
   },[load]);
   useEffect(()=>{logRef.current?.scrollTo({top:logRef.current.scrollHeight})},[lines,thinking]);
+  useEffect(()=>{onBusyChange?.(thinking)},[thinking,onBusyChange]);
   const mode=status?.busy??null;
   useEffect(()=>{
     if(mode!=='login'&&mode!=='install')return;
@@ -1115,11 +1117,11 @@ function AiConnect({variant='page',onExpand}:{variant?:'page'|'dock';onExpand?:(
   return <div className={dock?'ai-connect ai-connect-dock':'ai-connect'}>
     <header>
       <div>
-        {!dock&&<span>ANTHROPIC 자체 로그인</span>}<h2>AI 마케팅 조언</h2>
+        {!dock&&<span>ANTHROPIC 자체 로그인</span>}<h2>{dock?'AI 마케팅 에이전트':'AI 마케팅 에이전트'}</h2>
         {!dock&&<p>노무사님 Claude 계정으로 연결합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고 Claude Code 가 직접 보관합니다. AI 가 보는 자료는 아래 작업 폴더뿐이며 사건 금고는 열지 않습니다.</p>}
       </div>
       <p className={connected?'ai-connect-badge ready':'ai-connect-badge'}>
-        <b>{connected?'연결됨':installed?'로그인 전':'설치 필요'}</b>
+        <i aria-hidden="true"/><b>{connected?'연결됨':installed?'로그인 전':'설치 필요'}</b>
         {!dock&&<span>{status?(status.version??(installed?'버전 확인 중':'Claude Code 없음')):'상태를 읽는 중'}</span>}
       </p>
     </header>
@@ -1137,7 +1139,7 @@ function AiConnect({variant='page',onExpand}:{variant?:'page'|'dock';onExpand?:(
     {!dock&&workspace&&<p className="ai-connect-path"><b>작업 폴더</b> {workspace}</p>}
     <div className="ai-connect-log" ref={logRef} role="log" aria-live="polite">
       {lines.length===0&&<div className="ai-connect-empty">
-        <p>{connected?'무엇을 도와드릴까요. 아래 버튼을 누르거나 직접 물어보십시오.':installed?'「내 계정으로 로그인」을 누르면 브라우저가 열립니다.':'「Claude Code 설치」를 먼저 눌러 주세요. 한 번만 하면 됩니다.'}</p>
+        <p>{connected?'마케팅 자료를 읽고 답하거나, 초안을 파일로 만들어 드립니다.':installed?'「내 계정으로 로그인」을 누르면 브라우저가 열립니다.':'「Claude Code 설치」를 먼저 눌러 주세요. 한 번만 하면 됩니다.'}</p>
       </div>}
       {lines.map((line,index)=><p key={index} className={`ai-line ai-line-${line.kind}`}>{line.kind==='user'?<b>{line.text}</b>:line.text}</p>)}
       {thinking&&<p className="ai-line ai-line-note"><RefreshCw className="spin"/>생각하는 중입니다. 길면 1~2분 걸립니다.</p>}
@@ -1150,21 +1152,34 @@ function AiConnect({variant='page',onExpand}:{variant?:'page'|'dock';onExpand?:(
     </form>
     <footer className="ai-connect-help">
       <span>{dock
-        ? '고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다.'
-        : '고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며 무료 플랜으로는 사용할 수 없습니다. 구독 계정으로 쓰시면 질문마다 따로 나가는 요금은 없습니다.'}</span>
+        ? '마케팅만 돕습니다. 고객 실명·연락처·주민등록번호는 보내기 전에 걸러집니다.'
+        : '마케팅만 돕습니다. 개별 고객의 사건은 다루지 않으며, 실명·연락처·주민등록번호·계좌번호는 보내기 전에 걸러집니다. 만드는 파일은 아래 작업 폴더 안에만 남습니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며, 구독 계정으로 쓰시면 질문마다 따로 나가는 요금은 없습니다.'}</span>
     </footer>
   </div>;
 }
 
 /**
- * 오른쪽 아래 AI. 어느 화면에서 일하다가도 부를 수 있게 화면 위에 띄운다.
+ * 오른쪽 아래 AI 의 얼굴. 눈동자가 마우스를 따라간다.
  *
- * 짧은 질문은 여기서, 긴 초안은 「넓게 보기」로 마케팅 화면에서 본다.
- * 사건 화면에서도 열리므로 경위·실명을 붙여 넣을 기회가 는다 — 보내기 전 걸러내는
- * 장치는 메인 프로세스에 있고, 이 창에도 그 사실을 적어 둔다.
+ * 이미지가 아니라 SVG 인 이유는 두 가지다. 눈동자가 움직여야 하니 정지 그림으로는 안 되고,
+ * 벡터라 어느 화면 배율에서도 흐려지지 않는다.
+ *
+ * 눈동자는 state 가 아니라 DOM 을 직접 만진다. 마우스가 움직일 때마다 React 를 다시 그리면
+ * 앱 전체가 흔들린다. 움직임을 줄이도록 설정한 사용자에게는 따라가지 않는다.
+ */
+/**
+ * 오른쪽 아래 AI. 닫혀 있을 때는 작은 막대이고, 누르면 그 자리에서 위로 펼쳐진다.
+ *
+ * 어느 화면에서 일하다가도 부를 수 있게 화면 위에 띄운다. 짧은 질문은 여기서,
+ * 긴 초안은 「넓게 보기」로 마케팅 화면에서 본다(docs/18 §2).
+ *
+ * 사건 화면에서도 열리므로 경위·실명을 붙여 넣을 기회가 는다. 거르는 장치는 메인
+ * 프로세스에 있어 화면을 우회해도 걸린다.
  */
 function AiDock({onExpand}:{onExpand:()=>void}){
   const[open,setOpen]=useState(false);
+  const[everOpened,setEverOpened]=useState(false);
+  const[thinking,setThinking]=useState(false);
   const[ready,setReady]=useState<boolean|null>(null);
   useEffect(()=>{
     if(!window.chiyu)return;
@@ -1176,17 +1191,20 @@ function AiDock({onExpand}:{onExpand:()=>void}){
     window.addEventListener('keydown',close);
     return()=>window.removeEventListener('keydown',close);
   },[open]);
-  return <>
-    {open&&<div className="ai-dock-panel" role="dialog" aria-label="AI 마케팅 조언">
+  return <div className={open?'ai-dock open':'ai-dock'}>
+    {everOpened&&<div className="ai-dock-panel" role="dialog" aria-label="AI 마케팅 에이전트" hidden={!open}>
       <button type="button" className="ai-dock-close" onClick={()=>setOpen(false)} aria-label="닫기"><X/></button>
-      <AiConnect variant="dock" onExpand={()=>{setOpen(false);onExpand()}}/>
+      <AiConnect variant="dock" onExpand={()=>{setOpen(false);onExpand()}} onBusyChange={setThinking}/>
     </div>}
-    <button type="button" className={open?'ai-dock-button open':'ai-dock-button'} onClick={()=>setOpen(value=>!value)}
-      aria-expanded={open} aria-label={open?'AI 대화 닫기':'AI 에게 물어보기'}>
-      <Sparkles/>
-      <i className={ready?'ai-dock-dot ready':'ai-dock-dot'} aria-hidden="true"/>
+    <button type="button" className="ai-dock-launcher"
+      onClick={()=>{setEverOpened(true);setOpen(value=>!value)}}
+      aria-expanded={open} aria-label={open?'AI 마케팅 에이전트 닫기':'AI 마케팅 에이전트에게 물어보기'}>
+      {thinking?<RefreshCw className="ai-dock-spin"/>:<Sparkles/>}
+      <span>{thinking?'답을 쓰는 중…':'AI 마케팅 에이전트'}</span>
+      {!thinking&&<i className={ready?'ai-dock-dot ready':'ai-dock-dot'} aria-hidden="true"/>}
+      <ChevronRight className="ai-dock-caret"/>
     </button>
-  </>;
+  </div>;
 }
 
 function Marketing({section,onSection}:{section:MarketingSection;onSection:(section:MarketingSection)=>void}){

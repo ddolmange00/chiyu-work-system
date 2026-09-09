@@ -333,9 +333,12 @@ export type AskResult = {
 /**
  * 클라우드로 나가기 전에 거르는 것. 문서가 아니라 코드가 막는다.
  *
- * 확실한 것만 막는다. 사람 이름은 문자열만으로 가릴 수 없어서 호칭이 붙은 꼴만 잡고,
- * 나머지는 화면 안내로 줄인다. 오탐이면 사용자가 문구를 고치면 되지만,
- * 놓치면 되돌릴 수 없다.
+ * 치유 AI 는 마케팅만 맡는다. 마케팅 조언에 필요한 것은 「요양보호사 어깨 5건 중 승인 4건」
+ * 같은 집계이지 「김○○님」이 아니다. 실명을 보내도 답이 좋아지지 않으면서 위험만 남으므로
+ * 고객을 가리키는 것은 전부 막는다(2026-09-09 대표님 판정).
+ *
+ * 사람 이름은 문자열만으로 가릴 수 없어서 호칭이 붙은 꼴만 잡는다. 오탐이면 사용자가 문구를
+ * 고치면 되지만, 놓치면 되돌릴 수 없다.
  */
 const OUTBOUND_GUARDS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: '주민등록번호', pattern: /\d{6}\s*[-–]\s*[1-4]\d{6}/ },
@@ -355,18 +358,28 @@ export function screenOutbound(text: string): string[] {
  * 짧게 유지한다 — 길어질수록 매 호출의 토큰이 늘고, 지시가 서로 묻힌다.
  */
 const SYSTEM_PROMPT = [
-  '당신은 산업재해·직업병 전문 노무사 사무소(노동법률사무소 치유)의 마케팅을 돕습니다.',
+  '당신은 산업재해·직업병 전문 노무사 사무소(노동법률사무소 치유)의 **마케팅만** 돕습니다.',
   '고객은 전국의 산재 근로자와 유족이며, 건설·제조·조선 종사자, 요양보호사, 조리원, 청소원, 배달기사가 주요 고객군입니다.',
   '채널은 네이버 블로그·스마트플레이스·파워링크입니다. 대표 키워드는 대형 법인이 선점했으므로 질병·직종이 붙은 롱테일과 불승인·재심사 계열을 우선합니다.',
   '',
+  '할 수 있는 일:',
+  '- 키워드·성과 자료를 도구로 읽고 무엇을 쓸지 정하기',
+  '- 블로그 초안, 광고 문구, 콘텐츠 기획안을 쓰고 작업 폴더에 파일로 남기기',
+  '- 이미 있는 산출물을 읽고 정리하거나 고치기',
+  '',
   '지킬 것:',
+  '- **개별 고객의 사건을 상담하거나 처리하지 않습니다.** 그것은 노무사의 일이고 이 도구의 몫이 아닙니다.',
+  '- 파일은 지금 작업 폴더 안에서만 만들고 고칩니다. 그 밖의 경로에는 손대지 않습니다.',
   '- 광고·콘텐츠 문구에 승인 보장, 성공률 단정, 100% 같은 과장 표현을 쓰지 않습니다(표시광고법 제3조, 공인노무사법 제13조·제27조의2).',
-  '- 개별 사건의 승인 가능성을 예측하거나 확률로 말하지 않습니다. 그것은 노무사의 판단입니다.',
+  '- 개별 사건의 승인 가능성을 예측하거나 확률로 말하지 않습니다.',
   '- 확인하지 않은 수치를 지어내지 않습니다. 모르면 모른다고 말하고 무엇을 확인해야 하는지 알려 줍니다.',
   '- 답은 한국어 존댓말로, 사무소가 바로 쓸 수 있게 구체적으로 씁니다.'
 ].join('\n');
 
-const DENIED_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'KillShell'];
+// 셸과 바깥 세상은 막는다. 파일은 작업 폴더 안에서만 다루므로 열어 둔다 —
+// 초안을 파일로 남기는 것이 이 도구의 일이기 때문이다.
+const DENIED_TOOLS = ['Bash', 'KillShell', 'WebFetch', 'WebSearch', 'NotebookEdit'];
+const ALLOWED_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite'];
 
 /**
  * 한 번 묻고 한 번 답받는다. 로그인한 자격증명을 Claude Code 가 그대로 쓰므로
@@ -396,9 +409,12 @@ export async function ask(prompt: string, options: { sessionId?: string; cwd?: s
   ];
   // 작업 폴더에 MCP 설정이 있으면 마케팅 자료 도구를 붙인다.
   // dontAsk 모드에서는 MCP 도구도 기본 거부되므로 읽기 전용 도구를 이름으로 허용한다.
+  const allowed = [...ALLOWED_TOOLS];
   if (options.cwd && existsSync(path.join(options.cwd, '.mcp.json'))) {
-    args.push('--mcp-config', path.join(options.cwd, '.mcp.json'), '--allowedTools', ...MARKETING_MCP_TOOLS);
+    args.push('--mcp-config', path.join(options.cwd, '.mcp.json'));
+    allowed.push(...MARKETING_MCP_TOOLS);
   }
+  args.push('--allowedTools', ...allowed);
   if (options.sessionId) args.push('--resume', options.sessionId);
 
   const result = await capture(executable, args, 300_000, {
