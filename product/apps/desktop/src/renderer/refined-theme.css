@@ -2331,3 +2331,83 @@ textarea::placeholder {
 .professional-desk .ai-connect-quick button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
 .professional-desk .ai-connect-quick button:disabled { opacity: .5; cursor: default; }
 .professional-desk .ai-connect-input input:disabled { background: #f4f6f5; color: var(--subtle); }
+
+/* 오른쪽 아래 AI — 어느 화면에서 일하다가도 부른다 */
+.professional-desk .ai-dock-button {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 60;
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--brand);
+  color: white;
+  box-shadow: 0 8px 22px rgba(18, 51, 44, .28);
+  cursor: pointer;
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.professional-desk .ai-dock-button:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(18, 51, 44, .34); }
+.professional-desk .ai-dock-button:active { transform: translateY(0); }
+.professional-desk .ai-dock-button svg { width: 22px; height: 22px; }
+.professional-desk .ai-dock-button.open { background: #2f4a44; }
+
+.professional-desk .ai-dock-dot {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--brand);
+  border-radius: 50%;
+  background: #b9c7c3;
+}
+.professional-desk .ai-dock-button.open .ai-dock-dot { border-color: #2f4a44; }
+.professional-desk .ai-dock-dot.ready { background: #6ee7a8; }
+
+.professional-desk .ai-dock-panel {
+  position: fixed;
+  right: 22px;
+  bottom: 88px;
+  z-index: 60;
+  width: min(420px, calc(100vw - 44px));
+  height: min(560px, calc(100vh - 130px));
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(18, 51, 44, .26);
+}
+.professional-desk .ai-dock-panel > .ai-connect { height: 100%; border-radius: 12px; }
+
+.professional-desk .ai-dock-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.professional-desk .ai-dock-close:hover { background: #eef2f0; color: var(--ink); }
+.professional-desk .ai-dock-close svg { width: 15px; height: 15px; }
+
+/* 좁은 자리에서는 머리와 여백을 줄인다 */
+.professional-desk .ai-connect-dock { grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; }
+.professional-desk .ai-connect-dock > header { gap: 12px; padding: 14px 16px; padding-right: 42px; }
+.professional-desk .ai-connect-dock h2 { font-size: 14px; }
+.professional-desk .ai-connect-dock .ai-connect-badge { padding: 6px 10px; }
+.professional-desk .ai-connect-dock .ai-connect-badge b { font-size: 11px; }
+.professional-desk .ai-connect-dock .ai-connect-actions { flex-wrap: wrap; padding: 10px 16px; }
+.professional-desk .ai-connect-dock .ai-connect-log { padding: 14px 16px; }
+.professional-desk .ai-connect-dock .ai-connect-quick { padding: 9px 16px 0; }
+.professional-desk .ai-connect-dock .ai-connect-input { padding: 10px 16px; }
+.professional-desk .ai-connect-dock .ai-connect-help { padding: 8px 16px 12px; }

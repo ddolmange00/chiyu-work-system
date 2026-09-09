@@ -193,6 +193,8 @@ export function App(){
       </div>
       {page!=='marketing-overview'&&<footer className="version-bar"><span>치유 0.7.8-local</span><span>외부 업무 서버 없음</span><span>개인 컴퓨터용</span><b>{session.data!.vault.status==='connected'?'개인금고 정상':'금고 확인 필요'}</b></footer>}
     </main>
+    {/* navigate 가 마케팅으로 갈 때 보기를 console 로 되돌리므로 그 뒤에 ai 로 덮는다. */}
+    <AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>
     {shortcutSheet}
   </div>;
 }
@@ -1040,7 +1042,7 @@ const QUICK_ASKS=[
  *
  * 작업 폴더는 마케팅 산출물 폴더로 고정한다. 사건 금고가 아니라 여기 자료만 본다.
  */
-function AiConnect(){
+function AiConnect({variant='page',onExpand}:{variant?:'page'|'dock';onExpand?:()=>void}){
   const[status,setStatus]=useState<ClaudeCliStatus|null>(null);
   const[workspace,setWorkspace]=useState('');
   const[lines,setLines]=useState<ChatLine[]>([]);
@@ -1107,28 +1109,32 @@ function AiConnect(){
   };
   const connected=status?.loggedIn===true;
   const installed=status?.installed===true;
-  return <div className="ai-connect">
+  // 좁은 자리(오른쪽 아래 대화창)에서는 설정 단추를 걷어내고 대화만 남긴다.
+  // 긴 초안은 좁은 칸에서 읽히지 않으므로 「넓게 보기」로 마케팅 화면에 넘긴다(docs/18 §2).
+  const dock=variant==='dock';
+  return <div className={dock?'ai-connect ai-connect-dock':'ai-connect'}>
     <header>
       <div>
-        <span>ANTHROPIC 자체 로그인</span><h2>AI 마케팅 조언</h2>
-        <p>노무사님 Claude 계정으로 연결합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고 Claude Code 가 직접 보관합니다. AI 가 보는 자료는 아래 작업 폴더뿐이며 사건 금고는 열지 않습니다.</p>
+        {!dock&&<span>ANTHROPIC 자체 로그인</span>}<h2>AI 마케팅 조언</h2>
+        {!dock&&<p>노무사님 Claude 계정으로 연결합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고 Claude Code 가 직접 보관합니다. AI 가 보는 자료는 아래 작업 폴더뿐이며 사건 금고는 열지 않습니다.</p>}
       </div>
       <p className={connected?'ai-connect-badge ready':'ai-connect-badge'}>
         <b>{connected?'연결됨':installed?'로그인 전':'설치 필요'}</b>
-        <span>{status?(status.version??(installed?'버전 확인 중':'Claude Code 없음')):'상태를 읽는 중'}</span>
+        {!dock&&<span>{status?(status.version??(installed?'버전 확인 중':'Claude Code 없음')):'상태를 읽는 중'}</span>}
       </p>
     </header>
     <div className="ai-connect-actions">
       {!installed&&<Button disabled={busy||mode==='install'} onClick={install}>{mode==='install'?'설치 진행 중':'Claude Code 설치'}</Button>}
-      {installed&&!connected&&<Button disabled={busy||mode==='login'} onClick={login}>{mode==='login'?'로그인 창에서 승인 대기 중':'내 계정으로 로그인'}</Button>}
-      {connected&&<Button onClick={terminal} disabled={busy}>작업실 터미널 열기</Button>}
-      <Button variant="secondary" disabled={busy} onClick={()=>void window.chiyu?.openClaudeWorkspace()}>작업 폴더 열기</Button>
-      <Button variant="secondary" disabled={busy} onClick={()=>{void load(true);say('note','상태를 다시 읽었습니다.')}}>상태 새로고침</Button>
+      {installed&&!connected&&<Button disabled={busy||mode==='login'} onClick={login}>{mode==='login'?'승인 대기 중':'내 계정으로 로그인'}</Button>}
+      {!dock&&connected&&<Button onClick={terminal} disabled={busy}>작업실 터미널 열기</Button>}
+      {!dock&&<Button variant="secondary" disabled={busy} onClick={()=>void window.chiyu?.openClaudeWorkspace()}>작업 폴더 열기</Button>}
+      {!dock&&<Button variant="secondary" disabled={busy} onClick={()=>{void load(true);say('note','상태를 다시 읽었습니다.')}}>상태 새로고침</Button>}
       <span className="ai-connect-spacer"/>
       {connected&&<Button variant="secondary" disabled={busy||!sessionId} onClick={()=>{setSessionId('');say('note','새 대화를 시작합니다.')}}>새 대화</Button>}
-      {connected&&<Button variant="danger" disabled={busy} onClick={logout}>로그아웃</Button>}
+      {dock&&onExpand&&<Button variant="secondary" onClick={onExpand}>넓게 보기</Button>}
+      {!dock&&connected&&<Button variant="danger" disabled={busy} onClick={logout}>로그아웃</Button>}
     </div>
-    {workspace&&<p className="ai-connect-path"><b>작업 폴더</b> {workspace}</p>}
+    {!dock&&workspace&&<p className="ai-connect-path"><b>작업 폴더</b> {workspace}</p>}
     <div className="ai-connect-log" ref={logRef} role="log" aria-live="polite">
       {lines.length===0&&<div className="ai-connect-empty">
         <p>{connected?'무엇을 도와드릴까요. 아래 버튼을 누르거나 직접 물어보십시오.':installed?'「내 계정으로 로그인」을 누르면 브라우저가 열립니다.':'「Claude Code 설치」를 먼저 눌러 주세요. 한 번만 하면 됩니다.'}</p>
@@ -1143,9 +1149,44 @@ function AiConnect(){
       <Button type="submit" disabled={!connected||thinking}>{thinking?'답하는 중':'보내기'}</Button>
     </form>
     <footer className="ai-connect-help">
-      <span>고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며 무료 플랜으로는 사용할 수 없습니다. 구독 계정으로 쓰시면 질문마다 따로 나가는 요금은 없습니다.</span>
+      <span>{dock
+        ? '고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다.'
+        : '고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며 무료 플랜으로는 사용할 수 없습니다. 구독 계정으로 쓰시면 질문마다 따로 나가는 요금은 없습니다.'}</span>
     </footer>
   </div>;
+}
+
+/**
+ * 오른쪽 아래 AI. 어느 화면에서 일하다가도 부를 수 있게 화면 위에 띄운다.
+ *
+ * 짧은 질문은 여기서, 긴 초안은 「넓게 보기」로 마케팅 화면에서 본다.
+ * 사건 화면에서도 열리므로 경위·실명을 붙여 넣을 기회가 는다 — 보내기 전 걸러내는
+ * 장치는 메인 프로세스에 있고, 이 창에도 그 사실을 적어 둔다.
+ */
+function AiDock({onExpand}:{onExpand:()=>void}){
+  const[open,setOpen]=useState(false);
+  const[ready,setReady]=useState<boolean|null>(null);
+  useEffect(()=>{
+    if(!window.chiyu)return;
+    void window.chiyu.claudeStatus().then(status=>setReady(status.loggedIn)).catch(()=>setReady(false));
+  },[open]);
+  useEffect(()=>{
+    if(!open)return;
+    const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setOpen(false)};
+    window.addEventListener('keydown',close);
+    return()=>window.removeEventListener('keydown',close);
+  },[open]);
+  return <>
+    {open&&<div className="ai-dock-panel" role="dialog" aria-label="AI 마케팅 조언">
+      <button type="button" className="ai-dock-close" onClick={()=>setOpen(false)} aria-label="닫기"><X/></button>
+      <AiConnect variant="dock" onExpand={()=>{setOpen(false);onExpand()}}/>
+    </div>}
+    <button type="button" className={open?'ai-dock-button open':'ai-dock-button'} onClick={()=>setOpen(value=>!value)}
+      aria-expanded={open} aria-label={open?'AI 대화 닫기':'AI 에게 물어보기'}>
+      <Sparkles/>
+      <i className={ready?'ai-dock-dot ready':'ai-dock-dot'} aria-hidden="true"/>
+    </button>
+  </>;
 }
 
 function Marketing({section,onSection}:{section:MarketingSection;onSection:(section:MarketingSection)=>void}){
