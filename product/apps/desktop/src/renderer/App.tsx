@@ -1082,7 +1082,6 @@ function AiConnect(){
   const[lines,setLines]=useState<ChatLine[]>([]);
   const[input,setInput]=useState('');
   const[sessionId,setSessionId]=useState('');
-  const[cost,setCost]=useState(0);
   const[thinking,setThinking]=useState(false);
   const[busy,setBusy]=useState(false);
   const logRef=useRef<HTMLDivElement|null>(null);
@@ -1138,7 +1137,6 @@ function AiConnect(){
       else{
         say('ai',result.text??'');
         if(result.sessionId)setSessionId(result.sessionId);
-        if(typeof result.costUsd==='number')setCost(prev=>prev+result.costUsd!);
       }
     }catch(error){say('err',(error as Error).message)}
     finally{setThinking(false)}
@@ -1181,8 +1179,7 @@ function AiConnect(){
       <Button type="submit" disabled={!connected||thinking}>{thinking?'답하는 중':'보내기'}</Button>
     </form>
     <footer className="ai-connect-help">
-      <span>고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며 무료 플랜으로는 사용할 수 없습니다.</span>
-      {cost>0&&<b>이번 실행 누적 {cost.toFixed(2)} USD</b>}
+      <span>고객 실명·연락처·주민등록번호·재해 경위는 보내기 전에 걸러집니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며 무료 플랜으로는 사용할 수 없습니다. 구독 계정으로 쓰시면 질문마다 따로 나가는 요금은 없습니다.</span>
     </footer>
   </div>;
 }
