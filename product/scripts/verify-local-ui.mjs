@@ -419,7 +419,21 @@ try {
   await expect(marketingFrame.getByRole('tab', { name: '키워드 분석', exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(marketingFrame.locator('.subtab[data-tab="knowledge"]')).toBeVisible();
   await expect(marketingFrame.locator('.subtab[data-tab="ads"]')).toBeVisible();
+  // 첫 화면은 「오늘」이다 — 결정 카드가 뜨는지, 그리고 자료 기준 시각이 박히는지 본다.
+  await expect(marketingFrame.locator('.subtab[data-tab="today"]')).toBeVisible();
+  await expect(marketingFrame.locator('#today-line')).not.toBeEmpty();
+  // 출처 배너는 분석·지식iN·성과 탭에서 뜬다(SOURCE_NOTICE_TABS). 첫 탭이 「오늘」로 바뀌었으므로
+  // 그 배너를 확인하려면 분석 탭으로 옮겨야 한다. 「오늘」은 자체 데모 경고와 생성 시각을 갖는다.
+  await marketingFrame.locator('.subtab[data-tab="analysis"]').click();
   await expect(marketingFrame.getByText('예시 데이터는 표시하지 않습니다.', { exact: false })).toBeVisible();
+  // 표가 넘쳐 열이 밖으로 밀려나면 채널·괴리를 볼 수 없다. 열 폭 합과 min-width 가 어긋나면 여기서 걸린다.
+  const keywordTable = marketingFrame.locator('.keyword-table');
+  await expect(keywordTable).toBeVisible({ timeout: 30_000 });
+  const tableOverflow = await keywordTable.evaluate((table) => {
+    const wrap = table.closest('.table-scroll');
+    return wrap ? Math.round(table.scrollWidth - wrap.clientWidth) : 0;
+  });
+  if (tableOverflow > 0) throw new Error(`UI_KEYWORD_TABLE_OVERFLOW:${tableOverflow}px`);
   // 팀이 만든 1페이지 요금표·지식iN·기기별 보기·성과 추세는 콘솔이 아니라 분석 리포트에 있다.
   // 리포트를 화면에 걸어 두지 않으면 그 기능들이 만들어져 있어도 대표님에게 닿지 않는다.
   await page.getByRole('button', { name: '분석 리포트', exact: true }).click();

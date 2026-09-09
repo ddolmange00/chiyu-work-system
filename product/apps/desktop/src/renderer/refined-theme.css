@@ -340,7 +340,8 @@ textarea::placeholder {
 .professional-desk .version-bar {
   min-height: 34px;
   gap: 18px;
-  padding: 0 34px;
+  /* 오른쪽은 AI 막대가 떠 있는 자리다. 여백을 두지 않으면 마지막 항목이 가려진다. */
+  padding: 0 232px 0 34px;
   border-top: 1px solid rgba(190, 202, 197, .7);
   color: var(--subtle);
   background: rgba(249, 251, 250, .74);
