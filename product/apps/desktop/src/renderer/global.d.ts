@@ -25,8 +25,23 @@ declare global {
       saveMarketingSettings(patch:Record<string,string>):Promise<MarketingSettingsResult>;
       testMarketingSettings():Promise<MarketingSettingsResult>;
       clearMarketingSettings():Promise<MarketingSettingsResult>;
+      claudeStatus(settle?:boolean):Promise<ClaudeCliStatus>;
+      claudeLogin():Promise<ClaudeCliStatus>;
+      claudeLogout():Promise<ClaudeCliStatus>;
+      claudeInstall():Promise<ClaudeCliStatus>;
     };
   }
+
+  type ClaudeCliStatus = {
+    installed:boolean;
+    path?:string;
+    version?:string;
+    loggedIn:boolean;
+    authMethod?:string;
+    apiProvider?:string;
+    busy?:'login'|'install'|null;
+    error?:string;
+  };
 
   type LocalVaultStatus = {
     state:'ready';

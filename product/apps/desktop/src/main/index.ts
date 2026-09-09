@@ -7,6 +7,7 @@ import { folderFor, prepareDataFolders, type DataFolderKind } from './dataFolder
 import { LocalVaultError, openLocalVault, type LocalVault } from './localVault.js';
 import { createMarketingCredentialStore, marketingCredentialStatus, mergeMarketingCredentialPatch, MarketingCredentialValidationError } from './marketingCredentials.js';
 import { MarketingRuntime } from './marketingRuntime.js';
+import { clearBusy as clearClaudeCliBusy, readStatus as readClaudeCliStatus, startInstall as startClaudeCliInstall, startLogin as startClaudeCliLogin, startLogout as startClaudeCliLogout } from './claudeCliRuntime.js';
 
 app.setName('치유 업무 시스템');
 app.setAppUserModelId('kr.chiyu.worksystem');
@@ -314,6 +315,14 @@ app.whenReady().then(async () => {
     const runtime = await marketingRuntime.restart();
     return { ok: true, status: marketingCredentialStatus({}, await marketingCredentials.encryptionAvailable()), runtime };
   });
+  // Claude Code 연결. 로그인은 Claude Code 가 자기 플로우로 수행하고 우리는 상태만 읽는다.
+  ipcMain.handle('claude:auth-status', async (_event, settle: unknown) => {
+    if (settle === true) clearClaudeCliBusy();
+    return readClaudeCliStatus();
+  });
+  ipcMain.handle('claude:auth-login', async () => startClaudeCliLogin());
+  ipcMain.handle('claude:auth-logout', async () => startClaudeCliLogout());
+  ipcMain.handle('claude:install', async () => startClaudeCliInstall());
   ipcMain.handle('chiyu:request', async (_event, operation: string, payload: Record<string, unknown> = {}) => {
     try {
       if (!localVault) throw localVaultError ?? new LocalVaultError('LOCAL_VAULT_NOT_READY', '개인금고를 열지 못했습니다.');

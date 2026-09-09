@@ -24,5 +24,10 @@ contextBridge.exposeInMainWorld('chiyu', {
   marketingSettingsStatus: () => ipcRenderer.invoke('marketing:settings-status'),
   saveMarketingSettings: (patch: Record<string,string>) => ipcRenderer.invoke('marketing:settings-save', patch),
   testMarketingSettings: () => ipcRenderer.invoke('marketing:settings-test'),
-  clearMarketingSettings: () => ipcRenderer.invoke('marketing:settings-clear')
+  clearMarketingSettings: () => ipcRenderer.invoke('marketing:settings-clear'),
+  // Claude Code 연결. 화면은 상태를 묻고 절차를 시작할 수만 있고, 자격증명에는 닿지 않는다.
+  claudeStatus: (settle?: boolean) => ipcRenderer.invoke('claude:auth-status', settle === true),
+  claudeLogin: () => ipcRenderer.invoke('claude:auth-login'),
+  claudeLogout: () => ipcRenderer.invoke('claude:auth-logout'),
+  claudeInstall: () => ipcRenderer.invoke('claude:install')
 });

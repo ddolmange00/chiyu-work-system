@@ -15,7 +15,7 @@ import { DOCUMENT_SOURCES, fillCaseDocuments, type CustomDocument, type Document
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
 
 type MarketingSection = 'overview'|'keywords'|'banners'|'news';
-type MarketingView = 'console'|'report'|'settings';
+type MarketingView = 'console'|'report'|'settings'|'ai';
 type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'ai-ask'|'marketing-overview'|'marketing-keywords'|'marketing-banners'|'marketing-news'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
 type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'|'reviewer'};device:{id:string;name:string;status:string;networkZone:string};vault:{status:string;aLayer:string;bLayer:string}};
 type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;source_detail?:string;disease_detail?:string;received_at?:string;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
@@ -177,7 +177,7 @@ export function App(){
       <nav aria-label="주요 메뉴">{navGroups.map(group=>('owner' in group&&group.owner)&&role!=='owner'?null:<div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={shortcutPages.indexOf(id as Page)<9?`${label} (Ctrl+${shortcutPages.indexOf(id as Page)+1})`:label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
       <div className="vault-state"><span className="signal"/><div><strong>이 컴퓨터에 저장</strong><small>{session.data!.device.name} · 외부 서버 없음</small></div></div>
     </aside>
-    <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}><header className={`topbar${page==='marketing-overview'?' marketing-topbar':''}`}><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>{page==='marketing-overview'?<div className="marketing-page-title"><Megaphone/><h1>마케팅</h1></div>:<div className="connection"><Database/><b>암호화 정상</b></div>}<div className="top-spacer"/>{page==='marketing-overview'&&<div className="marketing-topbar-actions" aria-label="마케팅 보조 도구"><button type="button" className={marketingView==='console'?'active':''} aria-pressed={marketingView==='console'} onClick={()=>setMarketingView('console')}><BarChart3/>분석 화면</button><button type="button" className={marketingView==='report'?'active':''} aria-pressed={marketingView==='report'} onClick={()=>setMarketingView('report')}><Newspaper/>분석 리포트</button><button type="button" className={marketingView==='settings'?'active':''} aria-pressed={marketingView==='settings'} onClick={()=>setMarketingView('settings')}><KeyRound/>API 설정</button><button type="button" onClick={()=>void window.chiyu?.openMarketingArchive()}><Database/>아카이브</button></div>}<div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
+    <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}><header className={`topbar${page==='marketing-overview'?' marketing-topbar':''}`}><button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>{page==='marketing-overview'?<div className="marketing-page-title"><Megaphone/><h1>마케팅</h1></div>:<div className="connection"><Database/><b>암호화 정상</b></div>}<div className="top-spacer"/>{page==='marketing-overview'&&<div className="marketing-topbar-actions" aria-label="마케팅 보조 도구"><button type="button" className={marketingView==='console'?'active':''} aria-pressed={marketingView==='console'} onClick={()=>setMarketingView('console')}><BarChart3/>분석 화면</button><button type="button" className={marketingView==='report'?'active':''} aria-pressed={marketingView==='report'} onClick={()=>setMarketingView('report')}><Newspaper/>분석 리포트</button><button type="button" className={marketingView==='ai'?'active':''} aria-pressed={marketingView==='ai'} onClick={()=>setMarketingView('ai')}><Sparkles/>AI 연결</button><button type="button" className={marketingView==='settings'?'active':''} aria-pressed={marketingView==='settings'} onClick={()=>setMarketingView('settings')}><KeyRound/>API 설정</button><button type="button" onClick={()=>void window.chiyu?.openMarketingArchive()}><Database/>아카이브</button></div>}<div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div></header>
       <div className={`content${page==='marketing-overview'?` marketing-content marketing-content-${marketingView}`:''}`}>
         {page==='today'&&<Today onOpenCase={openCase} onNew={()=>navigate('new-inquiry')} onDeadlines={()=>navigate('deadlines')} onConsultations={()=>navigate('consultations')} actorId={session.data!.actor.id}/>}
         {page==='consultations'&&<Consultations onNew={()=>navigate('new-inquiry')} onOpen={openConsultation} onEngagement={openEngagement}/>} 
@@ -1056,7 +1056,100 @@ function MarketingConsole({view,onViewChange}:{view:MarketingView;onViewChange:(
         <footer><Button variant="danger" disabled={busy} onClick={clearSettings}>저장값 모두 삭제</Button><span/><Button variant="secondary" disabled={busy} onClick={testSettings}>연결 다시 확인</Button><Button type="submit" disabled={busy}>{busy?'확인 중':'저장하고 연결 확인'}</Button></footer>
       </form>
     </div>}
+    {view==='ai'&&<AiConnect/>}
   </section>;
+}
+
+type ConsoleLine={kind:'in'|'out'|'err';text:string};
+
+function describeClaude(status:ClaudeCliStatus):string{
+  if(!status.installed)return 'Claude Code 가 이 컴퓨터에 없습니다. /INSTALL 을 치면 설치 창이 열립니다.';
+  const version=status.version?` (${status.version})`:'';
+  if(status.error)return `설치됨${version} · ${status.error}`;
+  if(!status.loggedIn)return `설치됨${version}. 아직 로그인 전입니다 — /LOGIN 을 치세요.`;
+  return `연결됨${version} · 인증 방식 ${status.authMethod??'확인됨'}`;
+}
+
+/**
+ * AI 연결 — 명령 한 줄로 노무사님 Claude 계정에 로그인한다.
+ * 로그인 자체는 Claude Code 가 자기 창에서 수행하고, 이 화면은 상태를 읽어 보여 줄 뿐이다.
+ * 계정 비밀번호·토큰은 이 앱을 지나가지 않는다.
+ */
+function AiConnect(){
+  const[status,setStatus]=useState<ClaudeCliStatus|null>(null);
+  const[lines,setLines]=useState<ConsoleLine[]>([{kind:'out',text:'명령을 입력하세요. /HELP 를 치면 쓸 수 있는 명령이 나옵니다.'}]);
+  const[input,setInput]=useState('');
+  const[busy,setBusy]=useState(false);
+  const logRef=useRef<HTMLDivElement|null>(null);
+  const say=useCallback((kind:ConsoleLine['kind'],text:string)=>setLines(prev=>[...prev.slice(-200),{kind,text}]),[]);
+  const load=useCallback(async(settle=false)=>{
+    if(!window.chiyu)return null;
+    try{const next=await window.chiyu.claudeStatus(settle);setStatus(next);return next}
+    catch(error){say('err',(error as Error).message);return null}
+  },[say]);
+  useEffect(()=>{void load()},[load]);
+  useEffect(()=>{logRef.current?.scrollTo({top:logRef.current.scrollHeight})},[lines]);
+  const mode=status?.busy??null;
+  useEffect(()=>{
+    if(mode!=='login'&&mode!=='install')return;
+    const startedAt=Date.now();
+    const timer=window.setInterval(()=>{
+      void(async()=>{
+        if(Date.now()-startedAt>300_000){window.clearInterval(timer);await load(true);say('err','시간이 초과됐습니다. 창에서 절차를 마치셨다면 /STATUS 로 확인해 주세요.');return}
+        const next=await load();
+        if(!next)return;
+        if(mode==='login'&&next.loggedIn){window.clearInterval(timer);await load(true);say('out','로그인되었습니다.')}
+        if(mode==='install'&&next.installed){window.clearInterval(timer);await load(true);say('out',`설치가 확인됐습니다${next.version?` — ${next.version}`:''}. 이제 /LOGIN 을 치세요.`)}
+      })();
+    },3_000);
+    return()=>window.clearInterval(timer);
+  },[mode,load,say]);
+  const run=async(raw:string)=>{
+    const command=raw.trim();if(!command)return;
+    say('in',command);setInput('');
+    if(!window.chiyu){say('err','설치된 데스크톱 앱에서만 사용할 수 있습니다.');return}
+    const key=command.replace(/^\//,'').toLowerCase();
+    setBusy(true);
+    try{
+      if(key==='help'||key==='도움말')say('out','/LOGIN 로그인 · /LOGOUT 로그아웃 · /STATUS 연결 상태 · /INSTALL 최초 설치');
+      else if(key==='login'||key==='로그인'){
+        const next=await window.chiyu.claudeLogin();setStatus(next);
+        if(next.error)say('err',next.error);
+        else say('out','로그인 창을 열었습니다. 브라우저에서 노무사님 Claude 계정으로 승인해 주세요. 끝나면 이 화면의 상태가 바뀝니다.');
+      }
+      else if(key==='logout'||key==='로그아웃'){const next=await window.chiyu.claudeLogout();setStatus(next);say('out','로그아웃했습니다.')}
+      else if(key==='status'||key==='상태'){const next=await load(true);if(next)say('out',describeClaude(next))}
+      else if(key==='install'||key==='설치'){
+        const next=await window.chiyu.claudeInstall();setStatus(next);
+        if(next.error)say('err',next.error);
+        else say('out','설치 창을 열었습니다. 창의 안내를 끝까지 따라가 주세요. 끝나면 이 화면의 상태가 바뀝니다.');
+      }
+      else say('err',`모르는 명령입니다: ${command} — /HELP 를 쳐 보세요.`);
+    }catch(error){say('err',(error as Error).message)}
+    finally{setBusy(false)}
+  };
+  const connected=status?.loggedIn===true;
+  return <div className="ai-connect">
+    <header>
+      <div><span>ANTHROPIC 자체 로그인</span><h2>AI 연결</h2><p>노무사님 Claude 계정으로 로그인합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고, Claude Code 가 직접 보관합니다.</p></div>
+      <p className={connected?'ai-connect-badge ready':'ai-connect-badge'}>
+        <b>{connected?'연결됨':status?.installed?'로그인 전':'설치 필요'}</b>
+        <span>{status?status.version??(status.installed?'버전 확인 중':'Claude Code 없음'):'상태를 읽는 중'}</span>
+      </p>
+    </header>
+    <div className="ai-connect-log" ref={logRef} role="log" aria-live="polite">
+      {lines.map((line,index)=><p key={index} className={`ai-line ai-line-${line.kind}`}>{line.kind==='in'?<b>&gt; {line.text}</b>:line.text}</p>)}
+      {mode&&<p className="ai-line ai-line-out"><RefreshCw className="spin"/>{mode==='login'?'로그인 창에서 승인을 기다리는 중입니다.':'설치 창에서 진행을 기다리는 중입니다.'}</p>}
+    </div>
+    <form className="ai-connect-input" onSubmit={event=>{event.preventDefault();void run(input)}}>
+      <span>&gt;</span>
+      <input value={input} onChange={event=>setInput(event.target.value)} placeholder="/LOGIN" autoComplete="off" spellCheck={false} aria-label="명령 입력"/>
+      <Button type="submit" disabled={busy}>{busy?'실행 중':'실행'}</Button>
+    </form>
+    <footer className="ai-connect-help">
+      <span>Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요합니다. 무료 플랜으로는 로그인해도 사용할 수 없습니다.</span>
+    </footer>
+  </div>;
 }
 
 function Marketing({section,onSection}:{section:MarketingSection;onSection:(section:MarketingSection)=>void}){

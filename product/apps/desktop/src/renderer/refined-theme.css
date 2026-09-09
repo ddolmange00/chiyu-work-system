@@ -2579,3 +2579,90 @@ textarea::placeholder {
   .professional-desk .marketing-settings-form > footer > span { display: none; }
   .professional-desk .marketing-settings-form > footer .button { width: 100%; }
 }
+
+/* AI 연결 — 명령 한 줄로 노무사님 Claude 계정에 로그인하는 자리 */
+.professional-desk .ai-connect {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  overflow: hidden;
+  height: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.professional-desk .ai-connect > header {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(200px, auto);
+  align-items: center;
+  gap: 24px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.professional-desk .ai-connect > header > div > span {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--brand);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.professional-desk .ai-connect h2 { margin: 0; font-size: 17px; }
+.professional-desk .ai-connect > header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.professional-desk .ai-connect-badge {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  text-align: right;
+}
+.professional-desk .ai-connect-badge.ready { border-color: var(--brand); background: var(--brand-soft); }
+.professional-desk .ai-connect-badge b { font-size: 13px; }
+.professional-desk .ai-connect-badge span { color: var(--muted); font-size: 11px; }
+
+.professional-desk .ai-connect-log {
+  overflow-y: auto;
+  padding: 16px 20px;
+  background: #f7f9f8;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.professional-desk .ai-line { margin: 0 0 6px; color: #4f605c; }
+.professional-desk .ai-line-in b { color: var(--ink); font-weight: 700; }
+.professional-desk .ai-line-err { color: var(--warning, #bc6659); }
+.professional-desk .ai-line svg { width: 12px; margin-right: 6px; vertical-align: -2px; }
+
+.professional-desk .ai-connect-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+.professional-desk .ai-connect-input > span { color: var(--brand); font-weight: 700; }
+.professional-desk .ai-connect-input input {
+  flex: 1;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.professional-desk .ai-connect-help {
+  padding: 10px 20px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
