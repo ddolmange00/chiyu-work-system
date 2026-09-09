@@ -65,7 +65,7 @@ function waitForHealth(port: number, child: ChildProcess, timeoutMs = 120_000): 
   });
 }
 
-function runtimeRoot(): string {
+export function runtimeRoot(): string {
   const appRoot = app.getAppPath();
   const candidates = [path.join(appRoot, 'marketing'), path.join(process.resourcesPath, 'marketing')];
   const match = candidates.find(candidate => existsSync(path.join(candidate, 'engine', 'console_server.py')));
@@ -73,7 +73,7 @@ function runtimeRoot(): string {
   return match;
 }
 
-function pythonExecutable(marketingRoot: string): { command: string; args: string[] } {
+export function pythonExecutable(marketingRoot: string): { command: string; args: string[] } {
   const developmentRuntime = path.resolve(app.getAppPath(), '..', '..', '.runtime', 'marketing-python', 'Scripts', 'python.exe');
   const candidates = [path.join(marketingRoot, '.venv', 'Scripts', 'python.exe'), developmentRuntime];
   const match = candidates.find(existsSync);

@@ -266,12 +266,46 @@ const WORKSPACE_GUIDE = `# 치유 마케팅 작업실
 한국어 존댓말. 사무소가 바로 쓸 수 있게 구체적으로. 근거가 된 파일명을 함께 적습니다.
 `;
 
-/** 작업 폴더를 만들고 지침을 깔아 둔다. 이미 있는 지침은 손대지 않는다. */
-export async function ensureWorkspace(cwd: string): Promise<{ path: string; guide: string }> {
+/**
+ * 마케팅 자료를 읽는 MCP 서버. 도구는 전부 읽기 전용이라 자동 허용한다 —
+ * 광고를 등록·중지하는 도구는 서버가 아예 내지 않는다(mcp_server.py 머리말).
+ */
+export const MARKETING_MCP_NAME = 'chiyu-marketing';
+export const MARKETING_MCP_TOOLS = [
+  'keyword_search', 'keyword_summary', 'performance_summary',
+  'knowledge_notes', 'output_files', 'scoring_method', 'ad_copy_draft'
+].map(tool => `mcp__${MARKETING_MCP_NAME}__${tool}`);
+
+export type McpSpec = { command: string; args: string[]; env?: Record<string, string> };
+
+function mcpConfigPath(cwd: string): string {
+  return path.join(cwd, '.mcp.json');
+}
+
+/**
+ * 작업 폴더를 만들고 지침과 MCP 설정을 깔아 둔다.
+ *
+ * 지침(CLAUDE.md)은 이미 있으면 손대지 않는다 — 사무소가 고쳐 쓰는 파일이다.
+ * MCP 설정은 반대로 매번 다시 쓴다 — 설치 경로가 바뀌면 서버를 못 찾기 때문이다.
+ */
+export async function ensureWorkspace(cwd: string, mcp?: McpSpec): Promise<{ path: string; guide: string; mcp: boolean }> {
   await mkdir(cwd, { recursive: true });
   const guide = path.join(cwd, 'CLAUDE.md');
   if (!existsSync(guide)) await writeFile(guide, WORKSPACE_GUIDE, 'utf8');
-  return { path: cwd, guide };
+  if (mcp) {
+    const config = {
+      mcpServers: {
+        [MARKETING_MCP_NAME]: {
+          type: 'stdio',
+          command: mcp.command,
+          args: mcp.args,
+          ...(mcp.env ? { env: mcp.env } : {})
+        }
+      }
+    };
+    await writeFile(mcpConfigPath(cwd), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
+  }
+  return { path: cwd, guide, mcp: Boolean(mcp) };
 }
 
 /** 작업실 터미널을 연다. 실제 Claude Code 가 이 폴더를 작업공간으로 삼아 열린다. */
@@ -360,6 +394,11 @@ export async function ask(prompt: string, options: { sessionId?: string; cwd?: s
     '--append-system-prompt', SYSTEM_PROMPT,
     '--model', options.model ?? 'opus'
   ];
+  // 작업 폴더에 MCP 설정이 있으면 마케팅 자료 도구를 붙인다.
+  // dontAsk 모드에서는 MCP 도구도 기본 거부되므로 읽기 전용 도구를 이름으로 허용한다.
+  if (options.cwd && existsSync(path.join(options.cwd, '.mcp.json'))) {
+    args.push('--mcp-config', path.join(options.cwd, '.mcp.json'), '--allowedTools', ...MARKETING_MCP_TOOLS);
+  }
   if (options.sessionId) args.push('--resume', options.sessionId);
 
   const result = await capture(executable, args, 300_000, {

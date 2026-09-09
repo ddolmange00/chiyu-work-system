@@ -6,7 +6,7 @@ import { createRecoveryPackage, importRecoveryPackage, openSensitiveData, operat
 import { folderFor, prepareDataFolders, type DataFolderKind } from './dataFolders.js';
 import { LocalVaultError, openLocalVault, type LocalVault } from './localVault.js';
 import { createMarketingCredentialStore, marketingCredentialStatus, mergeMarketingCredentialPatch, MarketingCredentialValidationError } from './marketingCredentials.js';
-import { MarketingRuntime } from './marketingRuntime.js';
+import { MarketingRuntime, pythonExecutable, runtimeRoot } from './marketingRuntime.js';
 import { ask as askClaude, clearBusy as clearClaudeCliBusy, ensureWorkspace as ensureClaudeWorkspace, openWorkspaceTerminal as openClaudeTerminal, readStatus as readClaudeCliStatus, startInstall as startClaudeCliInstall, startLogin as startClaudeCliLogin, startLogout as startClaudeCliLogout } from './claudeCliRuntime.js';
 
 app.setName('치유 업무 시스템');
@@ -325,16 +325,30 @@ app.whenReady().then(async () => {
   ipcMain.handle('claude:install', async () => startClaudeCliInstall());
   // 작업 폴더는 사건 금고가 아니라 마케팅 산출물 폴더다. AI 는 여기 자료만 본다.
   const claudeWorkspace = () => marketingRuntime ? marketingRuntime.archivePath : path.join(app.getPath('documents'), '치유 업무자료', '마케팅');
+  // 마케팅 MCP 는 콘솔과 같은 파이썬·같은 산출물 폴더를 쓴다. 계산이 갈라지지 않게 한다.
+  const marketingMcpSpec = (cwd: string) => {
+    try {
+      const root = runtimeRoot();
+      const python = pythonExecutable(root);
+      return { command: python.command, args: [...python.args, path.join(root, 'engine', 'mcp_server.py')], env: { OUTPUT_DIR: cwd } };
+    } catch { return undefined; }
+  };
+  const prepareClaudeWorkspace = async () => {
+    const cwd = claudeWorkspace();
+    return ensureClaudeWorkspace(cwd, marketingMcpSpec(cwd));
+  };
   ipcMain.handle('claude:ask', async (_event, prompt: unknown, sessionId: unknown) => {
     if (typeof prompt !== 'string') return { ok: false, error: '물어볼 내용을 문자열로 보내 주세요.' };
-    const cwd = claudeWorkspace();
-    await ensureClaudeWorkspace(cwd);
+    const { path: cwd } = await prepareClaudeWorkspace();
     return askClaude(prompt, { cwd, ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}) });
   });
-  ipcMain.handle('claude:workspace', async () => ensureClaudeWorkspace(claudeWorkspace()));
-  ipcMain.handle('claude:terminal', async () => openClaudeTerminal(claudeWorkspace()));
+  ipcMain.handle('claude:workspace', async () => prepareClaudeWorkspace());
+  ipcMain.handle('claude:terminal', async () => {
+    const workspace = await prepareClaudeWorkspace();
+    return openClaudeTerminal(workspace.path);
+  });
   ipcMain.handle('claude:workspace-open', async () => {
-    const workspace = await ensureClaudeWorkspace(claudeWorkspace());
+    const workspace = await prepareClaudeWorkspace();
     const error = await shell.openPath(workspace.path);
     return { opened: !error, path: workspace.path, ...(error ? { error } : {}) };
   });
