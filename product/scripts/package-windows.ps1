@@ -58,7 +58,7 @@ try {
   $StagedPreload = Join-Path $AppRoot 'dist-main\preload'
   New-Item -ItemType Directory -Path $StagedMain -Force | Out-Null
   New-Item -ItemType Directory -Path $StagedPreload -Force | Out-Null
-  foreach ($MainFile in @('index.js','localCrypto.js','localVault.js','dataFolders.js','operatorVault.js','marketingCredentials.js','marketingRuntime.js')) {
+  foreach ($MainFile in @('index.js','localCrypto.js','localVault.js','dataFolders.js','operatorVault.js','marketingCredentials.js','marketingRuntime.js','claudeCliRuntime.js','analytics.js','marketingPlaybook.js')) {
     Copy-Item -LiteralPath (Join-Path $DesktopRoot "dist-main\main\$MainFile") -Destination $StagedMain
   }
   Copy-Item -LiteralPath (Join-Path $DesktopRoot 'dist-main\preload\index.js') -Destination $StagedPreload
@@ -92,8 +92,8 @@ try {
   @{
     name = '@chiyu/archive-query'
     private = $true
-    main = './dist/src/index.js'
-    exports = @{ '.' = './dist/src/index.js' }
+    main = './dist/index.js'
+    exports = @{ '.' = './dist/index.js' }
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ArchiveRuntimePackagePath -Encoding utf8
   $XlsxRuntime = Join-Path $ProductRoot 'packages\case-workbook\node_modules\xlsx'
   Copy-RuntimeModule 'xlsx' $XlsxRuntime $RuntimeNodeModules
@@ -105,6 +105,10 @@ try {
     (Join-Path $AppRoot 'dist-main\main\localVault.js'),
     (Join-Path $AppRoot 'dist-main\main\localCrypto.js'),
     (Join-Path $AppRoot 'dist-main\main\marketingRuntime.js'),
+    (Join-Path $AppRoot 'dist-main\main\claudeCliRuntime.js'),
+    (Join-Path $AppRoot 'dist-main\main\analytics.js'),
+    (Join-Path $AppRoot 'dist-main\main\marketingPlaybook.js'),
+    (Join-Path $RuntimeNodeModules '@chiyu\archive-query\dist\index.js'),
     (Join-Path $RuntimeNodeModules '@chiyu\archive-query\package.json'),
     (Join-Path $RuntimeNodeModules '@chiyu\case-forms\package.json'),
     (Join-Path $RuntimeNodeModules '@chiyu\case-workbook\package.json'),

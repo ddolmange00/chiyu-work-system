@@ -89,6 +89,8 @@ class ConsoleHandler(serve.Handler):
             self._json(console_data.performance_payload())
         elif path == "/api/console/archive":
             self._json(console_data.archive_payload())
+        elif path == "/api/console/stats":
+            self._json(console_data.stats_payload())
         elif path == "/report":
             self._report()
         elif path in {"/app.css", "/app.js"}:

@@ -6,6 +6,13 @@
 // 유일한 통로다. 데스크톱과 서버가 이 파일을 함께 쓴다.
 //
 // 이 파일은 `node:sqlite`를 쓰므로 화면(렌더러)에서 import 하지 않는다.
+//
+// 이 꾸러미는 원본 .ts 가 아니라 dist/ 의 컴파일 결과를 내보낸다.
+// Node 는 node_modules 안의 .ts 는 타입 제거를 거부한다
+// (ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING). 개발 실행은 심볼릭 링크라
+// 실제 경로가 node_modules 밖이어서 통과했지만, asar 로 굽는 순간 그 안이 되어
+// 설치본이 켜지자마자 죽었다(2026-09-11 실측). 그래서 컴파일해 싣는다.
+// 굽는 일은 @chiyu/desktop 의 build:deps 가 build 앞에서 대신한다.
 // `packages/domain/src/index.ts` 가 이 파일을 다시 내보내지 않는 이유가 그것이다.
 import { DatabaseSync } from 'node:sqlite';
 

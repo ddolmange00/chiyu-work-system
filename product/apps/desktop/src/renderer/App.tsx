@@ -3,8 +3,7 @@ import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, CalendarClock,
   Check, CheckCircle2, ChevronLeft, ChevronRight, Database, FilePenLine, FileSpreadsheet, House, Inbox, KeyRound,
   LayoutDashboard, LockKeyhole, MapPin, Megaphone, Menu, Newspaper, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Settings,
-  ShieldCheck, Sparkles, Trash2, Upload, UserRound, UsersRound, X
-} from 'lucide-react';
+  ShieldCheck, Sparkles, Trash2, Upload, UserRound, UsersRound, X, Eye, EyeOff } from 'lucide-react';
 import { formatKoreanMobile } from '@chiyu/domain';
 import { requestApi, ApiRequestError } from './api.js';
 import { IntegratedArchive, type ArchiveDataset } from './IntegratedArchive.js';
@@ -13,21 +12,22 @@ import {
 } from './IntegratedPanels.js';
 import { DOCUMENT_SOURCES, fillCaseDocuments, type CustomDocument, type DocumentOverride, type DocumentSettings, type DocumentSource } from './caseDocuments.js';
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
+import { TemplateCanvas } from './TemplateCanvas.js';
+import { diseaseLabels, inquirySources, LOST_REASON_OPTIONS, statusLabels, toLocalInput } from './labels.js';
+import { CHART_INK } from './charts.js';
+import { AnalysisAssumptionsEditor, ManagementAnalysis, MarketingAnalysis, PipelineStrip, SalesAnalysis } from './analysisPages.js';
 
 type MarketingSection = 'overview'|'keywords'|'banners'|'news';
 type MarketingView = 'home'|'console'|'report'|'settings'|'ai';
 type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'marketing-overview'|'marketing-keywords'|'marketing-banners'|'marketing-news'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
 type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'|'reviewer'};device:{id:string;name:string;status:string;networkZone:string};vault:{status:string;aLayer:string;bLayer:string}};
-type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;source_detail?:string;disease_detail?:string;received_at?:string;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
+type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;source_detail?:string;disease_detail?:string;received_at?:string;consulted_at?:string;search_keyword?:string|null;campaign_code?:string|null;lost_reason?:string|null;first_response_at?:string|null;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
 type CaseRow = {case_id:string;title:string;disease_id:string;stage:string;next_action?:string;due_at?:string;agreement_at:string;intake_at:string;customer_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;owner:string};
 
-const statusLabels:Record<string,string>={new:'새 문의',consulted:'상담 완료',engagement_review:'착수 검토',converted:'착수 전환',not_engaged:'미착수',closed:'종료',posted:'게시 중',reserved:'예약',available:'공석',expired:'만료',review:'검토 대기',overdue:'기한 경과',urgent:'임박',planned:'예정',due:'미수',paid:'수납 완료',refunded:'환불',active:'정상',completed:'완료'};
-const diseaseLabels:Record<string,string>={msk:'근골격계',hl:'소음성 난청',cva:'뇌심혈관',pneu:'진폐',copd:'COPD',ca:'직업성 암',acc:'업무상 사고',mh:'정신질환',etc:'기타'};
 // 유입 경로 보기는 새 문의 폼과 수정 폼이 같아야 한다. 한 곳에서만 고친다.
 // 유입 경로. 「온라인」과 「네이버 검색」, 「광고」와 「현수막」이 겹쳐 무엇을 고를지 애매했다.
 // 사무소가 실제로 부르는 이름으로 맞추고(2026-09-08), 경로마다 더 물을 것을 따로 받는다 —
 // 「홍보」로만 적어 두면 무슨 홍보였는지 나중에 알 수 없다.
-const inquirySources=['지인소개','영업','워킹','홍보','온라인','지하철','기타'];
 const sourceDetailLabels:Record<string,string>={'지인소개':'소개해 주신 분','영업':'영업사원 이름','홍보':'어떤 홍보였는지','온라인':'어디서 보셨는지','지하철':'어느 역·노선','기타':'어떻게 알고 오셨는지'};
 const sourceDetailHints:Record<string,string>={'지인소개':'예: 김철수','영업':'예: 박영업','홍보':'예: 현수막·전단·버스 광고','온라인':'예: 네이버 검색·블로그·유튜브','지하철':'예: 2호선 신도림역','기타':'예: 병원에서 안내받음'};
 /** 오늘 날짜를 date 입력칸이 받는 모양(2026-09-08)으로. 시간대를 건드리지 않는다. */
@@ -206,38 +206,36 @@ function LocalVaultGate({error}:{error:ApiRequestError}){
 }
 
 function BusinessAnalytics(){
+  // 영업(문의→착수)과 경영(착수 이후)을 탭으로 나눈다. 마케팅(노출→문의)은 마케팅 화면이 맡는다.
+  const[tab,setTab]=useState<'sales'|'management'>(()=>{try{return localStorage.getItem('chiyu.analysis.tab')==='management'?'management':'sales'}catch{return 'sales'}});
+  const choose=(value:'sales'|'management')=>{setTab(value);try{localStorage.setItem('chiyu.analysis.tab',value)}catch{/* 저장 못 해도 화면은 바뀐다 */}};
   const dash=useRemote<any>('dashboard');
-  if(dash.loading)return <Loading/>;
-  if(dash.error)return <ErrorState error={dash.error} retry={dash.reload}/>;
   const stages:CaseStageRow[]=dash.data?.caseStages??[];
   const groups=groupCaseStages(stages);
-  const totalCases=groups.reduce((sum,group)=>sum+group.count,0);
   return <>
-    <PageTitle title="경영 분석" description="문의가 어디서 오고 어떻게 사건이 되는지 봅니다. 표본이 작으면 비율 대신 건수로 보여 드립니다."/>
-    <div className="metric-strip">
-      <div><span>진행 중 사건</span><strong>{totalCases}</strong><small>단계별 합계</small></div>
-      {groups.slice(0,3).map(group=><div key={group.id}><span>{group.label}</span><strong>{group.count}</strong><small>{group.description}</small></div>)}
-    </div>
-    <section className="surface">
-      <header className="section-head"><div><h2>사건 진행 단계</h2><p>공단 절차 기준입니다. 영업 퍼널과 섞지 않습니다.</p></div></header>
-      {groups.length?<table><thead><tr><th>단계</th><th>세부</th><th>건수</th></tr></thead><tbody>
-        {groups.map(group=><tr key={group.id}><td><strong>{group.label}</strong><small>{group.description}</small></td>
-          <td>{group.stages.slice(0,CASE_GROUP_PREVIEW_SIZE).map(stage=>stage.label).join(' · ')||'—'}</td>
-          <td>{group.count}</td></tr>)}
-      </tbody></table>:<Empty title="아직 집계할 사건이 없습니다" description="사건을 등록하면 단계별 분포가 여기에 쌓입니다."/>}
-    </section>
-    <Notice tone="info" title="매출·수납과 유입 분석은 서버 연결 뒤에 채웁니다">
-      계약금액과 실입금을 다른 줄로 보여 주고, 경로별 착수 전환을 마케팅 화면과 같은 숫자로 잇습니다. 지금은 사건 진행만 집계합니다.
-    </Notice>
+    <PageTitle title="경영 분석" description="영업(문의 → 상담 → 착수)과 경영(착수 이후 돈과 사건의 흐름)을 나눠 봅니다. 비율마다 표본 수와 95% 구간을 붙입니다."
+      actions={<div className="segmented analysis-tabs" role="tablist" aria-label="분석 영역">
+        <button type="button" role="tab" aria-selected={tab==='sales'} className={tab==='sales'?'active':''} onClick={()=>choose('sales')}>영업</button>
+        <button type="button" role="tab" aria-selected={tab==='management'} className={tab==='management'?'active':''} onClick={()=>choose('management')}>경영</button>
+      </div>}/>
+    {tab==='sales'?<SalesAnalysis/>:<ManagementAnalysis>
+      <section className="surface">
+        <header className="section-head"><div><h2>사건 진행 단계</h2><p>공단 절차 기준입니다. 영업 퍼널과 섞지 않습니다.</p></div></header>
+        {dash.error?<ErrorState error={dash.error} retry={dash.reload}/>:dash.loading?<Loading/>:groups.length?<table><thead><tr><th>단계</th><th>세부</th><th>건수</th></tr></thead><tbody>
+          {groups.map(group=><tr key={group.id}><td><strong>{group.label}</strong><small>{group.description}</small></td>
+            <td>{group.stages.slice(0,CASE_GROUP_PREVIEW_SIZE).map(stage=>stage.label).join(' · ')||'—'}</td>
+            <td>{group.count}</td></tr>)}
+        </tbody></table>:<Empty title="아직 집계할 사건이 없습니다" description="사건을 등록하면 단계별 분포가 여기에 쌓입니다."/>}
+      </section>
+    </ManagementAnalysis>}
   </>;
 }
 
 type TemplateSummary={diseaseId:string;title:string;sheet:string;fieldCount:number;customized:boolean;hiddenCount:number;addedCount:number};
-type TemplateField={fieldKey:string;defaultLabel:string;label:string;type:string;group:string;sourceHeader:string|null;width:number;hidden:boolean;order:number;addedByOffice:boolean;protectedField:boolean};
+type TemplateField={fieldKey:string;defaultLabel:string;label:string;type:string;group:string;sourceHeader:string|null;width:number;rows?:number;hidden:boolean;order:number;addedByOffice:boolean;protectedField:boolean};
 type TemplateDetail={diseaseId:string;title:string;sheet:string;customized:boolean;groups:string[];fields:TemplateField[]};
 type TemplateResponse={templates:TemplateSummary[];selected?:TemplateDetail};
 
-const templateWidthLabels:Record<number,string>={1:'좁게',2:'보통',3:'넓게',4:'한 줄 전체'};
 
 // 사건 양식 편집. 칸 이름·폭·순서를 사무소가 정하고, 필요한 칸을 새로 만든다.
 // 기본 양식은 프로그램이 갖고 있고 여기서 바꾼 것만 얹히므로, 언제든 되돌릴 수 있다.
@@ -262,14 +260,20 @@ function FormTemplateEditor(){
   const patch=(fieldKey:string,change:Partial<TemplateField>)=>{
     setFields(current=>current.map(field=>field.fieldKey===fieldKey?{...field,...change}:field));setDirty(true);
   };
-  const move=(index:number,step:number)=>{
+  // 캔버스에서 칸을 끌어 놓은 자리로 옮긴다
+  const moveTo=(fromKey:string,toKey:string)=>{
     setFields(current=>{
-      const next=[...current];const target=index+step;
-      if(target<0||target>=next.length)return current;
-      [next[index],next[target]]=[next[target]!,next[index]!];
+      const from=current.findIndex(field=>field.fieldKey===fromKey);const to=current.findIndex(field=>field.fieldKey===toKey);
+      if(from<0||to<0||from===to)return current;
+      const next=[...current];const[item]=next.splice(from,1);next.splice(to,0,item!);
       return next.map((field,order)=>({...field,order}));
     });
     setDirty(true);
+  };
+  // 편집을 닫는다. 저장 안 한 변경이 있으면 한 번 묻는다
+  const close=()=>{
+    if(dirty&&!window.confirm('저장하지 않은 변경이 있습니다. 닫을까요?'))return;
+    setDiseaseId('');setFields([]);setDirty(false);setAdding(false);setMessage(null);
   };
   const addField=(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();
@@ -283,7 +287,7 @@ function FormTemplateEditor(){
   const save=async()=>{
     setBusy(true);setMessage(null);
     try{
-      const result=await requestApi<{fieldCount:number;addedCount:number}>('saveFormTemplate',{diseaseId,fields:fields.map((field,order)=>({fieldKey:field.fieldKey,label:field.label,width:field.width,hidden:field.hidden,order,type:field.type,group:field.group}))});
+      const result=await requestApi<{fieldCount:number;addedCount:number}>('saveFormTemplate',{diseaseId,fields:fields.map((field,order)=>({fieldKey:field.fieldKey,label:field.label,width:field.width,...(field.rows?{rows:field.rows}:{}),hidden:field.hidden,order,type:field.type,group:field.group}))});
       await load(diseaseId);
       setMessage({tone:'success',text:`저장했습니다. 고친 칸 ${result.fieldCount}개 · 새로 만든 칸 ${result.addedCount}개`});
     }catch(error){setMessage({tone:'danger',text:(error as ApiRequestError).message})}
@@ -317,11 +321,12 @@ function FormTemplateEditor(){
 
     {data.selected&&<div className="access-block">
       <div className="access-block-head">
-        <div><h3>{data.selected.title}의 칸</h3><p>보이는 칸 {visible}개 / 전체 {fields.length}개 · 순서와 폭을 정하고 필요 없는 칸은 숨깁니다.</p></div>
+        <div><h3>{data.selected.title}의 칸</h3><p>보이는 칸 {visible}개 / 전체 {fields.length}개 · 사건 화면과 같은 배치입니다. 칸 오른쪽 끝을 끌면 폭, 여러 줄 칸은 아래 끝을 끌면 높이가 바뀝니다. ⋮⋮ 를 끌어 순서를 바꾸고, 이름을 누르면 바로 고칩니다.</p></div>
         <div className="template-actions">
           <Button variant="secondary" icon={<Plus/>} disabled={busy} onClick={()=>setAdding(current=>!current)}>{adding?'접기':'칸 추가'}</Button>
           {data.selected.customized&&<Button variant="secondary" disabled={busy} onClick={()=>void reset()}>기본값으로</Button>}
           <Button icon={<Check/>} disabled={busy||!dirty} onClick={()=>void save()}>{busy?'저장 중…':dirty?'저장':'변경 없음'}</Button>
+          <Button variant="secondary" icon={<X/>} disabled={busy} onClick={close}>닫기</Button>
         </div>
       </div>
 
@@ -332,31 +337,7 @@ function FormTemplateEditor(){
         <Button type="submit">칸 만들기</Button>
       </form>}
 
-      <table className="access-table template-table"><thead><tr><th>순서</th><th>칸 이름</th><th>묶음</th><th>폭</th><th>보이기</th><th>엑셀 열</th></tr></thead><tbody>
-        {fields.map((field,index)=><tr key={field.fieldKey} className={field.hidden?'template-hidden':''}>
-          <td className="template-order">
-            <button type="button" aria-label={`${field.label} 위로`} disabled={index===0} onClick={()=>move(index,-1)}>↑</button>
-            <button type="button" aria-label={`${field.label} 아래로`} disabled={index===fields.length-1} onClick={()=>move(index,1)}>↓</button>
-          </td>
-          <td>
-            <input value={field.label} maxLength={80} disabled={field.protectedField}
-              onChange={event=>patch(field.fieldKey,{label:event.target.value})}/>
-            {field.protectedField&&<small>보호 등급 칸이라 이름을 바꿀 수 없습니다.</small>}
-            {field.addedByOffice&&<small>사무소가 만든 칸</small>}
-            {!field.protectedField&&!field.addedByOffice&&field.label!==field.defaultLabel&&<small>원래 이름 · {field.defaultLabel}</small>}
-          </td>
-          <td>{field.group}</td>
-          <td>
-            <select value={field.width} onChange={event=>patch(field.fieldKey,{width:Number(event.target.value)})}>
-              {[1,2,3,4].map(width=><option key={width} value={width}>{templateWidthLabels[width]}</option>)}
-            </select>
-          </td>
-          <td>
-            <label className="template-toggle"><input type="checkbox" checked={!field.hidden} onChange={event=>patch(field.fieldKey,{hidden:!event.target.checked})}/><span>{field.hidden?'숨김':'보임'}</span></label>
-          </td>
-          <td>{field.sourceHeader ?? <span className="access-locked">없음</span>}</td>
-        </tr>)}
-      </tbody></table>
+      <TemplateCanvas fields={fields} onPatch={patch} onMove={moveTo}/>
       <p className="access-note">엑셀 열 이름이 있는 칸은 삽입·추출이 그 이름으로 연결됩니다. 사무소가 만든 칸은 칸 이름 그대로 엑셀에 나갑니다.</p>
     </div>}
   </section>;
@@ -450,7 +431,7 @@ function LocalDataManagement(){
   const load=async()=>{if(!window.chiyu)return;setStatus(await window.chiyu.localVaultStatus())};
   useEffect(()=>{void load()},[]);
   const backup=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.backupLocalVault();setMessage(`백업을 저장했습니다: ${result.path}`);await load()}catch(reason){setMessage((reason as Error).message)}finally{setBusy(false)}};
-  return <><PageTitle title="설정" description="사무소·직원, 금고와 백업, 사건 양식, 자료와 연결을 관리합니다." actions={<Button icon={<Database/>} disabled={busy} onClick={backup}>{busy?'백업 중':'지금 백업'}</Button>}/>{message&&<Notice tone={message.includes('저장했습니다')?'success':'danger'} title="백업 결과">{message}</Notice>}<div className="system-ledger local-ledger"><section className="surface"><header><Database/><div><h2>개인 업무 원장</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>저장 위치</dt><dd>{status?.databasePath??'확인 중'}</dd><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></dl></section><section className="surface"><header><Search/><div><h2>판례·판정 아카이브</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></dl></section><section className="surface"><header><ShieldCheck/><div><h2>백업</h2><Status value={status?.lastBackupAt?'completed':'대기'}/></div></header><dl><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd><dt>백업 폴더</dt><dd>문서\치유 업무자료\백업</dd><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></dl><Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button></section></div><FormTemplateEditor/><DocumentFormEditor/><AccessControl/><Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice></>;
+  return <><PageTitle title="설정" description="사무소·직원, 금고와 백업, 사건 양식, 자료와 연결을 관리합니다." actions={<Button icon={<Database/>} disabled={busy} onClick={backup}>{busy?'백업 중':'지금 백업'}</Button>}/>{message&&<Notice tone={message.includes('저장했습니다')?'success':'danger'} title="백업 결과">{message}</Notice>}<div className="system-ledger local-ledger"><section className="surface"><header><Database/><div><h2>개인 업무 원장</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>저장 위치</dt><dd>{status?.databasePath??'확인 중'}</dd><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></dl></section><section className="surface"><header><Search/><div><h2>판례·판정 아카이브</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></dl></section><section className="surface"><header><ShieldCheck/><div><h2>백업</h2><Status value={status?.lastBackupAt?'completed':'대기'}/></div></header><dl><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd><dt>백업 폴더</dt><dd>문서\치유 업무자료\백업</dd><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></dl><Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button></section></div><FormTemplateEditor/><DocumentFormEditor/><AnalysisAssumptionsEditor/><AccessControl/><Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice></>;
 }
 
 // 서류 서식 관리 — 사무소가 기본 서식의 문구를 고치고, 안 쓰는 칸을 숨기고,
@@ -509,13 +490,14 @@ function DocumentFormEditor(){
           <label><span>근거 서식번호</span><input value={override.formNumber??''} placeholder={document.formNumber} onChange={event=>patch(document.id,{formNumber:event.target.value})}/></label>
           <label className="span-2"><span>제출처 문구</span><input value={override.submitTo??''} placeholder={document.submitTo} onChange={event=>patch(document.id,{submitTo:event.target.value})}/></label>
         </div>
-        <div className="document-field-list">
-          {document.sections.map(section=><div key={section.heading}>
+        {/* 칸을 촘촘한 격자로. 눈 단추로 숨기고, 칸에 바로 새 이름을 적는다(체크박스 세로 목록을 대신한다) */}
+        <div className="doc-field-board">
+          {document.sections.map(section=><div key={section.heading} className="doc-field-section">
             <b>{section.heading}</b>
-            {section.fields.map(field=><label key={field.label} className="document-field-row">
-              <input type="checkbox" checked={!hidden.has(field.label)} onChange={()=>toggleHidden(document.id,field.label)}/>
-              <input value={override.labels?.[field.label]??''} placeholder={field.label} onChange={event=>renameField(document.id,field.label,event.target.value)}/>
-            </label>)}
+            <div className="doc-field-grid">{section.fields.map(field=>{const off=hidden.has(field.label);return <div key={field.label} className={`doc-field-chip${off?' off':''}`}>
+              <button type="button" className="doc-field-eye" aria-pressed={!off} aria-label={off?`${field.label} 보이기`:`${field.label} 숨기기`} title={off?'숨김 — 눌러서 보이기':'보임 — 눌러서 숨기기'} onClick={()=>toggleHidden(document.id,field.label)}>{off?<EyeOff/>:<Eye/>}</button>
+              <input value={override.labels?.[field.label]??''} placeholder={field.label} aria-label={`${field.label} 칸 이름`} onChange={event=>renameField(document.id,field.label,event.target.value)}/>
+            </div>})}</div>
           </div>)}
         </div>
       </details>;
@@ -719,7 +701,7 @@ function Consultations({onNew,onOpen,onEngagement}:{onNew:()=>void;onOpen:(item:
   const[filter,setFilter]=useState('all');
   if(loading)return<Loading/>;if(error)return<ErrorState error={error} retry={()=>location.reload()}/>;
   const items=data!.items.filter(i=>filter==='all'||i.status===filter);
-  return <><PageTitle title="문의·상담" description="상담 단계와 정식 착수 뒤 고객·사건을 명확히 분리합니다." actions={<Button icon={<Plus/>} onClick={onNew}>새 문의 받기</Button>}/>
+  return <><PageTitle title="문의·상담" description="상담 단계와 정식 착수 뒤 고객·사건을 명확히 분리합니다." actions={<Button icon={<Plus/>} onClick={onNew}>새 문의 받기</Button>}/><PipelineStrip/>
     <section className="surface"><div className="table-toolbar"><div className="segmented">{[['all','전체'],['new','새 문의'],['consulted','상담 완료'],['engagement_review','착수 검토'],['not_engaged','미착수']].map(([id,label])=>{const count=id==='all'?data!.items.length:data!.items.filter(i=>i.status===id).length;return <button key={id} className={filter===id?'active':''} onClick={()=>setFilter(id??'all')}>{label}<em>{count}</em></button>})}</div><span>{items.length}건 · 내부망 실명 표시</span></div>
     <div className="table-scroll"><table><thead><tr><th>문의자</th><th>문의 개요</th><th>유입</th><th>상담 단계</th><th>문의일</th><th>다음 일정·담당</th><th/></tr></thead><tbody>{items.map(item=><tr key={item.inquiry_id}><td><strong>{visibleName(item)}</strong><small>{visiblePhone(item)}</small></td><td>{item.disease_hint==='etc'&&item.disease_detail?item.disease_detail:diseaseLabels[item.disease_hint??'']??'유형 확인 전'}<small>{item.occupation_hint??'직종 미입력'}</small></td><td>{item.source}{(item.source_detail??item.referrer_name)&&<small>{item.source_detail??item.referrer_name}</small>}</td><td><Status value={item.status}/></td><td><strong>{formatShortDate(item.received_at??item.created_at)}</strong><small>{elapsedLabel(item.received_at??item.created_at)}</small></td><td>{formatDate(item.next_contact_at)}<small>{item.owner??'미배정'}</small></td><td>{item.status==='engagement_review'?<button className="engagement-cta" onClick={()=>onEngagement(item)}><span>고객·사건 만들기</span><ArrowRight/></button>:<button className="row-action" onClick={()=>onOpen(item)}>상담 열기 <ChevronRight/></button>}</td></tr>)}</tbody></table></div></section></>;
 }
@@ -727,20 +709,21 @@ function Consultations({onNew,onOpen,onEngagement}:{onNew:()=>void;onOpen:(item:
 function ConsultationDetail({inquiry,role,onBack,onDeleted,onEngagement}:{inquiry:Inquiry;role:Session['actor']['role'];onBack:()=>void;onDeleted:()=>void;onEngagement:(item:Inquiry)=>void}){
   const[current,setCurrent]=useState(inquiry);const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[editing,setEditing]=useState(false);const[phone,setPhone]=useState(visiblePhone(inquiry));const[source,setSource]=useState(inquiry.source);const[disease,setDisease]=useState(inquiry.disease_hint??'');const[deleteOpen,setDeleteOpen]=useState(false);const[deleteBusy,setDeleteBusy]=useState(false);const[deleteError,setDeleteError]=useState('');
   const changeStatus=async(status:string)=>{setBusy(true);setError('');try{await requestApi('setInquiryStatus',{id:current.inquiry_id,body:{status}});const changed={...current,status};setCurrent(changed);return changed}catch(e){setError((e as Error).message);return null}finally{setBusy(false)}};
+  const setLostReason=async(reason:string)=>{setBusy(true);setError('');try{await requestApi('updateInquiry',{id:current.inquiry_id,body:{lostReason:reason}});setCurrent({...current,lost_reason:reason||null})}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
   const startEngagement=async()=>{const changed=current.status==='engagement_review'?current:await changeStatus('engagement_review');if(changed)onEngagement(changed)};
-  const save=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();setBusy(true);setError('');const form=new FormData(event.currentTarget);const nextContact=String(form.get('nextContact')??'');const occupation=String(form.get('occupation')??'');const disease=String(form.get('disease')??'');const note=String(form.get('note')??'');const nextContactAt=nextContact?new Date(nextContact).toISOString():'';const sourceDetail=sourceDetailLabels[source]?String(form.get('sourceDetail')??''):'';const receivedAt=String(form.get('receivedAt')??'');const{occupation_hint:_oldOccupation,disease_hint:_oldDisease,consultation_note:_oldNote,next_contact_at:_oldNextContact,referrer_name:_oldReferrer,source_detail:_oldSourceDetail,received_at:_oldReceived,...base}=current;const changed:Inquiry={...base,display_name:String(form.get('name')),phone_display:phone,phone_last4:phone.replace(/\D/g,'').slice(-4),source,...(sourceDetail?{source_detail:sourceDetail}:{}),...(receivedAt?{received_at:new Date(`${receivedAt}T00:00:00`).toISOString()}:{}),...(occupation?{occupation_hint:occupation}:{}),...(disease?{disease_hint:disease}:{}),...(note?{consultation_note:note}:{}),...(nextContactAt?{next_contact_at:nextContactAt}:{})};try{await requestApi('updateInquiry',{id:current.inquiry_id,body:{displayName:changed.display_name,phone,source,sourceDetail,receivedAt:receivedAt||undefined,occupationHint:occupation,diseaseHint:disease||undefined,diseaseDetail:disease==='etc'?String(form.get('diseaseDetail')??''):undefined,consultationNote:note,nextContactAt:nextContactAt||null}});setCurrent(changed);setEditing(false)}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
+  const save=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();setBusy(true);setError('');const form=new FormData(event.currentTarget);const nextContact=String(form.get('nextContact')??'');const occupation=String(form.get('occupation')??'');const disease=String(form.get('disease')??'');const note=String(form.get('note')??'');const nextContactAt=nextContact?new Date(nextContact).toISOString():'';const sourceDetail=sourceDetailLabels[source]?String(form.get('sourceDetail')??''):'';const receivedAt=String(form.get('receivedAt')??'');const consultedAt=String(form.get('consultedAt')??'');const{occupation_hint:_oldOccupation,disease_hint:_oldDisease,consultation_note:_oldNote,next_contact_at:_oldNextContact,referrer_name:_oldReferrer,source_detail:_oldSourceDetail,received_at:_oldReceived,consulted_at:_oldConsulted,...base}=current;const changed:Inquiry={...base,display_name:String(form.get('name')),phone_display:phone,phone_last4:phone.replace(/\D/g,'').slice(-4),source,...(sourceDetail?{source_detail:sourceDetail}:{}),...(receivedAt?{received_at:new Date(`${receivedAt}T00:00:00`).toISOString()}:{}),...(consultedAt?{consulted_at:consultedAt}:{}),search_keyword:String(form.get('searchKeyword')??'')||null,campaign_code:String(form.get('campaignCode')??'')||null,lost_reason:String(form.get('lostReason')??'')||null,first_response_at:form.get('firstResponseAt')?new Date(String(form.get('firstResponseAt'))).toISOString():null,...(occupation?{occupation_hint:occupation}:{}),...(disease?{disease_hint:disease}:{}),...(note?{consultation_note:note}:{}),...(nextContactAt?{next_contact_at:nextContactAt}:{})};try{await requestApi('updateInquiry',{id:current.inquiry_id,body:{displayName:changed.display_name,phone,source,sourceDetail,receivedAt:receivedAt||undefined,consultedAt,searchKeyword:String(form.get('searchKeyword')??''),campaignCode:String(form.get('campaignCode')??''),lostReason:String(form.get('lostReason')??''),firstResponseAt:form.get('firstResponseAt')?new Date(String(form.get('firstResponseAt'))).toISOString():'',occupationHint:occupation,diseaseHint:disease||undefined,diseaseDetail:disease==='etc'?String(form.get('diseaseDetail')??''):undefined,consultationNote:note,nextContactAt:nextContactAt||null}});setCurrent(changed);setEditing(false)}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
   const remove=async(reason:string)=>{setDeleteBusy(true);setDeleteError('');try{await requestApi('deleteInquiry',{id:current.inquiry_id,body:{reason}});onDeleted()}catch(e){setDeleteError((e as Error).message)}finally{setDeleteBusy(false)}};
   const editAction=()=>{setPhone(visiblePhone(current));setSource(current.source);setError('');setEditing(true)};
   return <><PageTitle back={onBack} title={`${visibleName(current)} 상담`} description={`${visiblePhone(current)} · ${current.source}${current.referrer_name?`(${current.referrer_name})`:''} 유입 · 담당 ${current.owner??'미배정'}`} actions={<div className="record-edit-actions"><Status value={current.status}/>{!current.pii_masked&&!editing&&<Button variant="secondary" icon={<FilePenLine/>} onClick={editAction}>수정</Button>}{role==='owner'&&<Button variant="danger" icon={<Trash2/>} onClick={()=>{setDeleteError('');setDeleteOpen(true)}}>삭제</Button>}</div>}/>
-    <div className="consultation-layout">{editing?<form className="surface consultation-record record-edit-form" onSubmit={save}><div className="section-head"><div><h2>문의 기록 수정</h2><p>저장하면 문의 목록과 다음 상담 일정에 바로 반영됩니다.</p></div></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required defaultValue={visibleName(current)}/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" maxLength={13} value={phone} onChange={event=>setPhone(formatKoreanMobile(event.target.value))}/></label><label><span>유입 경로 *</span><select name="source" value={source} onChange={event=>setSource(event.target.value)}>{[...new Set([...inquirySources,current.source])].map(item=><option key={item}>{item}</option>)}</select></label>{sourceDetailLabels[source]&&<label><span>{sourceDetailLabels[source]}</span><input name="sourceDetail" maxLength={200} defaultValue={current.source_detail??current.referrer_name??''} placeholder={sourceDetailHints[source]}/></label>}<label><span>접수 날짜</span><input name="receivedAt" type="date" defaultValue={dateInputValue(current.received_at??current.created_at)}/></label><label><span>직종 힌트</span><input name="occupation" defaultValue={current.occupation_hint??''}/></label><label><span>문의 유형</span><select name="disease" value={disease} onChange={event=>setDisease(event.target.value)}><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>{disease==='etc'&&<label><span>어떤 재해인지</span><input name="diseaseDetail" maxLength={200} defaultValue={current.disease_detail??''} placeholder="예: 화학물질 중독"/></label>}<label><span>다음 연락</span><input name="nextContact" type="datetime-local" defaultValue={localDateTimeValue(current.next_contact_at)}/></label><label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} defaultValue={current.consultation_note??''}/></label></div>{error&&<Notice tone="danger" title="수정하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" disabled={busy} onClick={()=>{setEditing(false);setError('')}}>취소</Button><Button type="submit" disabled={busy} icon={busy?<RefreshCw className="spin"/>:<Check/>}>{busy?'저장 중':'수정 내용 저장'}</Button></div></form>:<section className="surface consultation-record"><div className="section-head"><div><h2>상담 기록</h2><p>착수 전 문의 단계의 최소정보입니다.</p></div></div><dl><dt>문의 유형</dt><dd>{diseaseLabels[current.disease_hint??'']??'상담 후 확인'}</dd><dt>직종 힌트</dt><dd>{current.occupation_hint??'미입력'}</dd><dt>다음 연락</dt><dd>{formatDate(current.next_contact_at)}</dd><dt>문의 접수</dt><dd>{formatDate(current.received_at??current.created_at)}</dd></dl><div className="consultation-note"><span>상담 개요</span><p>{current.consultation_note??'기록된 상담 개요가 없습니다.'}</p></div></section>}
-    <aside className="surface consultation-actions"><h2>다음 단계</h2><p>착수하기로 했다면 바로 고객·사건 입력 화면으로 이동합니다.</p>{current.status==='converted'?<Notice tone="success" title="착수 전환 완료">고객과 사건이 생성되어 사건 운영 화면으로 이동했습니다.</Notice>:<><label className="status-change-field"><span>상담 상태</span><select aria-label="상담 상태" value={current.status} disabled={busy} onChange={event=>void changeStatus(event.target.value)}>{inquiryStatusChoices.map(value=><option key={value} value={value}>{statusLabels[value]??value}</option>)}</select><small className="field-help">앞뒤 순서에 관계없이 언제든 되돌릴 수 있습니다.</small></label><Button disabled={busy} onClick={startEngagement} icon={<ArrowRight/>}>{current.status==='engagement_review'?'고객·사건 정보 입력':'착수하고 고객·사건 만들기'}</Button><Notice tone="info" title="바로 이어서 입력">처음 받은 이름·연락처·직종·상담 메모를 착수 폼의 맞는 칸에 미리 채웁니다.</Notice></>}{error&&!editing&&<Notice tone="danger" title="상태를 바꾸지 못했습니다">{error}</Notice>}</aside></div>
+    <div className="consultation-layout">{editing?<form className="surface consultation-record record-edit-form" onSubmit={save}><div className="section-head"><div><h2>문의 기록 수정</h2><p>저장하면 문의 목록과 다음 상담 일정에 바로 반영됩니다.</p></div></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required defaultValue={visibleName(current)}/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" maxLength={13} value={phone} onChange={event=>setPhone(formatKoreanMobile(event.target.value))}/></label><label><span>유입 경로 *</span><select name="source" value={source} onChange={event=>setSource(event.target.value)}>{[...new Set([...inquirySources,current.source])].map(item=><option key={item}>{item}</option>)}</select></label>{sourceDetailLabels[source]&&<label><span>{sourceDetailLabels[source]}</span><input name="sourceDetail" maxLength={200} defaultValue={current.source_detail??current.referrer_name??''} placeholder={sourceDetailHints[source]}/></label>}<label><span>접수 날짜</span><input name="receivedAt" type="date" defaultValue={dateInputValue(current.received_at??current.created_at)}/></label><label><span>상담 날짜</span><input name="consultedAt" type="date" defaultValue={current.consulted_at??''}/></label><label><span>유입 검색어</span><input name="searchKeyword" maxLength={200} defaultValue={current.search_keyword??''}/></label><label><span>캠페인 코드</span><input name="campaignCode" maxLength={80} defaultValue={current.campaign_code??''}/></label><label><span>첫 회신 시각</span><input name="firstResponseAt" type="datetime-local" defaultValue={toLocalInput(current.first_response_at)}/><small className="field-help">상태를 처음 바꾼 때가 자동으로 적힙니다. 실제로 연락한 때가 다르면 고치세요.</small></label><label><span>놓친 이유</span><select name="lostReason" defaultValue={current.lost_reason??''}><option value="">고르지 않음</option>{LOST_REASON_OPTIONS.map(reason=><option key={reason}>{reason}</option>)}</select></label><label><span>직종 힌트</span><input name="occupation" defaultValue={current.occupation_hint??''}/></label><label><span>문의 유형</span><select name="disease" value={disease} onChange={event=>setDisease(event.target.value)}><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>{disease==='etc'&&<label><span>어떤 재해인지</span><input name="diseaseDetail" maxLength={200} defaultValue={current.disease_detail??''} placeholder="예: 화학물질 중독"/></label>}<label><span>다음 연락</span><input name="nextContact" type="datetime-local" defaultValue={localDateTimeValue(current.next_contact_at)}/></label><label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} defaultValue={current.consultation_note??''}/></label></div>{error&&<Notice tone="danger" title="수정하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" disabled={busy} onClick={()=>{setEditing(false);setError('')}}>취소</Button><Button type="submit" disabled={busy} icon={busy?<RefreshCw className="spin"/>:<Check/>}>{busy?'저장 중':'수정 내용 저장'}</Button></div></form>:<section className="surface consultation-record"><div className="section-head"><div><h2>상담 기록</h2><p>착수 전 문의 단계의 최소정보입니다.</p></div></div><dl><dt>문의 유형</dt><dd>{diseaseLabels[current.disease_hint??'']??'상담 후 확인'}</dd><dt>직종 힌트</dt><dd>{current.occupation_hint??'미입력'}</dd><dt>다음 연락</dt><dd>{formatDate(current.next_contact_at)}</dd><dt>문의 접수</dt><dd>{formatDate(current.received_at??current.created_at)}</dd><dt>상담 날짜</dt><dd>{current.consulted_at?formatShortDate(`${current.consulted_at}T00:00:00`):'미입력'}</dd><dt>유입 검색어</dt><dd>{current.search_keyword||'미입력'}{current.campaign_code?` · ${current.campaign_code}`:''}</dd><dt>첫 회신</dt><dd>{current.first_response_at?formatDate(current.first_response_at):'기록 없음'}</dd>{current.lost_reason&&<><dt>놓친 이유</dt><dd>{current.lost_reason}</dd></>}</dl><div className="consultation-note"><span>상담 개요</span><p>{current.consultation_note??'기록된 상담 개요가 없습니다.'}</p></div></section>}
+    <aside className="surface consultation-actions"><h2>다음 단계</h2><p>착수하기로 했다면 바로 고객·사건 입력 화면으로 이동합니다.</p>{current.status==='converted'?<Notice tone="success" title="착수 전환 완료">고객과 사건이 생성되어 사건 운영 화면으로 이동했습니다.</Notice>:<><label className="status-change-field"><span>상담 상태</span><select aria-label="상담 상태" value={current.status} disabled={busy} onChange={event=>void changeStatus(event.target.value)}>{inquiryStatusChoices.map(value=><option key={value} value={value}>{statusLabels[value]??value}</option>)}</select><small className="field-help">앞뒤 순서에 관계없이 언제든 되돌릴 수 있습니다.</small></label>{['not_engaged','closed'].includes(current.status)&&<label className="status-change-field"><span>놓친 이유</span><select aria-label="놓친 이유" value={current.lost_reason??''} disabled={busy} onChange={event=>void setLostReason(event.target.value)}><option value="">고르지 않음</option>{LOST_REASON_OPTIONS.map(reason=><option key={reason}>{reason}</option>)}</select><small className="field-help">어디서 새는지 영업 분석이 셉니다.</small></label>}<Button disabled={busy} onClick={startEngagement} icon={<ArrowRight/>}>{current.status==='engagement_review'?'고객·사건 정보 입력':'착수하고 고객·사건 만들기'}</Button><Notice tone="info" title="바로 이어서 입력">처음 받은 이름·연락처·직종·상담 메모를 착수 폼의 맞는 칸에 미리 채웁니다.</Notice></>}{error&&!editing&&<Notice tone="danger" title="상태를 바꾸지 못했습니다">{error}</Notice>}</aside></div>
     <RecordDeleteDialog open={deleteOpen} recordLabel="문의 기록" busy={deleteBusy} error={deleteError} onClose={()=>{if(!deleteBusy)setDeleteOpen(false)}} onConfirm={remove}/></>;
 }
 
 function NewInquiry({onDone,onBack}:{onDone:()=>void;onBack:()=>void}){
   const[saving,setSaving]=useState(false);const[error,setError]=useState('');const[phone,setPhone]=useState('');const[source,setSource]=useState(inquirySources[0]!);const[disease,setDisease]=useState('');
-  const submit=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();setSaving(true);setError('');const form=new FormData(e.currentTarget);try{await requestApi('createInquiry',{idempotencyKey:crypto.randomUUID(),body:{displayName:form.get('name'),phone,source,sourceDetail:form.get('sourceDetail')||undefined,receivedAt:form.get('receivedAt')||undefined,occupationHint:form.get('occupation')||undefined,diseaseHint:disease||undefined,diseaseDetail:disease==='etc'?form.get('diseaseDetail')||undefined:undefined,consultationNote:form.get('note')||undefined}});onDone()}catch(err){setError((err as Error).message)}finally{setSaving(false)}};
-  return <><PageTitle back={onBack} title="새 문의 받기" description="상담 연락에 필요한 정보만 받고, 아직 고객이나 사건을 만들지 않습니다."/><div className="form-layout"><form className="surface form-surface" onSubmit={submit}><div className="section-head"><div><h2>기본 접수</h2><p>전화 상담 중 30초 안에 기록할 수 있는 범위입니다.</p></div><span className="form-step">1 / 1</span></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required autoComplete="name" placeholder="예: 이도윤"/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" autoComplete="tel" maxLength={13} value={phone} onChange={e=>setPhone(formatKoreanMobile(e.target.value))} placeholder="010-0000-0000"/><small className="field-help">숫자만 입력해도 010-0000-0000 형식으로 정리됩니다.</small></label><label><span>유입 경로 *</span><select name="source" value={source} onChange={e=>setSource(e.target.value)}>{inquirySources.map(item=><option key={item}>{item}</option>)}</select></label>{sourceDetailLabels[source]&&<label><span>{sourceDetailLabels[source]}</span><input name="sourceDetail" maxLength={200} placeholder={sourceDetailHints[source]}/><small className="field-help">경로만 남기면 나중에 무엇이었는지 알 수 없습니다. 이 칸도 암호화해 저장합니다.</small></label>}<label><span>접수 날짜 *</span><input name="receivedAt" type="date" required defaultValue={todayInputValue()}/><small className="field-help">오늘 날짜로 채워 둡니다. 어제 받은 문의면 눌러서 고치세요.</small></label><label><span>직종 힌트</span><input name="occupation" placeholder="예: 용접공"/></label><label><span>문의 유형</span><select name="disease" value={disease} onChange={e=>setDisease(e.target.value)}><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option value={id} key={id}>{label}</option>)}</select></label>{disease==='etc'&&<label><span>어떤 재해인지</span><input name="diseaseDetail" maxLength={200} placeholder="예: 화학물질 중독"/><small className="field-help">목록에 없는 재해를 적어 두면 상담 때 그대로 보입니다.</small></label>}<label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} placeholder="정확한 판단이 아니라 첫 상담에 필요한 사실만 기록합니다."/></label></div>{error&&<Notice tone="danger" title="저장하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" onClick={onBack}>취소</Button><Button type="submit" disabled={saving} icon={saving?<RefreshCw className="spin"/>:<Check/>}>{saving?'저장 중':'문의·상담함에 저장'}</Button></div></form><aside className="privacy-panel"><LockKeyhole/><h3>이 단계에서 받지 않습니다</h3><ul><li>주민등록번호</li><li>상세 주소와 계좌</li><li>진단서·신분증 원문</li><li>구체적인 민감정보 서류</li></ul><p>착수가 확정되면 처리근거를 확인한 뒤 필요한 입력칸만 단계적으로 엽니다.</p></aside></div></>;
+  const submit=async(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();setSaving(true);setError('');const form=new FormData(e.currentTarget);try{await requestApi('createInquiry',{idempotencyKey:crypto.randomUUID(),body:{displayName:form.get('name'),phone,source,sourceDetail:form.get('sourceDetail')||undefined,receivedAt:form.get('receivedAt')||undefined,consultedAt:form.get('consultedAt')||undefined,searchKeyword:form.get('searchKeyword')||undefined,campaignCode:form.get('campaignCode')||undefined,occupationHint:form.get('occupation')||undefined,diseaseHint:disease||undefined,diseaseDetail:disease==='etc'?form.get('diseaseDetail')||undefined:undefined,consultationNote:form.get('note')||undefined}});onDone()}catch(err){setError((err as Error).message)}finally{setSaving(false)}};
+  return <><PageTitle back={onBack} title="새 문의 받기" description="상담 연락에 필요한 정보만 받고, 아직 고객이나 사건을 만들지 않습니다."/><div className="form-layout"><form className="surface form-surface" onSubmit={submit}><div className="section-head"><div><h2>기본 접수</h2><p>전화 상담 중 30초 안에 기록할 수 있는 범위입니다.</p></div><span className="form-step">1 / 1</span></div><div className="field-grid"><label><span>문의자 이름 *</span><input name="name" required autoComplete="name" placeholder="예: 이도윤"/></label><label><span>연락처 *</span><input name="phone" required inputMode="numeric" autoComplete="tel" maxLength={13} value={phone} onChange={e=>setPhone(formatKoreanMobile(e.target.value))} placeholder="010-0000-0000"/><small className="field-help">숫자만 입력해도 010-0000-0000 형식으로 정리됩니다.</small></label><label><span>유입 경로 *</span><select name="source" value={source} onChange={e=>setSource(e.target.value)}>{inquirySources.map(item=><option key={item}>{item}</option>)}</select></label>{sourceDetailLabels[source]&&<label><span>{sourceDetailLabels[source]}</span><input name="sourceDetail" maxLength={200} placeholder={sourceDetailHints[source]}/><small className="field-help">경로만 남기면 나중에 무엇이었는지 알 수 없습니다. 이 칸도 암호화해 저장합니다.</small></label>}<label><span>접수 날짜 *</span><input name="receivedAt" type="date" required defaultValue={todayInputValue()}/><small className="field-help">오늘 날짜로 채워 둡니다. 어제 받은 문의면 눌러서 고치세요.</small></label><label><span>상담 날짜</span><input name="consultedAt" type="date"/><small className="field-help">상담을 실제로 한 날입니다. 아직 안 했으면 비워 둡니다.</small></label><label><span>유입 검색어</span><input name="searchKeyword" maxLength={200} placeholder="예: 회전근개파열 산재"/><small className="field-help">어떤 말로 찾아왔는지 알면 광고·글이 착수까지 이어졌는지 잴 수 있습니다. 모르면 비워 둡니다.</small></label><label><span>캠페인 코드</span><input name="campaignCode" maxLength={80} placeholder="예: BLOG-MSK-01"/><small className="field-help">어느 글·광고·전단에서 왔는지 사무소가 붙인 이름입니다.</small></label><label><span>직종 힌트</span><input name="occupation" placeholder="예: 용접공"/></label><label><span>문의 유형</span><select name="disease" value={disease} onChange={e=>setDisease(e.target.value)}><option value="">상담 후 확인</option>{Object.entries(diseaseLabels).map(([id,label])=><option value={id} key={id}>{label}</option>)}</select></label>{disease==='etc'&&<label><span>어떤 재해인지</span><input name="diseaseDetail" maxLength={200} placeholder="예: 화학물질 중독"/><small className="field-help">목록에 없는 재해를 적어 두면 상담 때 그대로 보입니다.</small></label>}<label className="span-2"><span>상담 개요</span><textarea name="note" rows={5} placeholder="정확한 판단이 아니라 첫 상담에 필요한 사실만 기록합니다."/></label></div>{error&&<Notice tone="danger" title="저장하지 못했습니다">{error}</Notice>}<div className="form-footer"><Button variant="quiet" onClick={onBack}>취소</Button><Button type="submit" disabled={saving} icon={saving?<RefreshCw className="spin"/>:<Check/>}>{saving?'저장 중':'문의·상담함에 저장'}</Button></div></form><aside className="privacy-panel"><LockKeyhole/><h3>이 단계에서 받지 않습니다</h3><ul><li>주민등록번호</li><li>상세 주소와 계좌</li><li>진단서·신분증 원문</li><li>구체적인 민감정보 서류</li></ul><p>착수가 확정되면 처리근거를 확인한 뒤 필요한 입력칸만 단계적으로 엽니다.</p></aside></div></>;
 }
 
 type WorkbookPreview={
@@ -987,7 +970,8 @@ function marketingReportUrl(base:string){
 // 「상담 예약」이라는 실체도 스키마에 없어서, 셀 수 있는 것(다음 연락 약속)의
 // 이름을 그대로 쓴다.
 
-const SERIES_INK = ['#218269', '#4b8d82', '#6db9a8', '#bd8a35', '#b2554c', '#9aa8a4', '#315c57'];
+// 그림 색은 charts.tsx 한 곳에서 정한다.
+const SERIES_INK = CHART_INK;
 
 function Spark({values,tone}:{values:number[];tone?:'flat'}){
   if(!values.length)return null;
@@ -1088,7 +1072,7 @@ function MarketingHome({onViewChange}:{onViewChange:(view:MarketingView)=>void})
       <Kpi label="다음 연락 잡은 건" note="상담 «예약»을 따로 세는 곳이 아직 없어 회신 약속으로 셉니다" data={data.kpi.appointments} spark={data.spark.appointments}/>
       <Kpi label="착수" note="사건으로 전환한 날 기준" data={data.kpi.intakes} spark={data.spark.intakes}/>
       <div className="mk-kpi"><span>이번 달 광고비</span>
-        {spend?<><strong>{spend}<i>원</i></strong><small className="note">엔진 집계 · 네이버 검색광고</small></>
+        {spend?<><strong className={engine.today?.demo?'unknown':undefined}>{spend}<i>원</i></strong><small className="note">{engine.today?.demo?'미리보기 값입니다 — 실측이 아닙니다. 「API 설정」에서 사무소 광고 계정을 연결하면 바뀝니다.':'엔진 집계 · 네이버 검색광고'}</small></>
         :<><strong className="unknown">미확인</strong><small className="note">광고계정을 연결하고 수집을 한 번 돌리면 채워집니다.</small><button type="button" className="mk-link" onClick={()=>onViewChange('settings')}>API 설정 열기</button></>}</div>
     </div>
 
@@ -1134,6 +1118,7 @@ function MarketingHome({onViewChange}:{onViewChange:(view:MarketingView)=>void})
         {data.integrity.convertedButCaseGone>0&&<Notice tone="warning" title="숫자가 어긋납니다">전환됐다고 표시됐는데 사건이 없는 문의가 {data.integrity.convertedButCaseGone}건 있습니다. 착수 수는 사건 원장 기준으로 셉니다.</Notice>}
       </aside>
     </div>
+    <MarketingAnalysis onOpenSettings={()=>onViewChange('settings')}/>
   </>;
 }
 

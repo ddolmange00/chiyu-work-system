@@ -109,7 +109,40 @@ def ad_copy_draft(args: dict[str, Any]) -> dict[str, Any]:
     return _text(console_data.ad_copy_payload(rows))
 
 
+
+def office_metrics(_args: dict[str, Any]) -> dict[str, Any]:
+    """앱이 금고에서 만든 비식별 집계. 에이전트가 사무소 숫자를 지어내지 않게 한다."""
+    from chiyu.paths import output_dir
+    path = output_dir() / "사무소_지표.json"
+    if not path.exists():
+        return _error("사무소 지표 파일이 아직 없습니다. 앱에서 AI 에이전트를 한 번 열면 만들어집니다.")
+    return _text(json.loads(path.read_text(encoding="utf-8")))
+
+
+def keyword_stats(_args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.stats_payload())
+
+
 TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "office_metrics",
+        "title": "사무소 영업·경영 지표",
+        "description": (
+            "사무소 금고에서 만든 비식별 집계를 받습니다(이름·연락처·사건명 없음). 경로·검색어별 문의와 착수와 비용, "
+            "코호트, 응답 속도, 놓친 이유, 약정 대 수납, 미수 경과, 공개 판례의 질병별 인정률(집계)이 들어 있습니다. "
+            "비율은 표본 수 n 과 구간 low~high 를 함께 읽고, 개별 사건의 승인 가능성으로 말하지 마십시오."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "keyword_stats",
+        "title": "키워드 통계",
+        "description": (
+            "수집한 검색어의 검색량 분포·질병군별 수요·회귀 결과를 받습니다. 검색량이 가려진 검색어는 0 이 아니라 모름이고, "
+            "예상CPC 는 네이버 추정값이라 실제 입찰가와 자릿수가 다를 수 있습니다."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
     {
         "name": "keyword_search",
         "title": "키워드 찾기",
@@ -225,6 +258,8 @@ HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "channel_plan": channel_plan,
     "content_queue": content_queue,
     "ad_copy_draft": ad_copy_draft,
+    "office_metrics": office_metrics,
+    "keyword_stats": keyword_stats,
 }
 
 

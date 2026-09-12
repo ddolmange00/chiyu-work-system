@@ -498,6 +498,12 @@ export function documentSheetHtml(documents: FilledDocument[], meta: { caseTitle
   th { width: 32%; color: #222; background: #f2f2f2; font-weight: 600; }
   tr.missing td { color: #8a1f1a; }
   footer { margin-top: 10mm; font-size: 11pt; font-weight: 600; text-align: right; }
+  @media screen {
+    html { background: #d9dcdb; }
+    body { padding: 10mm 0; background: #d9dcdb; }
+    .case-line { width: 210mm; margin: 0 auto 4mm; }
+    .sheet { width: 210mm; min-height: 297mm; margin: 0 auto 10mm; padding: 18mm 16mm; background: #fff; box-shadow: 0 2px 12px rgba(0,0,0,.18); }
+  }
 </style></head>
 <body>${meta.caseTitle ? `<p class="case-line">${escapeHtml(meta.caseTitle)}</p>` : ''}${sheets}</body></html>`;
 }

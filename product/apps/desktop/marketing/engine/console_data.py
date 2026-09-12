@@ -650,3 +650,97 @@ def content_payload(limit: int = 20) -> dict[str, Any]:
         "note": "채널이 「콘텐츠」 또는 「광고+콘텐츠」인 검색어입니다. 계절 캘린더는 "
                 "데이터랩 수집 결과가 있을 때만 붙습니다.",
     }
+
+
+def _fit(x, y):
+    """최소제곱 직선 — 기울기·절편·결정계수·기울기 p값(표본이 커서 정규근사)."""
+    import numpy as np
+    n = int(len(x))
+    if n < 3 or float(np.var(x)) == 0.0:
+        return None
+    slope, intercept = np.polyfit(x, y, 1)
+    pred = intercept + slope * x
+    sse = float(((y - pred) ** 2).sum())
+    sst = float(((y - y.mean()) ** 2).sum())
+    r2 = 1.0 - sse / sst if sst else 1.0
+    se = (sse / (n - 2)) ** 0.5 / (float(((x - x.mean()) ** 2).sum()) ** 0.5)
+    z = float(slope) / se if se else float("inf")
+    from math import erf, sqrt
+    p = max(0.0, min(1.0, 1 - erf(abs(z) / sqrt(2)))) if se else 0.0
+    return {"n": n, "slope": float(slope), "intercept": float(intercept), "r2": r2, "slope_se": se, "p": p}
+
+
+def stats_payload() -> dict[str, Any]:
+    """키워드 자료의 통계. 화면이 분포·구성비·회귀·거품그림을 그릴 재료만 낸다.
+
+    검색량이 가려진 검색어(«10회 미만»)는 0 이 아니라 «모름» 이다. 회귀에 넣지 않고
+    분포에서는 따로 한 칸으로 센다. 예상CPC 는 네이버 추정값이라 실제 입찰가와 자릿수가
+    다를 수 있다(#070 — 실측 대비 중앙값 214배). 그 사실을 함께 돌려준다.
+    """
+    import numpy as np
+    book = _latest_workbook()
+    if not book:
+        return {"available": False, "reason": "아직 수집한 키워드 파일이 없습니다. 「키워드 분석」에서 수집을 한 번 돌리면 채워집니다."}
+    df = _read_sheet(str(book), book.stat().st_mtime_ns, "전체키워드")
+    total = int(len(df))
+    hidden_mask = df["검색량비고"].fillna("").astype(str).str.strip().ne("") if "검색량비고" in df else pd.Series(False, index=df.index)
+    volume = pd.to_numeric(df.get("총검색량"), errors="coerce")
+    measured = df[~hidden_mask & volume.gt(0)].copy()
+    measured["_v"] = pd.to_numeric(measured["총검색량"], errors="coerce")
+
+    edges = [10, 30, 100, 300, 1000, 3000]
+    labels = ["10~29", "30~99", "100~299", "300~999", "1,000~2,999", "3,000 이상"]
+    bins = [{"label": "10회 미만(미공개)", "count": int(hidden_mask.sum()), "hidden": True}]
+    for index, low in enumerate(edges):
+        high = edges[index + 1] if index + 1 < len(edges) else None
+        mask = measured["_v"].ge(low) & (measured["_v"].lt(high) if high else True)
+        bins.append({"label": labels[index], "count": int(mask.sum()), "volume": int(measured.loc[mask, "_v"].sum())})
+
+    competition = []
+    comp = df.get("경쟁정도", pd.Series("", index=df.index)).fillna("미상").astype(str)
+    for name in ["낮음", "중간", "높음"]:
+        mask = comp.eq(name)
+        competition.append({"label": name, "count": int(mask.sum()), "volume": int(volume[mask & ~hidden_mask].fillna(0).sum())})
+
+    # 회귀 ① — 검색량(로그)이 클수록 광고가 몇 개나 붙나. 실측끼리의 관계다.
+    depth = pd.to_numeric(measured.get("노출광고수"), errors="coerce")
+    ok = depth.notna() & measured["_v"].notna()
+    x = np.log10(measured.loc[ok, "_v"].to_numpy(dtype=float))
+    y = depth[ok].to_numpy(dtype=float)
+    depth_fit = _fit(x, y)
+    rng = np.random.default_rng(7)
+    take = rng.choice(len(x), size=min(500, len(x)), replace=False) if len(x) else []
+    depth_points = [[round(float(x[i]), 3), float(y[i])] for i in take]
+
+    # 회귀 ② — 네이버 추정 클릭비용(로그) ~ 검색량(로그). 추정값끼리라 «시장 가격 구조» 로만 읽는다.
+    cpc = pd.to_numeric(measured.get("예상CPC"), errors="coerce")
+    okc = cpc.gt(0) & measured["_v"].gt(0)
+    xc = np.log10(measured.loc[okc, "_v"].to_numpy(dtype=float))
+    yc = np.log10(cpc[okc].to_numpy(dtype=float))
+    cpc_fit = _fit(xc, yc)
+    cpc_points = [[round(float(a), 3), round(float(b), 3)] for a, b in zip(xc, yc)]
+
+    # 질병·증상군 거품그림 — 수요(검색량 합)·경쟁(높음 비율)·크기(검색어 수)
+    groups = []
+    disease = df.get("매칭질병", pd.Series("", index=df.index)).fillna("").astype(str).str.strip()
+    frame = pd.DataFrame({"g": disease, "v": volume.where(~hidden_mask), "hidden": hidden_mask, "high": comp.eq("높음")})
+    frame = frame[frame["g"].ne("")]
+    for name, part in frame.groupby("g"):
+        groups.append({
+            "label": str(name), "keywords": int(len(part)), "volume": int(part["v"].fillna(0).sum()),
+            "hidden_share": float(part["hidden"].mean()), "high_share": float(part["high"].mean()),
+        })
+    groups.sort(key=lambda row: row["volume"], reverse=True)
+
+    dates = df.get("조회일")
+    return {
+        "available": True,
+        "source": {"file": book.name, "collected": str(dates.dropna().astype(str).max()) if dates is not None and dates.notna().any() else None},
+        "total": total, "hidden": int(hidden_mask.sum()), "measured": int(len(measured)),
+        "volume_bins": bins, "competition": competition,
+        "depth_fit": depth_fit, "depth_points": depth_points,
+        "cpc_fit": cpc_fit, "cpc_points": cpc_points,
+        "cpc_note": "예상CPC 는 네이버 추정값입니다. 사무소 실계정 대조에서 실제 입찰가가 중앙값 214배 낮았습니다(#070).",
+        "groups": groups[:18],
+    }
+

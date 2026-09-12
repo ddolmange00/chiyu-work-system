@@ -16,6 +16,8 @@ import {
   type CaseExportMode, type CaseWorkbookRow
 } from '@chiyu/case-workbook';
 import { decryptLocalValue, encryptLocalValue, type LocalKeyProvider } from './localCrypto.js';
+// 분석 계산은 금고를 모르는 순수 함수로 둔다. 같은 자료면 같은 답이 나오고 시험으로 잠근다.
+import * as stats from './analytics.js';
 
 export type LocalVaultPaths = {
   root: string;
@@ -50,7 +52,8 @@ export class LocalVaultError extends Error {
 // 소개자명은 실제 사람 이름이라 유입 경로 문자열이 아니라 암호화 blob에 둔다.
 // sourceDetail 은 경로마다 뜻이 다르다 — 지인소개면 소개자, 영업이면 영업사원, 홍보면 어떤 홍보인지.
 // 사람 이름이 들어올 수 있어 평문 컬럼이 아니라 A층 암호문에 둔다. referrerName 은 그 이전 이름이다.
-type PrivateInquiry = { displayName: string; phone: string; consultationNote?: string; referrerName?: string; sourceDetail?: string; diseaseDetail?: string };
+// consultedAt: 상담을 실제로 한 날(요청사항 1① 「상담 날짜 입력 칸」). 접수 날짜와 다르다.
+type PrivateInquiry = { displayName: string; phone: string; consultationNote?: string; referrerName?: string; sourceDetail?: string; diseaseDetail?: string; consultedAt?: string };
 type PrivateCustomer = {
   legalName: string;
   phone: string;
@@ -77,6 +80,33 @@ const actorId = 'local-owner';
 const ownerName = '대표';
 // 「상담 예정」은 2026-09-08 사무소 요청으로 상태에서 뺐다. 상담 전이면 「새 문의」다.
 const allowedInquiryStatuses = new Set(['new', 'consulted', 'engagement_review', 'converted', 'not_engaged', 'closed']);
+// 영업 분석(2026-09-12). 놓친 이유는 docs/05 lost_reason 목록을 사무소 말로 옮긴 것이다.
+const LOST_REASONS = ['가격', '대상 아님', '보류', '타사 선택', '연락 두절', '기타'] as const;
+const PAYMENT_KINDS = ['착수금', '분할금', '잔금', '성공보수', '기타'] as const;
+const OPEN_STATUSES = new Set(['new', 'consulted', 'engagement_review']);
+const LOST_STATUSES = new Set(['not_engaged', 'closed']);
+const CONSULTED_STATUSES = new Set(['consulted', 'engagement_review', 'converted']);
+// 가정값은 사무소가 넣는다. 모르는 값을 지어내지 않는다 — 비워 두면 그 계산은 「가정 필요」로 선다.
+// 획득비 목표 15% 는 「착수 1건 획득비는 기대 수임료의 10~20%」라는 업계 벤치마크의 가운데다.
+// 착수율 사전값 30%·강도 10 은 「표본이 없을 때 가상의 10건만큼만 믿는 출발점」이다.
+type AnalysisAssumptions = { avgRetainer: number | null; avgContingency: number | null; targetAcquisitionShare: number; clickToInquiry: number | null; engagePriorMean: number; engagePriorStrength: number };
+const defaultAssumptions: AnalysisAssumptions = { avgRetainer: null, avgContingency: null, targetAcquisitionShare: 0.15, clickToInquiry: null, engagePriorMean: 0.3, engagePriorStrength: 10 };
+type SalesRecord = {
+  id: string; name: string; source: string; sourceDetail: string | null; keyword: string | null; campaign: string | null; status: string;
+  receivedAt: string; firstResponseAt: string | null; consulted: boolean; converted: boolean; convertedAt: string | null;
+  lostReason: string | null; nextContactAt: string | null; disease: string | null
+};
+type CaseMoney = { retainerDue: number; contingencyAgreed: number; retainerPaid: number; contingencyPaid: number; refunded: number; outstanding: number; hasFee: boolean };
+/** KST 달력의 「YYYY-MM」. 저장값은 UTC 라 그대로 자르면 월말 문의가 다음 달로 밀린다. */
+function kstMonthKey(value: unknown): string | null {
+  if (!value) return null;
+  const time = new Date(String(value)).getTime();
+  return Number.isFinite(time) ? new Date(time + 9 * 3_600_000).toISOString().slice(0, 7) : null;
+}
+function withVat(amount: number | undefined, vat: 'included' | 'excluded' | undefined): number {
+  if (!amount) return 0;
+  return Math.round(vat === 'excluded' ? amount * 1.1 : amount);
+}
 const archiveSiteMeta: Record<string, { label: string; host: string }> = {
   comwel_disease: { label: '근로복지공단 질병판정서', host: 'jilbyungcase.comwel.or.kr' },
   comwel_review: { label: '근로복지공단 심사결정서', host: 'simsacase.comwel.or.kr' },
@@ -155,6 +185,14 @@ const schema = `
   CREATE TABLE IF NOT EXISTS idempotency(
     operation TEXT NOT NULL, request_key TEXT NOT NULL, response_enc TEXT NOT NULL, created_at TEXT NOT NULL,
     PRIMARY KEY(operation, request_key)
+  );
+  CREATE TABLE IF NOT EXISTS payment(
+    payment_id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES case_record(case_id), direction TEXT NOT NULL, kind TEXT NOT NULL,
+    amount INTEGER NOT NULL, paid_at TEXT NOT NULL, memo_enc TEXT, created_at TEXT NOT NULL, deleted_at TEXT, delete_reason TEXT
+  );
+  CREATE INDEX IF NOT EXISTS payment_case_idx ON payment(case_id, paid_at);
+  CREATE TABLE IF NOT EXISTS channel_cost(
+    month TEXT NOT NULL, source TEXT NOT NULL, amount INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(month, source)
   );
   CREATE TABLE IF NOT EXISTS audit_log(
     audit_id TEXT PRIMARY KEY, action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT NOT NULL,
@@ -263,6 +301,18 @@ function parseRepeat(value: unknown): CalendarRepeat | null {
   if (freq === 'monthlyWeekday') return { freq, weekdays: parseWeekdays(rule), week: wholeNumber(rule.week, '몇째 주', 1, 5), until };
   if (freq === 'yearly') return { freq, month: wholeNumber(rule.month, '반복 월', 1, 12), monthDay: wholeNumber(rule.monthDay, '반복 날짜', 1, 31), until };
   throw new LocalVaultError('VALIDATION_FAILED', '반복 방식을 확인해 주세요.');
+}
+
+/**
+ * 금고에 적힌 반복 규칙을 읽는다. 저장된 값은 지어낸 모양이 아니라 parseRepeat 를 그대로 통과시킨다.
+ * 2026-09-08 이전에 적힌 규칙은 요일이 하나(weekday)라 weekdays 가 없다 — 그대로 쓰면 달력 전체가 죽는다.
+ * 읽지 못하는 규칙은 버리지 않고 사유를 돌려준다. 화면이 「이 일정의 반복을 읽지 못했다」고 말할 수 있어야 한다.
+ */
+function storedRepeat(value: unknown): { rule: CalendarRepeat | null; error: string | null } {
+  const raw = parseJson<unknown>(value, null);
+  if (raw === null || raw === undefined || raw === '') return { rule: null, error: null };
+  try { return { rule: parseRepeat(raw), error: null }; }
+  catch (error) { return { rule: null, error: error instanceof LocalVaultError ? error.message : '반복 규칙을 읽지 못했습니다.' }; }
 }
 
 /** 그 날이 규칙에 걸리는가. 달을 넘겨 버리는 날짜(2월 31일)는 걸리지 않는다. */
@@ -447,7 +497,7 @@ if (otherDiseaseForm) diseaseFormByDisease.set('etc', otherDiseaseForm);
 // 사무소가 고친 부분(이름·폭·순서·숨김·추가 칸)을 기본 양식 위에 얹는다.
 // 화면은 완성된 양식만 받는다 — 겹치는 규칙이 화면에도 있으면 두 곳이 어긋난다.
 type CaseFormOverride = {
-  fields?: Record<string, { label?: string; width?: number; hidden?: boolean; order?: number; placeholder?: string }>;
+  fields?: Record<string, { label?: string; width?: number; rows?: number; hidden?: boolean; order?: number; placeholder?: string }>;
   added?: Array<Record<string, unknown>>;
 };
 
@@ -459,7 +509,9 @@ function applyFormOverride(fields: Array<Record<string, unknown>>, override: Cas
       ...field,
       ...(patch.label ? { label: patch.label } : {}),
       ...(patch.placeholder !== undefined ? { placeholder: patch.placeholder } : {}),
-      width: Math.min(4, Math.max(1, Number(patch.width ?? field.width ?? 1))),
+      // 여러 줄 칸은 따로 정하지 않았으면 한 줄 전체다. 사건 화면이 늘 그렇게 그려 왔다
+      width: Math.min(4, Math.max(1, Number(patch.width ?? field.width ?? (field.type === 'long_text' ? 4 : 1)))),
+      ...(patch.rows ? { rows: Math.min(12, Math.max(1, Number(patch.rows))) } : {}),
       hidden: patch.hidden === true,
       order: Number.isFinite(Number(patch.order)) ? Number(patch.order) : index
     };
@@ -474,7 +526,8 @@ function applyFormOverride(fields: Array<Record<string, unknown>>, override: Cas
       llmAllowed: false, retentionPolicy: 'case_plus_3y', analysisAllowed: false, legalTags: [],
       ...(extra.placeholder ? { placeholder: String(extra.placeholder) } : {}),
       ...(Array.isArray(extra.options) && extra.options.length ? { options: extra.options.map(String) } : {}),
-      width: Math.min(4, Math.max(1, Number(extra.width ?? 1))), hidden: false,
+      width: Math.min(4, Math.max(1, Number(extra.width ?? (extra.type === 'long_text' ? 4 : 1)))), hidden: false,
+      ...(extra.rows ? { rows: Math.min(12, Math.max(1, Number(extra.rows))) } : {}),
       order: Number.isFinite(Number(extra.order)) ? Number(extra.order) : fields.length + index,
       addedByOffice: true
     });
@@ -573,6 +626,27 @@ class SqliteLocalVault implements LocalVault {
       if (!names.has('repeat_skip_json')) this.db.exec('ALTER TABLE calendar_event ADD COLUMN repeat_skip_json TEXT');
       this.db.prepare("UPDATE local_meta SET value='5' WHERE key='schema_version'").run();
     });
+    // 영업 분석 칸(2026-09-12). 되돌린 새 화면판이 금고를 판 6으로 올리며 search_keyword 등을 먼저
+    // 만들었을 수 있다 — 판 6이라 적으면 그 금고에서 이관이 건너뛰어진다. 판 7로 두고 없는 칸만 만든다.
+    if (version < 7) this.transaction(() => {
+      const names = new Set((this.db.prepare('PRAGMA table_info(inquiry)').all() as Record<string, unknown>[]).map((column) => String(column.name)));
+      for (const name of ['search_keyword', 'campaign_code', 'lost_reason', 'first_response_at']) {
+        if (!names.has(name)) this.db.exec(`ALTER TABLE inquiry ADD COLUMN ${name} TEXT`);
+      }
+      this.db.prepare("UPDATE local_meta SET value='7' WHERE key='schema_version'").run();
+    });
+    // 반복 요일을 하나만 적던 때(2026-09-08 이전) 자료를 지금 모양으로 옮긴다. 읽는 쪽만 고치면
+    // 자료는 옛 모양으로 남아 다음 사람이 같은 곳에서 또 넘어진다.
+    if (version < 8) this.transaction(() => {
+      const rows = this.db.prepare("SELECT event_id, repeat_json FROM calendar_event WHERE repeat_json IS NOT NULL").all() as Record<string, unknown>[];
+      for (const row of rows) {
+        const { rule } = storedRepeat(row.repeat_json);
+        if (!rule) continue;
+        const next = JSON.stringify(rule);
+        if (next !== String(row.repeat_json)) this.db.prepare('UPDATE calendar_event SET repeat_json=? WHERE event_id=?').run(next, String(row.event_id));
+      }
+      this.db.prepare("UPDATE local_meta SET value='8' WHERE key='schema_version'").run();
+    });
   }
 
   private encrypt(value: unknown, aad: string): string { return encryptLocalValue(this.key, value, aad); }
@@ -608,7 +682,7 @@ class SqliteLocalVault implements LocalVault {
     const value = this.decrypt<PrivateInquiry>(row.private_enc, `inquiry|${row.inquiry_id}|private`);
     return { ...row, private_enc: undefined, display_name: value.displayName, phone_display: value.phone, consultation_note: value.consultationNote,
       // 옛 자료는 소개자 이름만 있고 경로 세부가 없다. 그 값을 그대로 세부로 읽는다.
-      source_detail: value.sourceDetail ?? value.referrerName, referrer_name: value.referrerName, disease_detail: value.diseaseDetail,
+      source_detail: value.sourceDetail ?? value.referrerName, referrer_name: value.referrerName, disease_detail: value.diseaseDetail, consulted_at: value.consultedAt,
       received_at: row.received_at ?? row.created_at, pii_masked: false };
   }
 
@@ -648,7 +722,8 @@ class SqliteLocalVault implements LocalVault {
     const response = { inquiryId: id, status, createdAt: at, receivedAt };
     this.transaction(() => {
       this.db.prepare(`INSERT INTO inquiry(inquiry_id,display_alias,private_enc,phone_last4,source,occupation_hint,disease_hint,status,next_contact_at,received_at,owner,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, `문의-${id.slice(0, 6)}`, this.encrypt({ displayName, phone, consultationNote: optionalString(body.consultationNote, 8000), referrerName: optionalString(body.referrerName, 120), sourceDetail: optionalString(body.sourceDetail ?? body.referrerName, 200), diseaseDetail: optionalString(body.diseaseDetail, 200) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, status, null, receivedAt, ownerName, at, at);
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, `문의-${id.slice(0, 6)}`, this.encrypt({ displayName, phone, consultationNote: optionalString(body.consultationNote, 8000), referrerName: optionalString(body.referrerName, 120), sourceDetail: optionalString(body.sourceDetail ?? body.referrerName, 200), diseaseDetail: optionalString(body.diseaseDetail, 200), consultedAt: optionalString(body.consultedAt, 40) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, status, null, receivedAt, ownerName, at, at);
+      this.applyInquirySales(id, body);
       this.audit('inquiry.created', 'inquiry', id);
       this.remember('createInquiry', requestKey, response);
     });
@@ -664,7 +739,8 @@ class SqliteLocalVault implements LocalVault {
     const nextContact: string | null = body.nextContactAt === null || body.nextContactAt === '' ? null : optionalString(body.nextContactAt, 40) ?? (row.next_contact_at ? String(row.next_contact_at) : null);
     this.transaction(() => {
       this.db.prepare(`UPDATE inquiry SET private_enc=?,phone_last4=?,source=?,occupation_hint=?,disease_hint=?,next_contact_at=?,received_at=?,updated_at=? WHERE inquiry_id=?`)
-        .run(this.encrypt({ displayName: requiredString(body.displayName ?? current.displayName, '문의자 이름', 120), phone, consultationNote: optionalString(body.consultationNote ?? current.consultationNote, 8000), referrerName: optionalString(body.referrerName ?? current.referrerName, 120), sourceDetail: optionalString(body.sourceDetail ?? current.sourceDetail ?? current.referrerName, 200), diseaseDetail: optionalString(body.diseaseDetail ?? current.diseaseDetail, 200) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source ?? row.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, nextContact, parseReceivedAt(body.receivedAt) ?? (row.received_at ? String(row.received_at) : String(row.created_at)), nowIso(), id);
+        .run(this.encrypt({ displayName: requiredString(body.displayName ?? current.displayName, '문의자 이름', 120), phone, consultationNote: optionalString(body.consultationNote ?? current.consultationNote, 8000), referrerName: optionalString(body.referrerName ?? current.referrerName, 120), sourceDetail: optionalString(body.sourceDetail ?? current.sourceDetail ?? current.referrerName, 200), diseaseDetail: optionalString(body.diseaseDetail ?? current.diseaseDetail, 200), consultedAt: optionalString(body.consultedAt ?? current.consultedAt, 40) }, `inquiry|${id}|private`), digits.slice(-4), requiredString(body.source ?? row.source, '유입 경로', 120), optionalString(body.occupationHint, 180) ?? null, optionalString(body.diseaseHint, 80) ?? null, nextContact, parseReceivedAt(body.receivedAt) ?? (row.received_at ? String(row.received_at) : String(row.created_at)), nowIso(), id);
+      this.applyInquirySales(id, body);
       this.audit('inquiry.updated', 'inquiry', id);
     });
     return { inquiryId: id, updated: true };
@@ -682,7 +758,10 @@ class SqliteLocalVault implements LocalVault {
   private setInquiryStatus(payload: Record<string, unknown>): Record<string, unknown> {
     const id = requiredString(payload.id, '문의 ID'); const status = requiredString(objectValue(payload.body).status, '문의 상태', 80);
     if (!allowedInquiryStatuses.has(status)) throw new LocalVaultError('VALIDATION_FAILED', '지원하지 않는 문의 상태입니다.');
-    const result = this.db.prepare('UPDATE inquiry SET status=?,updated_at=? WHERE inquiry_id=? AND deleted_at IS NULL').run(status, nowIso(), id);
+    const at = nowIso();
+    const result = this.db.prepare('UPDATE inquiry SET status=?,updated_at=? WHERE inquiry_id=? AND deleted_at IS NULL').run(status, at, id);
+    // 첫 회신 시각 — 「새 문의」에서 처음 벗어난 때를 첫 응대로 본다. 손으로 적은 값이 있으면 덮지 않는다.
+    if (result.changes && status !== 'new') this.db.prepare('UPDATE inquiry SET first_response_at=? WHERE inquiry_id=? AND first_response_at IS NULL').run(at, id);
     if (!result.changes) throw new LocalVaultError('NOT_FOUND', '상태를 바꿀 문의를 찾지 못했습니다.');
     this.audit('inquiry.status_changed', 'inquiry', id, status);
     return { inquiryId: id, status };
@@ -759,6 +838,10 @@ class SqliteLocalVault implements LocalVault {
       this.db.prepare('UPDATE customer SET private_enc=?,phone_last4=?,updated_at=? WHERE customer_id=?').run(this.encrypt(customer, `customer|${row.customer_id}|private`), customer.phone.replace(/\D/g, '').slice(-4), at, String(row.customer_id));
       const dueAt = body.dueAt === null || body.dueAt === '' ? null : optionalString(body.dueAt, 40) ?? (row.due_at ? String(row.due_at) : null);
       this.db.prepare('UPDATE case_record SET private_enc=?,disease_id=?,stage=?,due_at=?,updated_at=? WHERE case_id=?').run(this.encrypt(caseValue, `case|${id}|private`), requiredString(body.diseaseId ?? row.disease_id, '재해 유형', 80), requiredString(body.stage ?? row.stage, '진행 단계', 120), dueAt, at, id);
+      // 수정 폼은 단계를 매번 보내므로 「case.updated 에 stage 가 있다」는 바뀌었다는 뜻이 아니다.
+      // 실제로 바뀐 때만 따로 남긴다 — 「이 단계에 며칠째」를 재려면 바뀐 시각이 있어야 한다.
+      const stageNow = String((this.db.prepare('SELECT stage FROM case_record WHERE case_id=?').get(id) as Record<string, unknown> | undefined)?.stage ?? '');
+      if (stageNow && stageNow !== String(row.stage)) this.db.prepare('INSERT INTO case_event(event_id,case_id,kind,details_enc,occurred_at) VALUES(?,?,?,?,?)').run(randomUUID(), id, 'case.stage_changed', this.encrypt({ from: row.stage, to: stageNow }, `case-event|${id}|case.stage_changed|${at}`), at);
       this.db.prepare('INSERT INTO case_event(event_id,case_id,kind,details_enc,occurred_at) VALUES(?,?,?,?,?)').run(randomUUID(), id, 'case.updated', this.encrypt({ fields: Object.keys(body) }, `case-event|${id}|case.updated|${at}`), at);
       this.audit('case.updated', 'case_record', id);
     });
@@ -840,11 +923,14 @@ class SqliteLocalVault implements LocalVault {
     // 반복 일정은 행을 여러 개 만들지 않는다. 규칙 한 줄을 두고 조회 범위에서 회차를 펼친다.
     // 회차마다 행을 만들면 규칙을 고칠 때 이미 만든 행과 어긋난다.
     const manual: Record<string, unknown>[] = [];
+    const warnings: string[] = [];
     const rows = this.db.prepare("SELECT * FROM calendar_event WHERE status='active' ORDER BY starts_at").all() as Record<string, unknown>[];
     for (const row of rows) {
       const value = this.decrypt<PrivateCalendar>(row.private_enc, `calendar|${row.event_id}|private`);
       const base = { case_id: row.case_id, title: value.title, memo: value.memo, location: value.location, address: value.address, all_day: Boolean(row.all_day), priority: row.priority, source_type: 'manual' };
-      const rule = row.repeat_json ? parseJson<CalendarRepeat | null>(row.repeat_json, null) : null;
+      const stored = storedRepeat(row.repeat_json);
+      const rule = stored.rule;
+      if (stored.error) warnings.push(`「${value.title}」의 반복 규칙을 읽지 못해 첫 날 한 번만 보여 줍니다. ${stored.error}`);
       if (!rule) {
         if (String(row.starts_at) < to && String(row.ends_at ?? row.starts_at) >= from) {
           manual.push({ event_id: row.event_id, master_event_id: row.event_id, ...base, starts_at: row.starts_at, ends_at: row.ends_at, repeat: null });
@@ -874,7 +960,7 @@ class SqliteLocalVault implements LocalVault {
     const cases = this.activeCases();
     const caseEvents = cases.filter((item) => item.due_at && String(item.due_at) >= from && String(item.due_at) < to).map((item) => ({ event_id: `case:${item.case_id}`, case_id: item.case_id, title: item.next_action || `${item.title} 기한`, starts_at: item.due_at, all_day: false, priority: 'high', source_type: 'case_deadline' }));
     const consultationEvents = this.inquiries().items.filter((item) => item.next_contact_at && String(item.next_contact_at) >= from && String(item.next_contact_at) < to && !['converted', 'closed', 'not_engaged'].includes(String(item.status))).map((item) => ({ event_id: `inquiry:${item.inquiry_id}`, title: `${item.display_name} 회신`, starts_at: item.next_contact_at, all_day: false, priority: 'normal', source_type: 'consultation' }));
-    return { items: [...manual, ...caseEvents, ...consultationEvents].sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at))), cases: cases.map((item) => ({ case_id: item.case_id, title: item.title })) };
+    return { warnings, items: [...manual, ...caseEvents, ...consultationEvents].sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at))), cases: cases.map((item) => ({ case_id: item.case_id, title: item.title })) };
   }
 
   private createCalendarEvent(payload: Record<string, unknown>): Record<string, unknown> {
@@ -978,7 +1064,7 @@ class SqliteLocalVault implements LocalVault {
     const endsAt = body.endsAt === null || body.endsAt === '' ? null : optionalString(body.endsAt, 40) ?? (row.ends_at ? String(row.ends_at) : null);
     if (endsAt !== null && Number.isNaN(new Date(endsAt).getTime())) throw new LocalVaultError('VALIDATION_FAILED', '일정 종료 날짜를 확인해 주세요.');
     if (endsAt !== null && new Date(endsAt).getTime() < new Date(startsAt).getTime()) throw new LocalVaultError('VALIDATION_FAILED', '일정이 끝나는 날이 시작하는 날보다 앞설 수 없습니다.');
-    const repeat = body.repeat === undefined ? (row.repeat_json ? parseJson<CalendarRepeat | null>(row.repeat_json, null) : null) : parseRepeat(body.repeat);
+    const repeat = body.repeat === undefined ? storedRepeat(row.repeat_json).rule : parseRepeat(body.repeat);
     if (repeat && new Date(`${repeat.until}T23:59:59`).getTime() < new Date(startsAt).getTime()) throw new LocalVaultError('VALIDATION_FAILED', '반복 종료일이 첫 일정보다 앞설 수 없습니다.');
     this.transaction(() => {
       this.db.prepare('UPDATE calendar_event SET case_id=?,private_enc=?,starts_at=?,ends_at=?,all_day=?,priority=?,repeat_json=? WHERE event_id=?')
@@ -1422,7 +1508,7 @@ class SqliteLocalVault implements LocalVault {
         fieldKey: field.fieldKey, defaultLabel: field.label, label: patch.label ?? field.label,
         type: field.type, group: field.group, sensitivityTier: field.sensitivityTier,
         sourceHeader: field.sourceHeader ?? null,
-        width: Number(patch.width ?? 1), hidden: patch.hidden === true,
+        width: Number(patch.width ?? (field.type === 'long_text' ? 4 : 1)), rows: Number(patch.rows ?? 3), hidden: patch.hidden === true,
         order: Number.isFinite(Number(patch.order)) ? Number(patch.order) : index,
         addedByOffice: false, protectedField: ['B1', 'B2'].includes(String(field.sensitivityTier))
       };
@@ -1430,7 +1516,7 @@ class SqliteLocalVault implements LocalVault {
     const added = (override.added ?? []).map((extra, index) => ({
       fieldKey: extra.fieldKey, defaultLabel: extra.label, label: extra.label,
       type: extra.type ?? 'short_text', group: extra.group ?? '사무소 추가', sensitivityTier: 'A',
-      sourceHeader: null, width: Number(extra.width ?? 1), hidden: false,
+      sourceHeader: null, width: Number(extra.width ?? (extra.type === 'long_text' ? 4 : 1)), rows: Number(extra.rows ?? 3), hidden: false,
       order: Number.isFinite(Number(extra.order)) ? Number(extra.order) : form.fields.length + index,
       addedByOffice: true, protectedField: false
     }));
@@ -1459,15 +1545,17 @@ class SqliteLocalVault implements LocalVault {
       const label = requiredString(entry.label, '칸 이름', 120);
       const width = Math.min(4, Math.max(1, Number(entry.width ?? 1)));
       const hidden = entry.hidden === true;
+      // 여러 줄 칸의 높이(줄 수). 편집 캔버스에서 아래 끝을 끌어 정한다
+      const rows = entry.rows === undefined || entry.rows === null ? undefined : Math.min(12, Math.max(1, Number(entry.rows) || 3));
       if (known.has(key)) {
         // 주민번호처럼 봉투에 들어가는 칸은 숨길 수는 있어도 이름·성격을 바꾸지 못하게 한다.
         if (protectedKeys.has(key) && label !== String(form.fields.find((field) => field.fieldKey === key)?.label)) {
           throw new LocalVaultError('PROTECTED_FIELD', '보호 등급 칸의 이름은 바꿀 수 없습니다.');
         }
-        fields[key] = { label, width, hidden, order: index };
+        fields[key] = { label, width, hidden, order: index, ...(rows ? { rows } : {}) };
       } else {
         added.push({
-          fieldKey: key, label, width, order: index,
+          fieldKey: key, label, width, order: index, ...(rows ? { rows } : {}),
           type: ['short_text', 'long_text', 'date', 'integer', 'money', 'boolean', 'code'].includes(String(entry.type)) ? String(entry.type) : 'short_text',
           group: optionalString(entry.group, 60) ?? '사무소 추가',
           ...(optionalString(entry.placeholder, 200) ? { placeholder: optionalString(entry.placeholder, 200) } : {}),
@@ -1843,6 +1931,434 @@ class SqliteLocalVault implements LocalVault {
     this.audit('local_vault.backup', 'database', path.basename(filename)); return { path: filename, size: (await stat(filename)).size };
   }
 
+  // ── 영업·경영·마케팅 분석 (2026-09-12) ─────────────────────────────
+  //
+  // 경계 — 한 숫자는 한 곳에서만 계산한다.
+  //   마케팅  노출 → 문의        채널·검색어별 문의, 비용, 문의당·착수당 비용
+  //   영업    문의 → 상담 → 착수  코호트, 응답 속도, 파이프라인, 놓친 이유
+  //   경영    착수 이후          약정 대 수납, 미수 경과, 단계 체류, 기한 부하, 단가
+  // 경로별 착수율은 groupConversions 하나에서만 나온다. 마케팅과 영업 화면이 다른 수를 말하지 않게.
+
+  private applyInquirySales(id: string, body: Record<string, unknown>): void {
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+    const text = (value: unknown, max: number) => { const clean = typeof value === 'string' ? value.trim() : ''; return clean ? clean.slice(0, max) : null; };
+    if (has('searchKeyword')) this.db.prepare('UPDATE inquiry SET search_keyword=? WHERE inquiry_id=?').run(text(body.searchKeyword, 200), id);
+    if (has('campaignCode')) this.db.prepare('UPDATE inquiry SET campaign_code=? WHERE inquiry_id=?').run(text(body.campaignCode, 80), id);
+    if (has('lostReason')) {
+      const reason = text(body.lostReason, 40);
+      if (reason && !(LOST_REASONS as readonly string[]).includes(reason)) throw new LocalVaultError('VALIDATION_FAILED', '놓친 이유를 목록에서 골라 주세요.');
+      this.db.prepare('UPDATE inquiry SET lost_reason=? WHERE inquiry_id=?').run(reason, id);
+    }
+    if (has('firstResponseAt')) {
+      const raw = text(body.firstResponseAt, 40);
+      const at = raw ? new Date(raw) : null;
+      if (at && !Number.isFinite(at.getTime())) throw new LocalVaultError('VALIDATION_FAILED', '첫 회신 시각 형식을 확인해 주세요.');
+      this.db.prepare('UPDATE inquiry SET first_response_at=? WHERE inquiry_id=?').run(at ? at.toISOString() : null, id);
+    }
+  }
+
+  /** 문의 한 건의 영업 이력. 상태 변경 감사 기록에서 「언제 상담까지 갔나」를 되살린다. */
+  private salesRecords(): SalesRecord[] {
+    const rows = this.db.prepare('SELECT * FROM inquiry WHERE deleted_at IS NULL').all() as Record<string, unknown>[];
+    const history = new Map<string, Array<{ status: string; at: string }>>();
+    for (const entry of this.db.prepare("SELECT object_id,reason,at FROM audit_log WHERE action='inquiry.status_changed' ORDER BY at").all() as Record<string, unknown>[]) {
+      const list = history.get(String(entry.object_id)) ?? [];
+      list.push({ status: String(entry.reason ?? ''), at: String(entry.at) });
+      history.set(String(entry.object_id), list);
+    }
+    const convertedAt = new Map((this.db.prepare("SELECT object_id,at FROM audit_log WHERE action='inquiry.converted'").all() as Record<string, unknown>[])
+      .map((entry) => [String(entry.object_id), String(entry.at)] as const));
+    return rows.map((row) => {
+      const id = String(row.inquiry_id);
+      const log = history.get(id) ?? [];
+      const value = this.decrypt<PrivateInquiry>(row.private_enc, `inquiry|${id}|private`);
+      const converted = Boolean(row.converted_case_id) || String(row.status) === 'converted';
+      const convertAt = row.converted_case_id ? convertedAt.get(String(row.converted_case_id)) ?? null : null;
+      const firstMove = log.find((entry) => entry.status !== 'new')?.at ?? null;
+      return {
+        id, name: value.displayName, source: String(row.source), sourceDetail: value.sourceDetail ?? value.referrerName ?? null,
+        keyword: row.search_keyword ? String(row.search_keyword) : null, campaign: row.campaign_code ? String(row.campaign_code) : null,
+        status: String(row.status), receivedAt: String(row.received_at ?? row.created_at),
+        firstResponseAt: row.first_response_at ? String(row.first_response_at) : firstMove ?? convertAt,
+        consulted: converted || CONSULTED_STATUSES.has(String(row.status)) || log.some((entry) => CONSULTED_STATUSES.has(entry.status)) || Boolean(value.consultedAt),
+        converted, convertedAt: convertAt, lostReason: row.lost_reason ? String(row.lost_reason) : null,
+        nextContactAt: row.next_contact_at ? String(row.next_contact_at) : null, disease: row.disease_hint ? String(row.disease_hint) : null
+      };
+    });
+  }
+
+  /** 묶음별 착수율. 전체 쪽으로 당겨 잡은 값과 Wilson 구간을 함께 낸다. */
+  private groupConversions(records: SalesRecord[], key: (item: SalesRecord) => string | null, assumptions: AnalysisAssumptions) {
+    const map = new Map<string, { n: number; consulted: number; converted: number; lost: number }>();
+    for (const item of records) {
+      const name = key(item); if (!name) continue;
+      const cell = map.get(name) ?? { n: 0, consulted: 0, converted: 0, lost: 0 };
+      cell.n++; if (item.consulted) cell.consulted++; if (item.converted) cell.converted++; if (LOST_STATUSES.has(item.status)) cell.lost++;
+      map.set(name, cell);
+    }
+    const entries = [...map.entries()];
+    const prior = stats.fitBetaPrior(entries.map(([, cell]) => ({ k: cell.converted, n: cell.n })), { mean: assumptions.engagePriorMean, strength: assumptions.engagePriorStrength });
+    return {
+      prior,
+      rows: entries.map(([name, cell]) => ({ name, ...cell, rate: stats.wilson(cell.converted, cell.n), shrunk: stats.shrink(cell.converted, cell.n, prior), undecided: stats.undecided(stats.wilson(cell.converted, cell.n)) }))
+        .sort((left, right) => right.n - left.n || left.name.localeCompare(right.name))
+    };
+  }
+
+  private analysisAssumptions(): AnalysisAssumptions {
+    const raw = (this.db.prepare("SELECT value FROM local_meta WHERE key='analysis_assumptions'").get() as Record<string, unknown> | undefined)?.value;
+    return { ...defaultAssumptions, ...parseJson<Partial<AnalysisAssumptions>>(raw, {}) };
+  }
+
+  private saveAnalysisAssumptions(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const money = (value: unknown, field: string): number | null => value === null || value === '' || value === undefined ? null : optionalMoney(value, field) ?? null;
+    const ratio = (value: unknown, field: string, low: number, high: number): number => {
+      const number = Number(value);
+      if (!Number.isFinite(number) || number < low || number > high) throw new LocalVaultError('VALIDATION_FAILED', `${field}는 ${low}~${high} 사이로 적어 주세요.`);
+      return number;
+    };
+    const current = this.analysisAssumptions();
+    const next: AnalysisAssumptions = {
+      avgRetainer: 'avgRetainer' in body ? money(body.avgRetainer, '평균 착수금') : current.avgRetainer,
+      avgContingency: 'avgContingency' in body ? money(body.avgContingency, '평균 성공보수') : current.avgContingency,
+      targetAcquisitionShare: 'targetAcquisitionShare' in body ? ratio(body.targetAcquisitionShare, '획득비 목표 비율', 0.01, 0.5) : current.targetAcquisitionShare,
+      clickToInquiry: 'clickToInquiry' in body ? (body.clickToInquiry === null || body.clickToInquiry === '' ? null : ratio(body.clickToInquiry, '클릭→문의 전환율', 0, 1)) : current.clickToInquiry,
+      engagePriorMean: 'engagePriorMean' in body ? ratio(body.engagePriorMean, '착수율 사전값', 0.01, 0.99) : current.engagePriorMean,
+      engagePriorStrength: 'engagePriorStrength' in body ? ratio(body.engagePriorStrength, '사전값 강도', 1, 200) : current.engagePriorStrength
+    };
+    this.transaction(() => {
+      this.db.prepare("INSERT INTO local_meta(key,value) VALUES('analysis_assumptions',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(next));
+      this.audit('analysis.assumptions_saved', 'local_meta', 'analysis_assumptions');
+    });
+    return next;
+  }
+
+  private salesAnalytics(_payload: Record<string, unknown>): Record<string, unknown> {
+    const now = new Date();
+    const records = this.salesRecords();
+    const assumptions = this.analysisAssumptions();
+    const open = records.filter((item) => OPEN_STATUSES.has(item.status));
+    const lost = records.filter((item) => LOST_STATUSES.has(item.status));
+    const converted = records.filter((item) => item.converted);
+    // ① 코호트 — 접수 달로 묶는다. 아직 열린 문의는 실패로 세지 않는다(끝난 건만 분모에 넣은 비율을 따로 둔다).
+    const cohortMap = new Map<string, { n: number; consulted: number; converted: number; open: number; lost: number }>();
+    for (const item of records) {
+      const month = kstMonthKey(item.receivedAt) ?? '미상';
+      const cell = cohortMap.get(month) ?? { n: 0, consulted: 0, converted: 0, open: 0, lost: 0 };
+      cell.n++; if (item.consulted) cell.consulted++; if (item.converted) cell.converted++; if (OPEN_STATUSES.has(item.status)) cell.open++; if (LOST_STATUSES.has(item.status)) cell.lost++;
+      cohortMap.set(month, cell);
+    }
+    const cohorts = [...cohortMap.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([month, cell]) => ({
+      month, ...cell, consultRate: stats.wilson(cell.consulted, cell.n), convertRate: stats.wilson(cell.converted, cell.n), convertOfResolved: stats.wilson(cell.converted, cell.n - cell.open)
+    }));
+    // ② 단계 전환
+    const consulted = records.filter((item) => item.consulted);
+    const stages = {
+      toConsult: stats.wilson(consulted.length, records.length),
+      toConvert: stats.wilson(converted.length, consulted.length),
+      overall: stats.wilson(converted.length, records.length),
+      overallResolved: stats.wilson(converted.length, records.length - open.length)
+    };
+    // ③ 응답 속도 — 접수 → 첫 회신(시간)
+    const hours = records.map((item) => stats.hoursBetween(item.receivedAt, item.firstResponseAt)).filter((value): value is number => value !== null);
+    const speed = {
+      n: hours.length, missing: records.length - hours.length, median: stats.quantile(hours, 0.5), p90: stats.quantile(hours, 0.9), box: stats.boxSummary(hours),
+      within1h: stats.wilson(hours.filter((value) => value <= 1).length, hours.length), within24h: stats.wilson(hours.filter((value) => value <= 24).length, hours.length),
+      bins: stats.histogram(hours, [1, 24, 72], ['1시간 안', '1~24시간', '1~3일', '3일 넘게'])
+    };
+    // ④ 파이프라인 — 열린 문의의 나이와 방치
+    const items = open.map((item) => {
+      const age = stats.daysBetween(item.receivedAt, now) ?? 0;
+      const overdue = item.nextContactAt ? new Date(item.nextContactAt).getTime() < now.getTime() : false;
+      return { id: item.id, name: item.name, source: item.source, status: item.status, ageDays: Math.round(age * 10) / 10, nextContactAt: item.nextContactAt, overdue, stale: !item.nextContactAt && age >= 3, responded: Boolean(item.firstResponseAt) };
+    }).sort((left, right) => right.ageDays - left.ageDays);
+    const byStatus = [...OPEN_STATUSES].map((status) => ({ status, count: open.filter((item) => item.status === status).length }));
+    // ⑤ 놓친 이유
+    const lostReasons = stats.pareto([...LOST_REASONS, '미기록'].map((label) => ({ label, count: lost.filter((item) => (item.lostReason ?? '미기록') === label).length })));
+    // ⑥ 파이프라인 속도 — 착수율(당겨 잡은 값) × 평균 착수금 × 열린 건 ÷ 주기(접수→착수 중앙값)
+    const overallPrior = stats.fitBetaPrior([], { mean: assumptions.engagePriorMean, strength: assumptions.engagePriorStrength });
+    const winRate = stats.shrink(converted.length, records.length - open.length, overallPrior);
+    const cycleDays = stats.quantile(converted.map((item) => item.convertedAt ? stats.daysBetween(item.receivedAt, item.convertedAt) : null).filter((value): value is number => value !== null), 0.5);
+    const money = this.caseMoneyAll();
+    const withFee = money.filter((item) => item.money.hasFee);
+    const avgFromCases = withFee.length ? withFee.reduce((sum, item) => sum + item.money.retainerDue, 0) / withFee.length : null;
+    const avgValue = avgFromCases ?? assumptions.avgRetainer;
+    return {
+      generatedAt: now.toISOString(), total: records.length, open: open.length, lost: lost.length, converted: converted.length,
+      cohorts, stages, speed, pipeline: { byStatus, items: items.slice(0, 40) }, lostReasons, lostReasonOptions: LOST_REASONS,
+      bySource: this.groupConversions(records, (item) => item.source, assumptions),
+      byKeyword: this.groupConversions(records, (item) => item.keyword, assumptions),
+      byCampaign: this.groupConversions(records, (item) => item.campaign, assumptions),
+      velocity: {
+        open: open.length, winRate, avgValue, avgValueSource: avgFromCases !== null ? 'cases' : assumptions.avgRetainer !== null ? 'assumption' : null,
+        cycleDays, value: stats.pipelineVelocity(open.length, winRate, avgValue, cycleDays)
+      },
+      reference: { speed: 'Clio Legal Trends 2024 — 1시간 안에 응답한 문의가 24시간 넘어 응답한 문의보다 유효 문의가 될 가능성이 약 7배' }
+    };
+  }
+
+  private caseMoney(fee: CaseFee | undefined, payments: Record<string, unknown>[]): CaseMoney {
+    const retainerDue = withVat(fee?.retainer, fee?.vatOnRetainer);
+    const contingencyAgreed = withVat(fee?.contingency, fee?.vatOnContingency);
+    let retainerPaid = 0; let contingencyPaid = 0; let refunded = 0;
+    for (const row of payments) {
+      const amount = Number(row.amount ?? 0);
+      const toContingency = String(row.kind) === '성공보수';
+      if (String(row.direction) === 'refund') { refunded += amount; if (toContingency) contingencyPaid -= amount; else retainerPaid -= amount; }
+      else if (toContingency) contingencyPaid += amount; else retainerPaid += amount;
+    }
+    return { retainerDue, contingencyAgreed, retainerPaid, contingencyPaid, refunded, outstanding: Math.max(0, retainerDue - retainerPaid), hasFee: retainerDue > 0 || contingencyAgreed > 0 };
+  }
+
+  private caseMoneyAll(): Array<{ row: Record<string, unknown>; fee: CaseFee | undefined; money: CaseMoney; title: string }> {
+    const cases = this.db.prepare('SELECT * FROM case_record WHERE deleted_at IS NULL').all() as Record<string, unknown>[];
+    const payments = this.db.prepare('SELECT * FROM payment WHERE deleted_at IS NULL').all() as Record<string, unknown>[];
+    return cases.map((row) => {
+      const value = this.decrypt<PrivateCase>(row.private_enc, `case|${row.case_id}|private`);
+      return { row, fee: value.fee, title: value.title, money: this.caseMoney(value.fee, payments.filter((payment) => payment.case_id === row.case_id)) };
+    });
+  }
+
+  private payments(payload: Record<string, unknown>): Record<string, unknown> {
+    const caseId = requiredString(payload.caseId, '사건 ID');
+    const row = this.db.prepare('SELECT * FROM case_record WHERE case_id=? AND deleted_at IS NULL').get(caseId) as Record<string, unknown> | undefined;
+    if (!row) throw new LocalVaultError('NOT_FOUND', '사건을 찾지 못했습니다.');
+    const rows = this.db.prepare('SELECT * FROM payment WHERE case_id=? AND deleted_at IS NULL ORDER BY paid_at DESC, created_at DESC').all(caseId) as Record<string, unknown>[];
+    const value = this.decrypt<PrivateCase>(row.private_enc, `case|${caseId}|private`);
+    return {
+      items: rows.map((payment) => ({
+        paymentId: payment.payment_id, direction: payment.direction, kind: payment.kind, amount: Number(payment.amount), paidAt: payment.paid_at,
+        memo: payment.memo_enc ? this.decrypt<{ memo: string }>(payment.memo_enc, `payment|${payment.payment_id}|memo`).memo : null
+      })),
+      summary: this.caseMoney(value.fee, rows), kinds: PAYMENT_KINDS
+    };
+  }
+
+  private savePayment(payload: Record<string, unknown>): Record<string, unknown> {
+    const caseId = requiredString(payload.caseId, '사건 ID'); const body = objectValue(payload.body);
+    if (!this.db.prepare('SELECT 1 FROM case_record WHERE case_id=? AND deleted_at IS NULL').get(caseId)) throw new LocalVaultError('NOT_FOUND', '사건을 찾지 못했습니다.');
+    const kind = requiredString(body.kind, '구분', 20);
+    if (!(PAYMENT_KINDS as readonly string[]).includes(kind)) throw new LocalVaultError('VALIDATION_FAILED', '구분을 목록에서 골라 주세요.');
+    const amount = optionalMoney(body.amount, '금액');
+    if (!amount || amount <= 0) throw new LocalVaultError('VALIDATION_FAILED', '금액을 0보다 크게 적어 주세요.');
+    const direction = body.direction === 'refund' ? 'refund' : 'in';
+    const paidAt = parseReceivedAt(body.paidAt) ?? nowIso();
+    const memo = optionalString(body.memo, 500);
+    const id = randomUUID(); const at = nowIso();
+    this.transaction(() => {
+      this.db.prepare('INSERT INTO payment(payment_id,case_id,direction,kind,amount,paid_at,memo_enc,created_at) VALUES(?,?,?,?,?,?,?,?)')
+        .run(id, caseId, direction, kind, Math.round(amount), paidAt, memo ? this.encrypt({ memo }, `payment|${id}|memo`) : null, at);
+      this.audit(direction === 'refund' ? 'payment.refunded' : 'payment.received', 'case_record', caseId);
+    });
+    return { paymentId: id };
+  }
+
+  private deletePayment(payload: Record<string, unknown>): Record<string, unknown> {
+    const id = requiredString(payload.id, '수납 ID'); const reason = requiredString(objectValue(payload.body).reason, '삭제 사유', 500);
+    const row = this.db.prepare('SELECT case_id FROM payment WHERE payment_id=? AND deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
+    if (!row) throw new LocalVaultError('NOT_FOUND', '지울 수납 기록을 찾지 못했습니다.');
+    this.transaction(() => {
+      this.db.prepare('UPDATE payment SET deleted_at=?,delete_reason=? WHERE payment_id=?').run(nowIso(), reason, id);
+      this.audit('payment.deleted', 'case_record', String(row.case_id), reason);
+    });
+    return { paymentId: id, deleted: true };
+  }
+
+  private channelCosts(): Record<string, unknown> {
+    return { items: this.db.prepare('SELECT month,source,amount,updated_at FROM channel_cost ORDER BY month DESC, source').all() };
+  }
+
+  private saveChannelCost(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const month = requiredString(body.month, '달', 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new LocalVaultError('VALIDATION_FAILED', '달은 2026-09 처럼 적어 주세요.');
+    const source = requiredString(body.source, '유입 경로', 40);
+    const amount = optionalMoney(body.amount, '비용') ?? 0;
+    this.transaction(() => {
+      if (amount <= 0) this.db.prepare('DELETE FROM channel_cost WHERE month=? AND source=?').run(month, source);
+      else this.db.prepare('INSERT INTO channel_cost(month,source,amount,updated_at) VALUES(?,?,?,?) ON CONFLICT(month,source) DO UPDATE SET amount=excluded.amount,updated_at=excluded.updated_at').run(month, source, Math.round(amount), nowIso());
+      this.audit('channel_cost.saved', 'channel_cost', `${month}:${source}`);
+    });
+    return { month, source, amount: amount > 0 ? Math.round(amount) : 0 };
+  }
+
+  private marketingAnalytics(payload: Record<string, unknown>): Record<string, unknown> {
+    const days = Math.max(0, Math.round(Number(payload.days ?? 90)) || 0);
+    // 네이버 광고비는 엔진이 안다. 화면이 실측일 때만 넘긴다(미리보기 값이면 0). 온라인 경로에 붙인다.
+    const adSpend = Math.max(0, Math.round(Number(payload.adSpend ?? 0)) || 0);
+    const adChannel = optionalString(payload.adChannel, 40) ?? '온라인';
+    const now = Date.now(); const cutoff = days > 0 ? now - days * 86_400_000 : -Infinity;
+    const records = this.salesRecords().filter((item) => new Date(item.receivedAt).getTime() >= cutoff);
+    const assumptions = this.analysisAssumptions();
+    const fromMonth = days > 0 ? kstMonthKey(new Date(cutoff).toISOString()) : null;
+    const costs = new Map<string, number>();
+    for (const row of this.db.prepare('SELECT month,source,amount FROM channel_cost').all() as Record<string, unknown>[]) {
+      if (fromMonth && String(row.month) < fromMonth) continue;
+      costs.set(String(row.source), (costs.get(String(row.source)) ?? 0) + Number(row.amount ?? 0));
+    }
+    if (adSpend > 0) costs.set(adChannel, (costs.get(adChannel) ?? 0) + adSpend);
+    const grouped = this.groupConversions(records, (item) => item.source, assumptions);
+    const names = new Set([...grouped.rows.map((row) => row.name), ...costs.keys()]);
+    const sources = [...names].map((name) => {
+      const row = grouped.rows.find((item) => item.name === name);
+      const n = row?.n ?? 0; const converted = row?.converted ?? 0; const cost = costs.get(name) ?? null;
+      return {
+        name, n, consulted: row?.consulted ?? 0, converted, cost,
+        cpl: cost !== null && n > 0 ? cost / n : null, cpsc: cost !== null && converted > 0 ? cost / converted : null,
+        rate: row?.rate ?? stats.wilson(0, 0), shrunk: row?.shrunk ?? null
+      };
+    }).sort((left, right) => right.n - left.n || left.name.localeCompare(right.name));
+    const totalCost = [...costs.values()].reduce((sum, value) => sum + value, 0);
+    const totalConverted = records.filter((item) => item.converted).length;
+    return {
+      windowDays: days, fromMonth, adSpend, adChannel, prior: grouped.prior, sources,
+      keywords: this.groupConversions(records, (item) => item.keyword, assumptions).rows,
+      campaigns: this.groupConversions(records, (item) => item.campaign, assumptions).rows,
+      share: sources.filter((row) => row.n > 0).map((row) => ({ label: row.name, count: row.n })),
+      totals: { inquiries: records.length, converted: totalConverted, cost: totalCost || null, cpl: totalCost && records.length ? totalCost / records.length : null, cpsc: totalCost && totalConverted ? totalCost / totalConverted : null },
+      assumptions
+    };
+  }
+
+  private managementAnalytics(payload: Record<string, unknown>): Record<string, unknown> {
+    const now = new Date();
+    const adSpend = Math.max(0, Math.round(Number(payload.adSpend ?? 0)) || 0);
+    const all = this.caseMoneyAll();
+    const payments = this.db.prepare('SELECT * FROM payment WHERE deleted_at IS NULL').all() as Record<string, unknown>[];
+    const stageSince = new Map((this.db.prepare("SELECT case_id, MAX(occurred_at) AS at FROM case_event WHERE kind='case.stage_changed' GROUP BY case_id").all() as Record<string, unknown>[])
+      .map((row) => [String(row.case_id), String(row.at)] as const));
+    const cases = all.map(({ row, money, title }) => {
+      const since = stageSince.get(String(row.case_id)) ?? String(row.intake_at);
+      const closed = String(row.stage) === '종결';
+      return {
+        caseId: String(row.case_id), title, diseaseId: String(row.disease_id), stage: String(row.stage), closed,
+        intakeAt: String(row.intake_at), agreementAt: String(row.agreement_at), dueAt: row.due_at ? String(row.due_at) : null, updatedAt: String(row.updated_at),
+        stageSince: since, stageSinceKnown: stageSince.has(String(row.case_id)), stageDays: Math.round((stats.daysBetween(since, now) ?? 0) * 10) / 10,
+        ageDays: Math.round((stats.daysBetween(String(row.agreement_at), now) ?? 0) * 10) / 10, money
+      };
+    });
+    // 달별 흐름 — 약정은 약정일, 수납은 입금일, 신규는 착수일, 종결은 마지막 수정일 기준
+    const monthly = new Map<string, { contracted: number; collected: number; refunded: number; newCases: number; closed: number }>();
+    const cell = (key: string | null) => { const month = key ?? '미상'; const found = monthly.get(month) ?? { contracted: 0, collected: 0, refunded: 0, newCases: 0, closed: 0 }; monthly.set(month, found); return found; };
+    for (const item of cases) {
+      cell(kstMonthKey(item.agreementAt)).contracted += item.money.retainerDue;
+      cell(kstMonthKey(item.intakeAt)).newCases++;
+      if (item.closed) cell(kstMonthKey(item.updatedAt)).closed++;
+    }
+    for (const payment of payments) {
+      const bucket = cell(kstMonthKey(payment.paid_at));
+      if (String(payment.direction) === 'refund') bucket.refunded += Number(payment.amount ?? 0); else bucket.collected += Number(payment.amount ?? 0);
+    }
+    const months = [...monthly.entries()].filter(([month]) => month !== '미상').sort(([left], [right]) => left.localeCompare(right)).slice(-12).map(([month, value]) => ({ month, ...value, net: value.collected - value.refunded }));
+    const retainerDue = cases.reduce((sum, item) => sum + item.money.retainerDue, 0);
+    const retainerPaid = cases.reduce((sum, item) => sum + item.money.retainerPaid, 0);
+    const openCases = cases.filter((item) => !item.closed);
+    const totals = {
+      cases: cases.length, open: openCases.length, closed: cases.length - openCases.length, withFee: cases.filter((item) => item.money.hasFee).length,
+      retainerDue, retainerPaid, outstanding: cases.reduce((sum, item) => sum + item.money.outstanding, 0),
+      contingencyOpen: openCases.reduce((sum, item) => sum + item.money.contingencyAgreed, 0),
+      contingencyPaid: cases.reduce((sum, item) => sum + item.money.contingencyPaid, 0),
+      refunded: cases.reduce((sum, item) => sum + item.money.refunded, 0),
+      collectionRate: retainerDue > 0 ? retainerPaid / retainerDue : null
+    };
+    // 미수 경과 — 약정일부터 며칠 지났나
+    const agingEdges = [{ label: '30일 이내', to: 30 }, { label: '31~60일', to: 60 }, { label: '61~90일', to: 90 }, { label: '90일 넘음', to: Infinity }];
+    const owing = cases.filter((item) => item.money.outstanding > 0);
+    const aging = agingEdges.map((edge, index) => {
+      const from = index ? agingEdges[index - 1]!.to : -1;
+      const inBucket = owing.filter((item) => item.ageDays > from && item.ageDays <= edge.to);
+      return { label: edge.label, count: inBucket.length, amount: inBucket.reduce((sum, item) => sum + item.money.outstanding, 0) };
+    });
+    // 단계 체류 — 진행 중 사건이 지금 단계에 며칠째인가
+    const stageNames = [...new Set(openCases.map((item) => item.stage))];
+    const stageAging = stageNames.map((stage) => {
+      const inStage = openCases.filter((item) => item.stage === stage);
+      return { stage, count: inStage.length, box: stats.boxSummary(inStage.map((item) => item.stageDays)), known: inStage.filter((item) => item.stageSinceKnown).length };
+    }).sort((left, right) => right.count - left.count);
+    const stale = [...openCases].sort((left, right) => right.stageDays - left.stageDays).slice(0, 8)
+      .map((item) => ({ caseId: item.caseId, title: item.title, stage: item.stage, days: item.stageDays, known: item.stageSinceKnown }));
+    // 기한 부하 — 앞으로 30일, 주 단위
+    const soon = openCases.filter((item) => item.dueAt).map((item) => (new Date(item.dueAt!).getTime() - now.getTime()) / 86_400_000);
+    const deadlineLoad = { overdue: soon.filter((value) => value < 0).length, weeks: [0, 7, 14, 21].map((from) => ({ label: `${from + 1}~${from === 21 ? 30 : from + 7}일`, count: soon.filter((value) => value >= from && value < (from === 21 ? 30 : from + 7)).length })) };
+    // 질병별 단가 — 약정이 적힌 사건만
+    const byDisease = new Map<string, { n: number; retainer: number; contingency: number }>();
+    for (const item of cases.filter((entry) => entry.money.hasFee)) {
+      const found = byDisease.get(item.diseaseId) ?? { n: 0, retainer: 0, contingency: 0 };
+      found.n++; found.retainer += item.money.retainerDue; found.contingency += item.money.contingencyAgreed; byDisease.set(item.diseaseId, found);
+    }
+    const feeByDisease = [...byDisease.entries()].map(([diseaseId, value]) => ({ diseaseId, n: value.n, avgRetainer: value.retainer / value.n, avgContingency: value.contingency / value.n })).sort((left, right) => right.n - left.n);
+    // 처리 기간 — 종결 사건의 착수→종결 일수(질병별)
+    const closedDurations = cases.filter((item) => item.closed).map((item) => ({ diseaseId: item.diseaseId, days: stats.daysBetween(item.intakeAt, item.updatedAt) ?? 0 }));
+    const cycleByDisease = [...new Set(closedDurations.map((item) => item.diseaseId))].map((diseaseId) => ({ diseaseId, box: stats.boxSummary(closedDurations.filter((item) => item.diseaseId === diseaseId).map((item) => item.days)) }));
+    // 획득비 회수 — 마케팅 비용 ÷ 착수 건수를 평균 착수금과 견준다(경영 쪽 연결 지표)
+    const marketingCost = (this.db.prepare('SELECT COALESCE(SUM(amount),0) AS total FROM channel_cost').get() as Record<string, unknown>).total as number + adSpend;
+    const avgRetainer = totals.withFee ? cases.filter((item) => item.money.hasFee).reduce((sum, item) => sum + item.money.retainerDue, 0) / totals.withFee : null;
+    const cac = cases.length && marketingCost > 0 ? marketingCost / cases.length : null;
+    return {
+      generatedAt: now.toISOString(), totals, months, aging, stageAging, stale, deadlineLoad, feeByDisease, cycleByDisease,
+      acquisition: { marketingCost: marketingCost || null, intakes: cases.length, cac, avgRetainer, paybackRatio: cac !== null && avgRetainer ? cac / avgRetainer : null }
+    };
+  }
+
+  private archiveStatsCache: Record<string, unknown> | null = null;
+
+  /** 공개 판례 판정 통계 — 질병판정위원회 단계의 인정/불인정만 센다. 마케팅 판단용 집계이고 개별 사건 예측이 아니다. */
+  private archiveStats(): Record<string, unknown> {
+    if (this.archiveStatsCache) return this.archiveStatsCache;
+    try {
+      const base = "FROM archive_item WHERE procedure_stage='jilbyung' AND outcome IN ('인정','불인정')";
+      const byDisease = (this.publicDb.prepare(`SELECT disease_id AS id, SUM(outcome='인정') AS k, COUNT(*) AS n ${base} AND disease_id IS NOT NULL GROUP BY disease_id`).all() as Record<string, unknown>[])
+        .map((row) => ({ diseaseId: String(row.id), ...stats.wilson(Number(row.k), Number(row.n)) })).sort((left, right) => right.n - left.n);
+      const bins = [[1, 12], [12, 36], [36, 60], [60, 120], [120, 240], [240, 100_000]] as const;
+      const tenureQuery = this.publicDb.prepare(`SELECT AVG(tenure_months) AS m, SUM(outcome='인정') AS k, COUNT(*) AS n ${base} AND disease_id=? AND tenure_months>=? AND tenure_months<?`);
+      const tenureFits = byDisease.filter((row) => row.n >= 300).slice(0, 5).map((row) => {
+        const rows = bins.map(([from, to]) => {
+          const found = tenureQuery.get(row.diseaseId, from, to) as Record<string, unknown>;
+          return { from, to, months: Number(found.m ?? 0), k: Number(found.k ?? 0), n: Number(found.n ?? 0) };
+        }).filter((entry) => entry.n > 0);
+        // x = log2(근속 연수). 근속이 두 배가 될 때 인정 오즈가 몇 배가 되나로 읽는다.
+        const fit = stats.logisticFit(rows.map((entry) => ({ x: Math.log2(Math.max(entry.months / 12, 1 / 12)), k: entry.k, n: entry.n })));
+        return { diseaseId: row.diseaseId, n: rows.reduce((sum, entry) => sum + entry.n, 0), bins: rows.map((entry) => ({ ...entry, years: entry.months / 12, rate: stats.wilson(entry.k, entry.n) })), fit, oddsPerDoubling: fit ? Math.exp(fit.b1) : null };
+      });
+      const bodyParts = (this.publicDb.prepare(`SELECT body_part AS part, SUM(outcome='인정') AS k, COUNT(*) AS n ${base} AND body_part IS NOT NULL AND body_part<>'' GROUP BY body_part ORDER BY n DESC LIMIT 10`).all() as Record<string, unknown>[])
+        .map((row) => ({ part: String(row.part), ...stats.wilson(Number(row.k), Number(row.n)) }));
+      const span = this.publicDb.prepare(`SELECT MIN(substr(decided_on,1,4)) AS first, MAX(substr(decided_on,1,4)) AS last ${base}`).get() as Record<string, unknown>;
+      this.archiveStatsCache = {
+        available: true, stage: '질병판정위원회', byDisease, tenureFits, bodyParts, span: { from: span.first ?? null, to: span.last ?? null },
+        note: '질병판정위원회 판정의 집계입니다. 어느 질병군 검색어에 돈과 글을 쓸지 정하는 데만 씁니다. 개별 사건의 승인 가능성이 아닙니다.'
+      };
+    } catch {
+      this.archiveStatsCache = { available: false, reason: '공개 아카이브에서 판정 통계를 읽지 못했습니다.' };
+    }
+    return this.archiveStatsCache;
+  }
+
+  /**
+   * AI 에이전트가 읽는 사무소 지표. 이름·연락처·사건명·메모·열린 문의 목록을 넣지 않는다(docs/12 §4-2 분석층).
+   * 집계 수와 비율, 금액 합계만 담는다.
+   */
+  private analysisSnapshot(payload: Record<string, unknown>): Record<string, unknown> {
+    const sales = this.salesAnalytics({}) as Record<string, any>;
+    const marketing = this.marketingAnalytics({ days: 0, adSpend: payload.adSpend ?? 0 }) as Record<string, any>;
+    const management = this.managementAnalytics({ adSpend: payload.adSpend ?? 0 }) as Record<string, any>;
+    const archive = this.archiveStats() as Record<string, any>;
+    return {
+      generatedAt: new Date().toISOString(),
+      note: '이름·연락처·사건명·메모를 넣지 않은 사무소 집계입니다. 표본 수(n)와 구간(low~high)을 함께 읽어야 합니다.',
+      sample: { inquiries: sales.total, open: sales.open, lost: sales.lost, converted: sales.converted, cases: management.totals.cases },
+      marketing: { sources: marketing.sources, keywords: marketing.keywords, campaigns: marketing.campaigns, totals: marketing.totals, prior: marketing.prior },
+      sales: {
+        stages: sales.stages, cohorts: sales.cohorts, lostReasons: sales.lostReasons, velocity: sales.velocity,
+        speed: { n: sales.speed.n, missing: sales.speed.missing, median: sales.speed.median, p90: sales.speed.p90, within1h: sales.speed.within1h, within24h: sales.speed.within24h, bins: sales.speed.bins },
+        pipeline: { byStatus: sales.pipeline.byStatus, stale: sales.pipeline.items.filter((item: any) => item.stale || item.overdue).length }
+      },
+      management: { totals: management.totals, months: management.months, aging: management.aging, stageAging: management.stageAging, deadlineLoad: management.deadlineLoad, feeByDisease: management.feeByDisease, acquisition: management.acquisition },
+      archive: archive.available ? { stage: archive.stage, span: archive.span, byDisease: archive.byDisease, bodyParts: archive.bodyParts, tenureFits: archive.tenureFits.map((item: any) => ({ diseaseId: item.diseaseId, n: item.n, oddsPerDoubling: item.oddsPerDoubling, fit: item.fit, bins: item.bins })), note: archive.note } : archive,
+      assumptions: this.analysisAssumptions()
+    };
+  }
+
   async request(operation: string, payload: Record<string, unknown> = {}): Promise<unknown> {
     if (this.closed) throw new LocalVaultError('LOCAL_VAULT_CLOSED', '개인금고가 닫혀 있습니다. 프로그램을 다시 실행해 주세요.');
     switch (operation) {
@@ -1892,6 +2408,18 @@ class SqliteLocalVault implements LocalVault {
       case 'exportCaseWorkbook': return this.exportCaseWorkbook(payload);
       case 'previewCaseWorkbook': return this.previewCaseWorkbook(payload);
       case 'importCaseWorkbook': return this.importCaseWorkbook(payload);
+      case 'salesAnalytics': return this.salesAnalytics(payload);
+      case 'marketingAnalytics': return this.marketingAnalytics(payload);
+      case 'managementAnalytics': return this.managementAnalytics(payload);
+      case 'archiveStats': return this.archiveStats();
+      case 'analysisSnapshot': return this.analysisSnapshot(payload);
+      case 'payments': return this.payments(payload);
+      case 'savePayment': return this.savePayment(payload);
+      case 'deletePayment': return this.deletePayment(payload);
+      case 'channelCosts': return this.channelCosts();
+      case 'saveChannelCost': return this.saveChannelCost(payload);
+      case 'analysisAssumptions': return this.analysisAssumptions();
+      case 'saveAnalysisAssumptions': return this.saveAnalysisAssumptions(payload);
       case 'localVaultStatus': return this.status();
       case 'backupLocalVault': return this.backup();
       default: throw new LocalVaultError('OPERATION_NOT_ALLOWED', '이 로컬 버전에서 지원하지 않는 작업입니다.');

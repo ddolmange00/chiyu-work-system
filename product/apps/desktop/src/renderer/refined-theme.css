@@ -584,7 +584,6 @@ textarea::placeholder {
 .professional-desk .payment-list,
 .professional-desk .system-ledger,
 .professional-desk .data-folder-panel,
-.professional-desk .archive-site-filter,
 .professional-desk .archive-filter-bar,
 .professional-desk .archive-research-shell,
 .professional-desk .archive-v3 .archive-research-shell {
@@ -1221,43 +1220,21 @@ textarea::placeholder {
   background: var(--brand-deep);
   box-shadow: inset 0 -3px 0 #69cdb6;
 }
-.professional-desk .archive-site-filter,
 .professional-desk .archive-filter-bar {
   margin-bottom: 12px;
   border-radius: 14px;
 }
-.professional-desk .archive-site-filter > header,
 .professional-desk .archive-filter-bar > header {
   padding: 13px 16px;
   background: #fbfcfc;
   border-bottom: 1px solid var(--line);
 }
-.professional-desk .archive-site-filter h2,
 .professional-desk .archive-filter-bar h2 {
   font-size: 14px;
 }
-.professional-desk .archive-site-filter header p,
 .professional-desk .archive-filter-bar header p {
   margin-top: 4px;
   font-size: 12px;
-}
-.professional-desk .archive-site-options > label {
-  min-height: 62px;
-  padding: 10px 14px;
-  border-color: var(--line);
-  transition: background-color 130ms ease-out;
-}
-.professional-desk .archive-site-options > label:hover {
-  background: var(--desk-hover);
-}
-.professional-desk .archive-site-options > label.checked {
-  background: var(--brand-soft);
-}
-.professional-desk .archive-site-options b {
-  font-size: 12.5px;
-}
-.professional-desk .archive-site-options small {
-  font-size: 11px;
 }
 .professional-desk .archive-check-group {
   padding: 14px 15px;
@@ -1579,7 +1556,6 @@ textarea::placeholder {
   .professional-desk .archive-healthline > div {
     padding: 15px;
   }
-  .professional-desk .archive-site-filter,
   .professional-desk .archive-filter-bar,
   .professional-desk .archive-research-shell,
   .professional-desk .archive-v3 .archive-research-shell {
@@ -2463,6 +2439,14 @@ textarea::placeholder {
 .professional-desk .ai-connect-dock .ai-connect-quick { padding: 9px 16px 0; }
 .professional-desk .ai-connect-dock .ai-connect-input { padding: 10px 16px; }
 .professional-desk .ai-connect-dock .ai-connect-help { padding: 8px 16px 12px; }
+/* 오른쪽 아래 대화창은 420px 인데, 머리글이 넓은 화면용 두 칸(최소 280px + 200px + 간격 24px)을 그대로 물려받아
+   내용 칸이 545px 로 벌어지고 창 밖으로 잘렸다(「새 대화」·「보내기」·빠른 질문 단추). 좁은 창에서는:
+   ㉠ 내용 칸이 창보다 넓어지지 못하게 한다 ㉡ 머리글은 「이름은 남는 자리 · 상태는 필요한 만큼」
+   ㉢ 입력칸은 줄어들 수 있게 ㉣ 긴 주소 같은 끊기지 않는 글도 줄바꿈한다 */
+.professional-desk .ai-connect-dock { grid-template-columns: minmax(0, 1fr); }
+.professional-desk .ai-connect-dock > header { grid-template-columns: minmax(0, 1fr) auto; }
+.professional-desk .ai-connect-dock .ai-connect-input input { min-width: 0; }
+.professional-desk .ai-connect-dock .ai-line { overflow-wrap: anywhere; }
 
 /* ── 마케팅 홈 ─────────────────────────────────────────────────────────
    본문 실폭 904~1460px(창 1180~1760 − 사이드바 224~236 − 여백 52~68).

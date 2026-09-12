@@ -11,10 +11,11 @@
     "dev": "vite --host 127.0.0.1 --port 43110",
     "dev:web": "vite",
     "typecheck": "tsc -p tsconfig.electron.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
-    "build": "tsc -p tsconfig.electron.json && vite build",
+    "build": "pnpm run build:deps && tsc -p tsconfig.electron.json && vite build",
     "start": "electron .",
     "package:dir": "electron-builder --win --x64 --dir",
-    "package:windows": "electron-builder --win --x64"
+    "package:windows": "electron-builder --win --x64",
+    "build:deps": "pnpm --filter @chiyu/archive-query build"
   },
   "dependencies": {
     "@chiyu/contracts": "workspace:*",

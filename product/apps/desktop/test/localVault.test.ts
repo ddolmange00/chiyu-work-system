@@ -391,3 +391,101 @@ describe('localVault core workflow', () => {
     vault.close();
   });
 });
+
+// 요청사항 1① 「상담 날짜 입력 칸」 — 접수 날짜와 따로 저장되고, 고치면 바뀌고, 비우면 지워진다.
+describe('consultation date', () => {
+  it('stores the consultation date separately from the received date', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+    const row = async (id: string) => (await vault.request('inquiries') as { items: Array<Record<string, unknown>> }).items.find((item) => item.inquiry_id === id)!;
+    const { inquiryId } = await vault.request('createInquiry', { idempotencyKey: 'consulted-date', body: { displayName: '상담일고객', phone: '010-7777-8888', source: '워킹', receivedAt: '2026-09-08', consultedAt: '2026-09-10' } }) as { inquiryId: string };
+    expect((await row(inquiryId)).consulted_at).toBe('2026-09-10');
+    await vault.request('updateInquiry', { id: inquiryId, body: { phone: '010-7777-8888', source: '워킹', consultationNote: '메모만 고침' } });
+    expect((await row(inquiryId)).consulted_at).toBe('2026-09-10');
+    await vault.request('updateInquiry', { id: inquiryId, body: { phone: '010-7777-8888', source: '워킹', consultedAt: '2026-09-11' } });
+    expect((await row(inquiryId)).consulted_at).toBe('2026-09-11');
+    await vault.request('updateInquiry', { id: inquiryId, body: { phone: '010-7777-8888', source: '워킹', consultedAt: '' } });
+    expect((await row(inquiryId)).consulted_at ?? null).toBeNull();
+    vault.close();
+  });
+});
+
+// 2026-09-11 — 사건 양식 편집 캔버스. 폭(¼ 단위)과 여러 줄 칸 높이가 저장되고 사건 화면 양식까지 간다.
+describe('case form layout', () => {
+  it('keeps width and height from the layout editor and hands them to the case form', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const publicArchive = path.join(root, 'public.sqlite3'); createPublicArchive(publicArchive);
+    const vault = await openLocalVault({ userData: path.join(root, 'user-data'), documents: path.join(root, 'documents'), publicArchive, keyProvider: { loadOrCreateKey: async () => randomBytes(32) } });
+    type Field = { fieldKey: string; label: string; type: string; group: string; width: number; rows?: number; hidden: boolean };
+    const read = async () => (await vault.request('formTemplates', { diseaseId: 'hl' }) as { selected: { fields: Field[] } }).selected.fields;
+
+    const before = await read();
+    const tall = before.find((field) => field.type === 'long_text');
+    const short = before.find((field) => field.type !== 'long_text');
+    expect(tall).toBeDefined();
+    expect(short).toBeDefined();
+    // 따로 정하지 않은 여러 줄 칸은 한 줄 전체·3줄
+    expect(tall!.width).toBe(4);
+    expect(tall!.rows).toBe(3);
+
+    await vault.request('saveFormTemplate', {
+      diseaseId: 'hl',
+      fields: before.map((field, order) => ({
+        fieldKey: field.fieldKey, label: field.label, hidden: field.hidden, order, type: field.type, group: field.group,
+        width: field.fieldKey === tall!.fieldKey ? 3 : field.fieldKey === short!.fieldKey ? 2 : field.width,
+        ...(field.fieldKey === tall!.fieldKey ? { rows: 7 } : {})
+      }))
+    });
+    const after = await read();
+    expect(after.find((field) => field.fieldKey === tall!.fieldKey)).toMatchObject({ width: 3, rows: 7 });
+    expect(after.find((field) => field.fieldKey === short!.fieldKey)?.width).toBe(2);
+
+    // 사건 화면이 받는 양식에도 같은 값이 간다
+    const { inquiryId } = await vault.request('createInquiry', { idempotencyKey: 'layout-inquiry', body: { displayName: '배치고객', phone: '010-1212-3434', source: '워킹' } }) as { inquiryId: string };
+    const { caseId } = await vault.request('convertInquiry', { id: inquiryId, idempotencyKey: 'layout-convert', body: { contractConfirmed: true, privacyNoticeConfirmed: true, sensitiveDataBasisConfirmed: true, legalName: '배치고객', phone: '010-1212-3434', ageBand: '50대', caseTitle: '배치 사건', diseaseId: 'hl', caseFacts: {} } }) as { caseId: string };
+    const detail = await vault.request('caseDetail', { id: caseId }) as { form: { definition: { fields: Field[] } } };
+    expect(detail.form.definition.fields.find((field) => field.fieldKey === tall!.fieldKey)).toMatchObject({ width: 3, rows: 7 });
+    vault.close();
+  });
+  it('옛 모양으로 적힌 반복 규칙을 읽고, 지금 모양으로 다시 적는다', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'chiyu-local-vault-')); temporaryRoots.push(root);
+    const documents = path.join(root, 'documents'); const publicArchive = path.join(root, 'public.sqlite3'); const key = randomBytes(32);
+    createPublicArchive(publicArchive);
+    const createVault = () => openLocalVault({ userData: path.join(root, 'user-data'), documents, publicArchive, keyProvider: { loadOrCreateKey: async () => Buffer.from(key) } });
+    let vault: LocalVault = await createVault();
+    const legacy = await vault.request('createCalendarEvent', { idempotencyKey: 'legacy-1', body: {
+      title: '매월 첫째 월요일', startsAt: '2026-09-07T09:00:00', repeat: { freq: 'monthlyWeekday', weekdays: [1], week: 1, until: '2026-12-31' }
+    } }) as { eventId: string };
+    const broken = await vault.request('createCalendarEvent', { idempotencyKey: 'legacy-2', body: {
+      title: '망가진 규칙', startsAt: '2026-09-09T09:00:00', repeat: { freq: 'weekly', weekdays: [3], until: '2026-12-31' }
+    } }) as { eventId: string };
+    vault.close();
+
+    // 2026-09-08 이전 금고를 그대로 흉내낸다. 요일이 하나(weekday)뿐이고 판은 7이라 이관이 다시 돈다.
+    const file = path.join(root, 'user-data', '개인금고', 'chiyu-local.sqlite3');
+    const db = new DatabaseSync(file);
+    db.prepare('UPDATE calendar_event SET repeat_json=? WHERE event_id=?')
+      .run(JSON.stringify({ freq: 'monthlyWeekday', weekday: 1, week: 1, until: '2026-12-31' }), legacy.eventId);
+    db.prepare('UPDATE calendar_event SET repeat_json=? WHERE event_id=?').run('{"freq":"weekly"}', broken.eventId);
+    db.prepare("UPDATE local_meta SET value='7' WHERE key='schema_version'").run();
+    db.close();
+
+    vault = await createVault();
+    const calendar = await vault.request('calendar', { from: '2026-09-01T00:00:00.000Z', to: '2026-11-01T00:00:00.000Z' }) as { items: Array<Record<string, unknown>>; warnings: string[] };
+    const days = (id: string) => calendar.items.filter((item) => item.master_event_id === id).map((item) => item.occurrence_date ?? item.starts_at);
+    // 옛 규칙도 달력이 죽지 않고 회차를 편다.
+    expect(days(legacy.eventId)).toEqual(['2026-09-07', '2026-10-05']);
+    // 읽지 못하는 규칙은 숨기지 않는다. 첫 날 한 번만 두고 사유를 함께 올린다.
+    expect(days(broken.eventId)).toHaveLength(1);
+    expect(calendar.warnings.join(' ')).toContain('망가진 규칙');
+    vault.close();
+
+    // 읽는 쪽만 고치지 않는다. 적혀 있는 자료도 지금 모양으로 옮긴다.
+    const after = new DatabaseSync(file);
+    const row = after.prepare('SELECT repeat_json FROM calendar_event WHERE event_id=?').get(legacy.eventId) as Record<string, unknown>;
+    expect(JSON.parse(String(row.repeat_json))).toMatchObject({ freq: 'monthlyWeekday', weekdays: [1], week: 1 });
+    expect(String((after.prepare("SELECT value FROM local_meta WHERE key='schema_version'").get() as Record<string, unknown>).value)).toBe('8');
+    after.close();
+  });
+});

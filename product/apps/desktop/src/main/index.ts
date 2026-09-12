@@ -8,6 +8,7 @@ import { LocalVaultError, openLocalVault, type LocalVault } from './localVault.j
 import { createMarketingCredentialStore, marketingCredentialStatus, mergeMarketingCredentialPatch, MarketingCredentialValidationError } from './marketingCredentials.js';
 import { MarketingRuntime, pythonExecutable, runtimeRoot } from './marketingRuntime.js';
 import { ask as askClaude, clearBusy as clearClaudeCliBusy, ensureWorkspace as ensureClaudeWorkspace, openWorkspaceTerminal as openClaudeTerminal, readStatus as readClaudeCliStatus, startInstall as startClaudeCliInstall, startLogin as startClaudeCliLogin, startLogout as startClaudeCliLogout } from './claudeCliRuntime.js';
+import { MARKETING_PLAYBOOK } from './marketingPlaybook.js';
 
 app.setName('치유 업무 시스템');
 app.setAppUserModelId('kr.chiyu.worksystem');
@@ -291,7 +292,7 @@ app.whenReady().then(async () => {
   // 마케팅 엔진의 읽기 전용 조회를 화면까지 중계한다. 렌더러 CSP 가 connect-src 'self' 라
   // 화면이 http://127.0.0.1:PORT 를 직접 부를 수 없다 — 그건 우회할 제약이 아니라 지킬 제약이다.
   // 이름은 화이트리스트에서만 고른다. 임의 경로를 받으면 이 통로가 로컬 SSRF 가 된다.
-  const CONSOLE_READS = new Set(['today', 'summary', 'keywords', 'knowledge', 'performance', 'operations', 'archive', 'algorithms']);
+  const CONSOLE_READS = new Set(['today', 'summary', 'keywords', 'knowledge', 'performance', 'operations', 'archive', 'algorithms', 'stats']);
   ipcMain.handle('marketing:console', async (_event, name: unknown, query: unknown) => {
     const key = String(name ?? '');
     if (!CONSOLE_READS.has(key)) return { ok: false, error: `허용하지 않는 조회입니다: ${key}` };
@@ -359,9 +360,22 @@ app.whenReady().then(async () => {
       return { command: python.command, args: [...python.args, path.join(root, 'engine', 'mcp_server.py')], env: { OUTPUT_DIR: cwd } };
     } catch { return undefined; }
   };
+  // 에이전트가 읽는 두 파일. 플레이북은 앱이 소유하므로 매번 새로 쓴다.
+  // 지표는 그때그때의 비식별 집계다(이름·연락처·사건명·메모 없음 — localVault.analysisSnapshot).
+  const writeAnalysisFiles = async (cwd: string) => {
+    await writeFile(path.join(cwd, '마케팅_플레이북.md'), MARKETING_PLAYBOOK, 'utf8');
+    if (!localVault) return;
+    try {
+      await writeFile(path.join(cwd, '사무소_지표.json'), `${JSON.stringify(await localVault.request('analysisSnapshot', {}), null, 2)}\n`, 'utf8');
+    } catch (error) {
+      console.warn('[chiyu] 사무소 지표를 쓰지 못했습니다:', (error as Error).message);
+    }
+  };
   const prepareClaudeWorkspace = async () => {
     const cwd = claudeWorkspace();
-    return ensureClaudeWorkspace(cwd, marketingMcpSpec(cwd));
+    const workspace = await ensureClaudeWorkspace(cwd, marketingMcpSpec(cwd));
+    await writeAnalysisFiles(cwd);
+    return workspace;
   };
   ipcMain.handle('claude:ask', async (_event, prompt: unknown, sessionId: unknown) => {
     if (typeof prompt !== 'string') return { ok: false, error: '물어볼 내용을 문자열로 보내 주세요.' };
