@@ -681,10 +681,6 @@
 .professional-desk .news-row h2, .professional-desk .news-row h3 { line-height: 1.4; }
 .professional-desk .banner-list article, .professional-desk .candidate-row, .professional-desk .saved-watches>article { border-color: var(--line); transition: background-color .13s ease-out,box-shadow .13s ease-out; }
 .professional-desk .banner-list article:hover, .professional-desk .candidate-row:hover, .professional-desk .saved-watches>article:hover { background: var(--desk-hover); }
-.professional-desk .marketing-topbar { gap: 14px; }
-.professional-desk .marketing-page-title { align-items: center; gap: 8px; display: flex; }
-.professional-desk .marketing-page-title>svg { width: 18px; height: 18px; color: var(--brand); }
-.professional-desk .marketing-page-title h1 { font-size: 17px; line-height: 1.2; }
 .professional-desk .marketing-frame-shell {
   height: calc(100vh - var(--topbar) - var(--statusbar) - 40px);
   border: 1px solid var(--line);
@@ -952,11 +948,16 @@
   bottom: 18px;
   right: 20px;
 }
+/* 떠 있는 에이전트 막대 = 조작 층. 반투명 재질, 글자는 잉크로 진하게 */
 .professional-desk .ai-dock-launcher {
   color: var(--ink);
   white-space: nowrap;
   cursor: pointer;
-  border: 1px solid #d3ded9;
+  border: 1px solid var(--glass-line);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-edge);
   align-items: center;
   gap: 9px;
   font-weight: 700;
@@ -1201,36 +1202,31 @@
   min-height: 100%;
   display: grid;
 }
+/* 마케팅 머리 = 제목 한 줄 + 탭 한 줄. 붙어 있는 탭 줄은 조작 층이라 상단바와 같은 반투명 재질을 쓴다 */
 .professional-desk .marketing-header {
   z-index: var(--z-sticky);
-  border-bottom: 1px solid var(--divider);
-  background: var(--bg);
-  gap: 18px;
+  border-bottom: 1px solid var(--glass-line);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  background: var(--glass-bg);
+  gap: 14px;
   margin: 0;
-  padding: 22px 0 0;
+  padding: 18px 0 0;
   display: grid;
   position: sticky;
   top: 0;
 }
-.professional-desk .marketing-header-main {
+.professional-desk .marketing-header-nav {
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 24px;
+  align-items: flex-end;
+  gap: 12px;
   min-width: 0;
   display: flex;
 }
 .professional-desk .marketing-header-intro { min-width: 0; }
-.professional-desk .marketing-header-intro>span {
-  color: var(--brand-strong);
-  letter-spacing: .12em;
-  margin-bottom: 5px;
-  font-size: 10px;
-  font-weight: 800;
-  display: block;
-}
-.professional-desk .marketing-header-intro h2 {
+.professional-desk .marketing-header-intro h1 {
   color: var(--ink-strong,var(--ink));
-  letter-spacing: -.04em;
+  letter-spacing: -.03em;
   margin: 0;
   font-size: 24px;
   font-weight: 760;
@@ -1244,18 +1240,17 @@
   font-size: 13px;
 }
 .professional-desk .marketing-utility-nav {
-  flex-wrap: wrap;
+  flex: none;
   justify-content: flex-end;
-  gap: 5px;
-  min-width: 0;
-  padding-top: 12px;
+  gap: 2px;
+  padding: 0 0 7px;
   display: flex;
 }
 .professional-desk .marketing-utility-nav button {
-  border: 1px solid var(--line);
-  min-height: 32px;
+  border: 1px solid transparent;
+  min-height: 30px;
   color: var(--muted);
-  background: var(--surface);
+  background: transparent;
   white-space: nowrap;
   border-radius: 6px;
   align-items: center;
@@ -1272,6 +1267,7 @@
   align-items: stretch;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   overflow-x: auto;
 }
@@ -1285,7 +1281,7 @@
   flex: none;
   align-items: center;
   gap: 7px;
-  padding: 0 14px;
+  padding: 0 12px;
   font-size: 13px;
   font-weight: 700;
   display: inline-flex;
@@ -1299,11 +1295,11 @@
 .professional-desk .marketing-view-content>.marketing-settings-page { min-height: 0; }
 .professional-desk .marketing-view-content .page-title { margin-top: 0; }
 @media (width<=980px) {
-  .professional-desk .marketing-header-main { gap: 8px; display: grid; }
+  .professional-desk .marketing-header-nav { gap: 8px; display: grid; }
   .professional-desk .marketing-utility-nav { justify-content: flex-start; padding-top: 0; } }
 @media (width<=640px) {
   .professional-desk .marketing-header { padding-top: 16px; }
-  .professional-desk .marketing-header-intro h2 { font-size: 21px; }
+  .professional-desk .marketing-header-intro h1 { font-size: 21px; }
   .professional-desk .marketing-header-intro p { font-size: 12px; }
   .professional-desk .marketing-primary-nav button { padding-inline: 11px; font-size: 12px; }
   .professional-desk .marketing-view-content { padding-top: 18px; }
@@ -1345,14 +1341,6 @@
   box-shadow: 0 2px 8px #0f43391f;
 }
 .professional-desk .ai-connect-title-row>div { min-width: 0; }
-.professional-desk .ai-connect-title-row>div>span {
-  color: var(--brand-strong);
-  letter-spacing: .12em;
-  margin: 0 0 4px;
-  font-size: 10px;
-  font-weight: 800;
-  display: block;
-}
 .professional-desk .ai-connect-title-row h2 {
   color: var(--ink-strong,var(--ink));
   letter-spacing: -.035em;
@@ -1478,14 +1466,16 @@
   border-radius: 6px;
 }
 .professional-desk .ai-dock-panel {
-  background: #fff;
-  border-color: #cbdcd6;
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-line);
   border-radius: 18px;
   width: min(448px,100vw - 40px);
   height: min(660px,100vh - 112px);
   box-shadow: 0 22px 56px #12332c38;
 }
-.professional-desk .ai-dock-panel>.ai-connect { background: #fff; border-radius: 18px; }
+.professional-desk .ai-dock-panel>.ai-connect { background: transparent; border-radius: 18px; }
 .professional-desk .ai-connect-dock>header { background: #fff; gap: 12px; padding: 16px 44px 14px 18px; }
 .professional-desk .ai-connect-dock .ai-brand-mark {
   width: 26px;

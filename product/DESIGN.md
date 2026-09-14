@@ -24,6 +24,20 @@
 - 모션: 상태 전환 160~220ms. 페이지 입장 연출 없음. reduced-motion에서는 제거합니다.
 - z-index: base 0, sticky 10, dropdown 20, backdrop 30, modal 40, toast 50, tooltip 60.
 
+## 재질 — 반투명은 조작 층에만
+
+- 반투명 글라스(`backdrop-filter`)는 **껍데기**에만 씁니다: 상단바, 떠 있는 에이전트 바와 그 패널,
+  팝오버·메뉴·단축키 시트. 본문 카드·표·폼·페이지 배경은 불투명한 면과 1px 선으로 나눕니다
+  (Apple HIG Materials: 콘텐츠 층에 글라스 금지, 과용 금지). 한 화면에 글라스 표면은 3개 이하.
+- 계약: 토큰 `--glass-bg`(반투명 바탕) + `--glass-blur` + 밝은 상단 1px `--glass-edge`. 글라스 위 글자는
+  회색이 아니라 잉크(`--ink`)에 한 단계 굵게. 글라스 위에 글라스를 겹치지 않습니다.
+- 폴백: `@supports not (backdrop-filter)` 와 `prefers-reduced-transparency: reduce` 에서는 `--surface`
+  불투명 바탕으로 읽혀야 합니다. 등장 모션은 opacity 만이 아니라 blur+scale 을 함께(120~220ms),
+  reduced-motion 에서는 즉시 최종 상태.
+- 위계는 한국 핀테크 방식으로 옮기되 업무 밀도는 지킵니다: 한 화면에 제목 1 · 핵심 숫자 1 · 주 버튼 1,
+  모서리 6~10px 유지, 지표 카드 격자(같은 크기 6장)와 16px 이상 라운드는 가져오지 않습니다.
+  규칙 원문: impeccable `reference/materials.md`.
+
 ## 컴포넌트 계약
 
 모든 버튼·입력·탭은 default/hover/focus/active/disabled/loading/error 상태를 갖습니다. 로딩은

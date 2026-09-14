@@ -825,7 +825,6 @@ td small { color: var(--muted); margin-top: 4px; font-size: 11px; }
   font-weight: 700;
 }
 .summary-panel .consultation-note { margin: 18px 0; }
-:root { font-size: 15px; }
 .nav-group>span { letter-spacing: .04em; }
 .nav-group button b {
   white-space: nowrap;
@@ -1556,17 +1555,18 @@ input::placeholder, textarea::placeholder { opacity: 1; color: #657670 !importan
 }
 .professional-desk.nav-folded .nav-group button:after { left: -9px; }
 .professional-desk .workspace { background: var(--desk-bg); min-width: 0; }
+/* 상단바 = 조작 층. 본문이 아래로 비쳐 지나가는 반투명 재질(토큰 --glass-*). 본문 카드에는 쓰지 않는다 */
 .professional-desk .topbar {
   z-index: var(--z-sticky);
   height: var(--topbar-height);
-  -webkit-backdrop-filter: blur(24px)saturate(135%);
-  backdrop-filter: blur(24px)saturate(135%);
-  background: #f9fbfae0;
-  border-bottom: 1px solid #bcc9c4bd;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  background: var(--glass-bg);
+  border-bottom: 1px solid var(--glass-line);
   padding: 0 28px;
   position: sticky;
   top: 0;
-  box-shadow: 0 6px 20px #0c251f09;
+  box-shadow: inset 0 1px 0 var(--glass-edge);
 }
 .professional-desk .connection {
   color: var(--muted);
@@ -1632,12 +1632,12 @@ input::placeholder, textarea::placeholder { opacity: 1; color: #657670 !importan
 .professional-desk .archive-page-head h1,
 .professional-desk .archive-v3 .archive-page-head h1 {
   color: var(--ink-strong);
-  letter-spacing: -.035em;
+  letter-spacing: -.03em;
   text-wrap: balance;
   margin: 0;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 760;
-  line-height: 1.18;
+  line-height: 1.2;
 }
 .professional-desk .page-title p,
 .professional-desk .archive-page-head p {
@@ -1708,7 +1708,7 @@ input::placeholder, textarea::placeholder { opacity: 1; color: #657670 !importan
 .professional-desk .button.quiet { color: var(--muted); background: 0 0; border-color: #0000; }
 .professional-desk .button.quiet:hover { color: var(--ink); background: #ffffffb8; }
 .professional-desk .button.danger { color: #fff; background: var(--danger); border-color: var(--danger); }
-.professional-desk .button:not(:disabled):active, .professional-desk .icon-button:not(:disabled):active, .professional-desk .row-action:not(:disabled):active { transition-duration: 70ms; transform: scale(.975); }
+.professional-desk .button:not(:disabled):active, .professional-desk .icon-button:not(:disabled):active, .professional-desk .row-action:not(:disabled):active { transition-duration: var(--press); transform: scale(var(--press-scale)); }
 .professional-desk .button:disabled {
   color: #8a9692;
   box-shadow: none;
@@ -2115,12 +2115,11 @@ input::placeholder, textarea::placeholder { opacity: 1; color: #657670 !importan
 @media (width<=820px) {
   .professional-desk.nav-folded .brand-logo { display: block; }
   .professional-desk.nav-folded .brand>.brand-seal { display: none; } }
+/* 펼쳐지는 대화창 — 재질이 맺히듯 blur 와 scale 을 함께 움직인다 */
 @keyframes ai-dock-open {
-  0% { opacity: 0; transform: translateY(14px)scale(.96); }
-  to { opacity: 1; transform: translateY(0)scale(1); }
+  0% { opacity: 0; filter: blur(6px); transform: translateY(14px)scale(.96); }
+  to { opacity: 1; filter: blur(0); transform: translateY(0)scale(1); }
 }
-@media (prefers-reduced-motion:reduce) {
-  /*펼쳐지는 대화창. 막대 위에서 자라난다*/ }
 html, body, #root { height: 100%; }
 body { background: var(--bg); margin: 0; overflow: hidden; }
 .app {
