@@ -1946,7 +1946,7 @@ input::placeholder, textarea::placeholder { opacity: 1; color: #657670 !importan
 }
 .professional-desk tbody tr { transition: background-color .12s ease-out; }
 .professional-desk tbody tr:hover { background: var(--desk-hover); }
-.professional-desk .field-grid, .professional-desk .engagement-fields, .professional-desk .compact-case-fields, .professional-desk .builder-fields, .professional-desk .system-settings, .professional-desk .form-library, .professional-desk .form-cards { gap: 14px; }
+.professional-desk .field-grid, .professional-desk .engagement-fields, .professional-desk .compact-case-fields, .professional-desk .builder-fields, .professional-desk .form-cards { gap: 14px; }
 .professional-desk .dense-form-section,
 .professional-desk .form-step,
 .professional-desk .case-form,
@@ -2307,15 +2307,6 @@ textarea { padding: var(--s2) var(--s3); resize: vertical; line-height: 1.6; }
 .content>.archive-v3>.archive-conditions { z-index: var(--z-modal); position: relative; overflow: visible; }
 .content>.archive-v3>* { margin-top: 0; margin-bottom: 0; }
 .content>.archive-v3>.archive-page-head { padding-bottom: 12px; }
-.content>.archive-v3>.archive-query-v2 { min-height: 56px; padding-block: 6px; }
-.content>.archive-v3>.archive-query-v2 label {
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  width: 1px;
-  height: 1px;
-  position: absolute;
-  overflow: hidden;
-}
 .content>.archive-v3 .archive-results-v2>header { min-height: 0; padding-block: 11px; }
 @media (width<=1080px) {
   /*── 아카이브: 연구 작업대 ─────────────────────────────────────
@@ -2575,11 +2566,10 @@ textarea { padding: var(--s2) var(--s3); resize: vertical; line-height: 1.6; }
 @media (width<=780px) {
   .professional-desk .nav-fold-btn { display: none; } }
 .professional-desk .section-head { border-bottom: 1px solid var(--divider); background: 0 0; }
-.professional-desk .section-head h2, .professional-desk .analysis-headline h2, .professional-desk .analysis-subhead h3, .professional-desk .chart-head h3 { color: var(--ink); font-weight: 700; }
+.professional-desk .section-head h2, .professional-desk .analysis-subhead h3, .professional-desk .chart-head h3 { color: var(--ink); font-weight: 700; }
 .professional-desk .section-head p,
 .professional-desk .marketing-header-intro p,
 .professional-desk .marketing-knowledge-head p,
-.professional-desk .analysis-headline p,
 .professional-desk .analysis-subhead p,
 .professional-desk .chart-head p {
   color: var(--muted);

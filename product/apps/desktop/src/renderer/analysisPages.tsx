@@ -1,7 +1,7 @@
 // 영업·경영·마케팅 분석 화면(2026-09-12).
 //
 // 경계 — 한 숫자는 한 곳에서만 계산한다(금고 localVault 의 salesAnalytics·managementAnalytics·marketingAnalytics).
-//   마케팅  노출 → 문의        마케팅 홈 아래 「분석」
+//   마케팅  노출 → 문의        마케팅 작업대의 「성과 분석」
 //   영업    문의 → 상담 → 착수  경영 분석 「영업」 탭 + 문의·상담 윗단 띠
 //   경영    착수 이후          경영 분석 「경영」 탭 + 사건 상세 수납 기록
 // 화면은 계산하지 않는다. 금고가 낸 값(표본 수·구간·당겨 잡은 값)을 그대로 그린다.
@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState, type CSSProperties, type FormEvent, t
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { requestApi } from './api.js';
 import {
-  BoxRows, Bars, ChartEmpty, ChartFrame, Donut, DualBars, FitNote, Forest, Heatmap, LogitCurves, Pareto, Scatter, Undecided,
+  BoxRows, Bars, ChartEmpty, ChartFrame, DualBars, FitNote, Forest, Heatmap, LogitCurves, Pareto, Scatter, Undecided,
   fmtCompact, fmtInterval, fmtNum, fmtPct, fmtWon, isUndecided, type Fit, type Interval
 } from './charts.js';
 import { diseaseLabels, inquirySources, LOST_REASON_OPTIONS, statusLabels } from './labels.js';
@@ -25,8 +25,35 @@ function Note({ title, children, tone = 'info' }: { title: string; children: Rea
 function Waiting({ label = '분석을 계산하는 중' }: { label?: string }) {
   return <div className="integrated-busy"><RefreshCw className="spin" /><span>{label}</span></div>;
 }
+/** 보기 하나가 통째로 계산 중일 때. 다른 화면과 같은 뼈대를 쓴다(스피너는 위젯 안에서만). */
+function Skeleton() {
+  return <div className="skeleton-stack" aria-label="분석을 계산하는 중"><i /><i /><i /><i /></div>;
+}
+/**
+ * 보기 하나가 통째로 뜨지 못했을 때. 다른 화면의 오류 규격(`.state-page`)과 같다.
+ *
+ * 금고가 준 원문을 제목 자리에 그대로 붙이면 「미리보기 화면입니다」 같은 문장이 실패 이유처럼
+ * 읽힌다. 사람이 읽는 문장을 먼저 두고 원문은 「원인」으로 내려 적는다.
+ */
+function Failed({ title, cause, retry }: { title: string; cause?: string | undefined; retry?: (() => void) | undefined }) {
+  return <div className="state-page analysis-failed">
+    <AlertTriangle />
+    <h2>{title}</h2>
+    <p>자료를 읽지 못해 계산을 멈췄습니다. 다시 시도해도 같으면 아래 원인을 그대로 설치 담당자에게 전해 주십시오.</p>
+    {cause && <code>원인 {cause}</code>}
+    {retry && <Btn kind="secondary" icon={<RefreshCw />} onClick={retry}>다시 시도</Btn>}
+  </div>;
+}
+/** 절 하나만 못 읽었을 때 — 화면은 남기고 그 자리에만 알린다. 원문은 「원인」으로 내려 적는다. */
+function Trouble({ title, what, cause }: { title: string; what: string; cause?: string | undefined }) {
+  return <div className="notice danger analysis-trouble"><AlertTriangle /><div><strong>{title}</strong><p>{what}</p>{cause && <code>원인 {cause}</code>}</div></div>;
+}
+/** 이 보기가 답하는 질문 한 줄. 숫자보다 먼저 읽힌다. */
+function Question({ children, note }: { children: ReactNode; note?: string | undefined }) {
+  return <p className="analysis-question">{children}{note && <small>{note}</small>}</p>;
+}
 
-function useAnalysis<T>(operation: string, payload: Record<string, unknown> = {}) {
+export function useAnalysis<T>(operation: string, payload: Record<string, unknown> = {}) {
   const key = JSON.stringify(payload);
   const [state, setState] = useState<{ data: T | null; error: string; loading: boolean }>({ data: null, error: '', loading: true });
   const load = useCallback(() => {
@@ -36,6 +63,12 @@ function useAnalysis<T>(operation: string, payload: Record<string, unknown> = {}
       .catch((error: unknown) => setState({ data: null, error: (error as Error).message, loading: false }));
   }, [operation, key]);
   useEffect(() => { load(); }, [load]);
+  // 금고가 「집계 중」(pending)을 돌려주면 5초 뒤 다시 묻는다 — 공개 판례 집계처럼 워커가 뒤에서 하는 일.
+  useEffect(() => {
+    if (!(state.data && (state.data as { pending?: boolean }).pending === true)) return;
+    const timer = window.setTimeout(load, 5_000);
+    return () => window.clearTimeout(timer);
+  }, [state.data, load]);
   return { ...state, reload: load };
 }
 
@@ -49,7 +82,7 @@ export function useAdSpend(): { spend: number | null; demo: boolean; ready: bool
       if (!alive) return;
       const line = String(result.data?.line ?? '');
       const found = line.match(/이번 달 ([\d,]+)원/)?.[1];
-      setValue({ spend: found ? Number(found.replace(/,/g, '')) : null, demo: result.data?.demo === true, ready: true });
+      setValue({ spend: found ? Number(found.replace(/,/g, '')) : null, demo: result.data?.demo === true || result.data?.spend_demo === true, ready: true });
     }).catch(() => { if (alive) setValue({ spend: null, demo: false, ready: true }); });
     return () => { alive = false; };
   }, []);
@@ -64,8 +97,9 @@ function SampleBanner({ n, what, threshold = 30, advice = '응답 속도·방치
   </Note>;
 }
 
-function MetricLine({ items }: { items: Array<{ label: string; value: ReactNode; note?: ReactNode; tone?: 'warn' | 'good' }> }) {
-  return <dl className="analysis-metrics">{items.map((item) => <div key={item.label} className={item.tone ?? ''}>
+/** `keyCount` 만큼 앞의 숫자를 핵심으로 크게 잡는다. 한 화면에 큰 숫자는 세 개까지다. */
+function MetricLine({ items, keyCount = 0 }: { items: Array<{ label: string; value: ReactNode; note?: ReactNode; tone?: 'warn' | 'good' }>; keyCount?: number }) {
+  return <dl className="analysis-metrics">{items.map((item, index) => <div key={item.label} className={`${index < keyCount ? 'key ' : ''}${item.tone ?? ''}`.trim()}>
     <dt>{item.label}</dt><dd>{item.value}</dd>{item.note !== undefined && <small>{item.note}</small>}
   </div>)}</dl>;
 }
@@ -92,13 +126,14 @@ const hoursText = (hours: number | null) => hours === null ? '—' : hours < 1 ?
 
 export function SalesAnalysis() {
   const { data, error, loading, reload } = useAnalysis<SalesData>('salesAnalytics');
-  if (loading && !data) return <Waiting />;
-  if (error || !data) return <Note tone="danger" title="영업 분석을 불러오지 못했습니다">{error}</Note>;
+  if (loading && !data) return <Skeleton />;
+  if (error || !data) return <Failed title="영업 분석을 아직 계산하지 못했습니다" cause={error} retry={reload} />;
   const d = data;
   const stale = d.pipeline.items.filter((item) => item.stale || item.overdue);
   return <div className="analysis">
+    <Question note="비율에는 표본 수와 95% 구간을 함께 적습니다.">들어온 문의가 상담과 착수로 얼마나 이어졌습니까?</Question>
     <SampleBanner n={d.total} what="문의" />
-    <MetricLine items={[
+    <MetricLine keyCount={3} items={[
       { label: '문의', value: fmtNum(d.total), note: `열림 ${d.open} · 착수 ${d.converted} · 놓침 ${d.lost}` },
       { label: '문의 → 착수', value: rateText(d.stages.overall), note: `끝난 건만 보면 ${fmtInterval(d.stages.overallResolved)}` },
       { label: '첫 회신 중앙값', value: hoursText(d.speed.median), note: `1시간 안 ${fmtInterval(d.speed.within1h)}`, ...(d.speed.median !== null && d.speed.median > 24 ? { tone: 'warn' as const } : {}) },
@@ -200,12 +235,13 @@ export function ManagementAnalysis({ children }: { children?: ReactNode }) {
   const ad = useAdSpend();
   const adSpend = ad.ready && !ad.demo && ad.spend ? ad.spend : 0;
   const { data, error, loading, reload } = useAnalysis<ManagementData>('managementAnalytics', { adSpend });
-  if (loading && !data) return <Waiting />;
-  if (error || !data) return <Note tone="danger" title="경영 분석을 불러오지 못했습니다">{error}</Note>;
+  if (loading && !data) return <Skeleton />;
+  if (error || !data) return <Failed title="경영 분석을 아직 계산하지 못했습니다" cause={error} retry={reload} />;
   const d = data; const t = d.totals;
   return <div className="analysis">
+    <Question note="금액은 부가세를 반영한 약정 기준입니다.">착수한 사건에서 돈과 일이 어떻게 돌고 있습니까?</Question>
     <SampleBanner n={t.cases} what="사건" threshold={10} advice="미수 금액·오래 머문 사건·기한 부하처럼 건별로 바로 확인할 수 있는 값을 먼저 보십시오." />
-    <MetricLine items={[
+    <MetricLine keyCount={3} items={[
       { label: '약정 착수금(부가세 반영)', value: fmtWon(t.retainerDue), note: `약정이 적힌 사건 ${t.withFee} / ${t.cases}` },
       { label: '받은 착수금', value: fmtWon(t.retainerPaid), note: `수납률 ${fmtPct(t.collectionRate)}` },
       { label: '미수', value: fmtWon(t.outstanding), ...(t.outstanding > 0 ? { tone: 'warn' as const } : {}), note: '약정 − 받은 착수금(환불 차감)' },
@@ -242,6 +278,7 @@ export function ManagementAnalysis({ children }: { children?: ReactNode }) {
           : <ChartEmpty title="약정이 적힌 사건이 없습니다" reason="착수 전환 때 착수금·성공보수를 적으면 질병별 단가가 쌓입니다." />}
       </ChartFrame>
     </div>
+    {children}
     <section className="surface analysis-callout">
       <div className="section-head"><div><h2>광고비 회수</h2><p>마케팅과 경영을 잇는 지표입니다. 착수 1건을 데려오는 데 쓴 돈을 평균 착수금과 견줍니다.</p></div>
         <Btn kind="secondary" icon={<RefreshCw />} onClick={reload}>다시 계산</Btn></div>
@@ -252,7 +289,6 @@ export function ManagementAnalysis({ children }: { children?: ReactNode }) {
         { label: '회수 배율', value: d.acquisition.paybackRatio === null ? '계산 불가' : fmtNum(d.acquisition.paybackRatio, 2), ...(d.acquisition.paybackRatio !== null && d.acquisition.paybackRatio > 1 ? { tone: 'warn' as const } : {}), note: '1 을 넘으면 착수금만으로는 광고비를 못 돌려받습니다' }
       ]} />
     </section>
-    {children}
   </div>;
 }
 
@@ -280,14 +316,240 @@ type KeywordStats = {
   groups?: Array<{ label: string; keywords: number; volume: number; hidden_share: number; high_share: number }>;
 };
 
+type KeywordCatalogRow = {
+  키워드?: string; 총검색량?: number | null; 검색량비고?: string | null;
+  PC검색량?: number | null; 모바일검색량?: number | null; 경쟁정도?: string | null;
+  예상CPC?: number | null; 최소노출입찰가?: number | null; 검색의도?: string | null;
+  매칭질병?: string | null; 매칭직종?: string | null; 고객군?: string | null; 검색표현?: string | null;
+  기회점수?: number | null; 추천등급?: string | null; 콘텐츠제안?: string | null;
+  채널?: string | null; 채널사유?: string | null; 블로그문서수?: number | null;
+  괴리도?: number | null; 사분면?: string | null; 행동?: string | null;
+};
+type KeywordCatalogPayload = {
+  rows: KeywordCatalogRow[]; total: number; page: number; limit: number; pages: number;
+  // `file`·`archive` 는 「어느 폴더의 어느 파일을 읽었나」다(계약 §14.4). 각주에 그대로 적는다.
+  source?: { label?: string; warning?: string; file?: string | null; archive?: string | null; updated_at?: string | null };
+};
+
+const keywordNum = (value: unknown) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+/**
+ * 금액은 원 단위로 그대로 적는다.
+ *
+ * `fmtWon` 은 1만원 이상을 만원 단위로 반올림한다(66,666원도 74,999원도 「7만원」).
+ * 그림 눈금에는 맞지만 사무소가 광고 계정에 그대로 넣는 금액에는 안 된다.
+ */
+const won = (value: number) => `${Math.round(value).toLocaleString('ko-KR')}원`;
+
+/** 진입가 칸 — 만원 단위로 반올림하지 않는다. 사무소가 광고 계정에 그대로 넣는 금액이다. */
+const keywordBid = (value: unknown) => {
+  const number = keywordNum(value);
+  return number === null ? '—' : won(number);
+};
+const keywordIntent = (value: unknown) => String(value ?? '').split(/[|,]/, 1)[0]?.trim() || '미확인';
+
+const INTENT_STAGES = [1, 2, 3, 4] as const;
+/** 엔진(analyze.INTENT_LABEL)이 정한 이름. 표에 한 행도 없을 때만 쓰는 대체 이름이다. */
+const INTENT_FALLBACK: Record<number, string> = {
+  1: '1_최우선(불승인·재심사)', 2: '2_실행(신청·보상)', 3: '3_정보탐색', 4: '4_기타'
+};
+const intentShort = (label: string) => label.replace(/^\d_/, '');
+/** 말 사전(docs/30 §2.3) — 엔진의 채널 판정을 화면 말로 옮긴다. */
+const CHANNEL_SAY: Record<string, string> = {
+  '광고': '광고로 산다', '콘텐츠': '글로 먹는다', '광고+콘텐츠': '광고+글',
+  '상담의도없음': '손대지 않는다', '건너뜀': '손대지 않는다', '판정불가': '판단 못 함'
+};
+const channelSay = (value: unknown) => {
+  const text = String(value ?? '').trim();
+  return text ? CHANNEL_SAY[text] ?? text : '판단 못 함';
+};
+
+async function readConsole<T>(name: string, query: Record<string, string | number>): Promise<T> {
+  if (!window.chiyu?.marketingConsole) throw new Error('Windows 앱에서만 키워드 엔진에 닿습니다.');
+  const result = await window.chiyu.marketingConsole(name, query);
+  if (!result.ok) throw new Error(result.error ?? '엔진에 닿지 못했습니다.');
+  return result.data as T;
+}
+
+type IntentChip = { stage: number; label: string; count: number };
+
+/**
+ * 키워드 화면 — 검색창 하나, 요약 띠, 표 하나(계약 §11.2).
+ *
+ * 검색창은 표를 거르지 않는다. 엔터를 치면 그 검색어의 팝업이 열리고, 표에 있으면 그 행의
+ * 근거를, 없으면 팝업이 지금 받아 온다(`found`/`live` 는 팝업이 가른다).
+ * 의도 칩·등급·정렬을 바꾸면 버튼 없이 바로 다시 읽는다.
+ */
+export function KeywordAnalysis({ onSelect, collecting = false }: { onSelect?: (keyword: string) => void; collecting?: boolean } = {}) {
+  const [draft, setDraft] = useState('');
+  const [intent, setIntent] = useState('');
+  const [grade, setGrade] = useState('all');
+  const [sort, setSort] = useState('score');
+  const [direction, setDirection] = useState('desc');
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<KeywordCatalogPayload | null>(null);
+  const [chips, setChips] = useState<IntentChip[] | null>(null);
+  const [summary, setSummary] = useState<{ total?: number } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try { setData(await readConsole<KeywordCatalogPayload>('keywords', { view: 'all', q: intent, grade, sort, direction, page, limit: 50 })); }
+    catch (reason) { setError((reason as Error).message); }
+    finally { setLoading(false); }
+  }, [direction, grade, intent, page, sort]);
+  useEffect(() => { void load(); }, [load]);
+
+  // 의도별 개수는 엔진이 센 것만 쓴다 — 한 쪽(50행)으로 전체를 추정하지 않는다.
+  useEffect(() => {
+    let alive = true;
+    void Promise.all(INTENT_STAGES.map(async (stage) => {
+      const payload = await readConsole<KeywordCatalogPayload>('keywords', { view: 'all', q: `${stage}_`, limit: 10 });
+      const found = payload.rows?.[0]?.검색의도;
+      return { stage, count: payload.total ?? 0, label: found ? keywordIntent(found) : INTENT_FALLBACK[stage] ?? String(stage) };
+    })).then((found) => { if (alive) setChips(found); }).catch(() => { if (alive) setChips(null); });
+    void readConsole<{ total?: number }>('summary', {})
+      .then((value) => { if (alive) setSummary(value); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  const choose = (keyword: string | undefined) => { if (keyword) onSelect?.(keyword); };
+  const pick = (value: string) => { setIntent(value); setPage(1); };
+  const rows = data?.rows ?? [];
+  const updated = data?.source?.updated_at ? data.source.updated_at.replace('T', ' ') : null;
+  const total = summary?.total ?? data?.total ?? 0;
+
+  return <section className="surface keyword-catalog">
+    <div className="section-head"><div><h2>키워드 목록</h2><p>검색어를 넣으면 표에 있으면 그 행의 근거를, 없으면 지금 받아 옵니다.</p></div></div>
+    <form className="mkc-search" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); choose(draft.trim()); }}>
+      <label htmlFor="keyword-one-search">검색어</label>
+      <input id="keyword-one-search" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={100} placeholder="예: 어깨 회전근개 산재 불승인" />
+      <Btn type="submit" kind="secondary">근거 열기</Btn>
+    </form>
+
+    <div className="keyword-strip">
+      <span className="keyword-strip-count"><b>{total.toLocaleString('ko-KR')}</b> 검색어</span>
+      <div className="keyword-strip-chips" role="tablist" aria-label="검색 의도">
+        <button type="button" role="tab" aria-selected={intent === ''} className={intent === '' ? 'active' : ''} onClick={() => pick('')}>전체</button>
+        {(chips ?? INTENT_STAGES.map((stage) => ({ stage, count: 0, label: INTENT_FALLBACK[stage] ?? String(stage) }))).map((chip) => {
+          const value = `${chip.stage}_`;
+          return <button key={chip.stage} type="button" role="tab" aria-selected={intent === value} className={intent === value ? 'active' : ''} onClick={() => pick(value)}>
+            {intentShort(chip.label)}<b>{chips ? chip.count.toLocaleString('ko-KR') : '—'}</b>
+          </button>;
+        })}
+      </div>
+      <span className="keyword-strip-source">{updated ? `${updated} 자료` : '수집 시각 모름'}</span>
+    </div>
+
+    {/* 수집이 도는 동안에도 표는 있는 워크북으로 그대로 보인다(계약 §14.4) — 비우지 않는다. */}
+    {collecting && <p className="keyword-collecting" role="status">수집 중 — 끝나면 자동으로 갱신됩니다. 아래 표는 지금 가진 워크북 그대로입니다.</p>}
+    <div className="keyword-catalog-toolbar">
+      <select aria-label="추천 등급" value={grade} onChange={(event) => { setGrade(event.target.value); setPage(1); }}><option value="all">등급 전체</option><option value="S">S</option><option value="A">A</option><option value="B">B</option><option value="C">C</option></select>
+      <select aria-label="정렬 기준" value={`${sort}:${direction}`} onChange={(event) => { const [nextSort, nextDirection] = event.target.value.split(':'); setSort(nextSort ?? 'score'); setDirection(nextDirection ?? 'desc'); setPage(1); }}>
+        <option value="score:desc">기회 점수순</option><option value="volume:desc">검색량 많은 순</option><option value="keyword:asc">가나다순</option>
+      </select>
+    </div>
+    {error && <Trouble title="키워드 목록을 불러오지 못했습니다" what="엔진이 읽어 둔 워크북에 닿지 못했습니다. 수집을 한 번 돌린 뒤 다시 열어 주십시오." cause={error} />}
+    <div className="keyword-catalog-body"><div className="table-scroll"><table className="keyword-catalog-table">
+      <thead><tr><th>키워드</th><th className="num">월 검색량</th><th>의도</th><th>경쟁</th><th className="num">진입가</th><th className="num">기회</th><th>채널</th><th>다음 행동</th></tr></thead>
+      <tbody>{loading ? <tr><td colSpan={8} className="keyword-catalog-empty">키워드 목록을 불러오는 중입니다.</td></tr>
+        : rows.length ? rows.map((row, index) => <tr key={`${row.키워드 ?? 'row'}-${index}`} onClick={() => choose(row.키워드)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') choose(row.키워드); }} tabIndex={0}>
+          <td><strong>{row.키워드 ?? '—'}</strong>{(row.매칭질병 || row.고객군 || row.검색표현) && <small>{row.매칭질병 ?? row.고객군 ?? row.검색표현}</small>}</td>
+          <td className="num">{row.검색량비고 ? <span className="unknown">가려짐</span> : fmtNum(keywordNum(row.총검색량))}</td>
+          <td title={row.검색의도 ?? undefined}>{intentShort(keywordIntent(row.검색의도))}</td>
+          <td>{row.경쟁정도 ?? '—'}</td>
+          <td className="num">{keywordBid(row.최소노출입찰가)}</td>
+          <td className="num"><b>{fmtNum(keywordNum(row.기회점수))}</b><small>{row.추천등급 ?? '미분류'}</small></td>
+          <td>{channelSay(row.채널)}</td>
+          <td>{row.행동 ?? '근거 확인'}</td>
+        </tr>) : <tr><td colSpan={8} className="keyword-catalog-empty">{data?.source?.warning || '조건에 맞는 키워드가 없습니다.'}</td></tr>}</tbody>
+    </table></div></div>
+    {data?.pages && data.pages > 1 ? <nav className="keyword-catalog-pagination" aria-label="키워드 목록 페이지"><Btn kind="quiet" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))}>이전</Btn><span>{page} / {data.pages} 페이지</span><Btn kind="quiet" disabled={page >= data.pages || loading} onClick={() => setPage((current) => Math.min(data.pages, current + 1))}>다음</Btn></nav> : null}
+    {/* 어느 폴더의 어느 파일을 읽어 그린 표인지 각주에 남긴다(계약 §14.4). */}
+    {data?.source && <p className="keyword-catalog-source">{data.source.label}
+      {data.source.file ? ` · 파일 ${data.source.file}` : ''}{data.source.archive ? ` · 폴더 ${data.source.archive}` : ''}
+      {updated ? ` · ${updated} 갱신` : ''}{data.source.warning ? ` · ${data.source.warning}` : ''}</p>}
+  </section>;
+}
+
 const pow10 = (value: number) => fmtCompact(10 ** value);
 
-export function MarketingAnalysis({ onOpenSettings }: { onOpenSettings: () => void }) {
-  const ad = useAdSpend();
-  const [days, setDays] = useState(90);
-  const adSpend = ad.ready && !ad.demo && ad.spend ? ad.spend : 0;
-  const marketing = useAnalysis<MarketingData>('marketingAnalytics', { days, adSpend });
-  const archive = useAnalysis<ArchiveData>('archiveStats');
+/** 이력에 적힌 칸 이름을 사람 말로 옮긴다. 화면에 영문 필드명을 보여 주지 않는다. */
+const LIMIT_LABELS: Record<string, string> = {
+  monthlyBudget: '월 마케팅 예산', maxBid: '입찰가 상한', maxMonthCost: '월 최대비용', bidBasis: '입찰 기준',
+  exploreShare: '탐색 비율', concentration: '집중 지수', moveRate: '이동률', minShare: '최소 잔류',
+  fixedMarketingCost: '마케팅 고정비', officeFixedCost: '사무소 고정비', reserveMonths: '유보 목표 개월', reserveNow: '현재 유보',
+  blogHoursPerWeek: '주당 블로그 시간', kinAnswersPerWeek: '주당 지식iN 답변', kinFewAnswerMax: '답변 적은 글 기준', keywordCacheHours: '키워드 보관 시간', keywordLookupsPerDay: '하루 조회 상한'
+};
+
+type Advice = {
+  advice_id: string; created_at: string; field: string;
+  current_value: string; suggested_value: string;
+  evidence: string; calculation: string; confidence: string;
+  counter: string; revisit: string; sample_size: number;
+};
+
+/**
+ * 기준값 권고. AI 가 값 자체를 조언하되 **바꾸지는 않는다** — 채택·기각은 사람이 누른다.
+ *
+ * 여덟 칸(대상값·지금값·권고값·근거·계산·확신도·반대근거·재검토)이 다 찬 것만 금고에 들어오므로
+ * 화면은 그대로 펼쳐 보여 준다. 기각에는 사유를 받는다. 그 사유가 다음 권고 때 다시 읽힌다.
+ */
+export function LimitAdvice() {
+  const { data, reload } = useAnalysis<{ items: Advice[] }>('limitAdvice', { decision: 'pending', limit: 5 });
+  const [busy, setBusy] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [message, setMessage] = useState('');
+  const items = data?.items ?? [];
+  if (!items.length) return null;
+  const decide = async (advice: Advice, decision: 'accepted' | 'rejected') => {
+    const reason = (reasons[advice.advice_id] ?? '').trim();
+    if (decision === 'rejected' && !reason) { setMessage('기각 사유를 적어 주세요. 다음 권고 때 같은 말을 되풀이하지 않기 위해 씁니다.'); return; }
+    setBusy(advice.advice_id); setMessage('');
+    try {
+      await requestApi('decideLimitAdvice', { id: advice.advice_id, decision, reason: reason || null });
+      setMessage(decision === 'accepted'
+        ? '채택으로 적었습니다. 값은 설정 화면에서 직접 바꾸셔야 실제로 적용됩니다.'
+        : '기각으로 적었습니다.');
+      reload();
+    } catch (err) { setMessage(`권고를 처리하지 못했습니다 — ${(err as Error).message}`); } finally { setBusy(''); }
+  };
+  return <Panel span={12} title="기준값 권고" note="AI 가 자료를 읽고 낸 제안입니다. 값은 저절로 바뀌지 않습니다 — 채택해도 설정 화면에서 직접 바꾸셔야 합니다.">
+    {items.map((advice) => <article className="advice-card" key={advice.advice_id}>
+      <header>
+        <b>{LIMIT_LABELS[advice.field] ?? advice.field}</b>
+        <span className="advice-move">{advice.current_value} → <strong>{advice.suggested_value}</strong></span>
+        <span className="advice-sample">표본 {advice.sample_size}건</span>
+      </header>
+      <p className="advice-why">{advice.evidence}</p>
+      <p className="advice-counter">그런데 — {advice.counter}</p>
+      {open === advice.advice_id && <dl className="advice-detail">
+        <dt>계산</dt><dd>{advice.calculation}</dd>
+        <dt>확신도</dt><dd>{advice.confidence}</dd>
+        <dt>다시 볼 때</dt><dd>{advice.revisit}</dd>
+      </dl>}
+      <div className="advice-actions">
+        <input value={reasons[advice.advice_id] ?? ''} placeholder="사유(기각에는 필수)"
+          onChange={(event) => setReasons((current) => ({ ...current, [advice.advice_id]: event.target.value }))} />
+        <Btn disabled={busy === advice.advice_id} onClick={() => void decide(advice, 'accepted')}>채택</Btn>
+        <Btn kind="secondary" disabled={busy === advice.advice_id} onClick={() => void decide(advice, 'rejected')}>기각</Btn>
+        <Btn kind="secondary" onClick={() => setOpen(open === advice.advice_id ? null : advice.advice_id)}>{open === advice.advice_id ? '접기' : '자세히'}</Btn>
+      </div>
+    </article>)}
+    {message && <Note title="권고 처리">{message}</Note>}
+  </Panel>;
+}
+
+/**
+ * 시장 구조 — 수집한 키워드 전체의 통계 넉 장.
+ *
+ * 키워드 화면에서 「시장 구조 보기」를 펼쳤을 때만 마운트된다(그때 읽는다).
+ */
+export function KeywordMarketStats() {
   const [stats, setStats] = useState<KeywordStats | null>(null);
   useEffect(() => {
     let alive = true;
@@ -296,40 +558,9 @@ export function MarketingAnalysis({ onOpenSettings }: { onOpenSettings: () => vo
       .catch((error: unknown) => { if (alive) setStats({ available: false, reason: (error as Error).message }); });
     return () => { alive = false; };
   }, []);
-  const m = marketing.data;
   return <div className="analysis marketing-analysis">
-    <div className="analysis-headline">
-      <div><h2>마케팅 분석</h2><p>노출 → 문의 구간을 봅니다. 착수 이후 돈의 흐름은 「경영 분석」에서 봅니다. 비율마다 표본 수와 95% 구간을 붙입니다.</p></div>
-      <div className="segmented" role="tablist" aria-label="분석 기간">{[[90, '최근 90일'], [365, '1년'], [0, '전체']].map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={days === value} className={days === value ? 'active' : ''} onClick={() => setDays(Number(value))}>{label}</button>)}</div>
-    </div>
-    {ad.demo && <Note tone="warning" title="네이버 광고비·성과는 미리보기 값입니다">엔진이 가진 광고 성과는 실측이 아니라 미리보기용 값이라 비용 계산에서 뺐습니다. 「API 설정」에서 사무소 광고 계정을 연결하고 수집하면 실측으로 바뀝니다.</Note>}
-    {marketing.error && <Note tone="danger" title="채널 분석을 불러오지 못했습니다">{marketing.error}</Note>}
-    {m && <>
-      <SampleBanner n={m.totals.inquiries} what="이 기간 문의" advice="문의 건수와 비용 합계를 먼저 보고, 경로별 착수율 비교는 판단 보류로 두십시오." />
-      <MetricLine items={[
-        { label: '문의', value: fmtNum(m.totals.inquiries), note: `착수 ${m.totals.converted}` },
-        { label: '마케팅 비용', value: fmtWon(m.totals.cost), note: m.adSpend ? `네이버 광고비 ${fmtWon(m.adSpend)} 포함(${m.adChannel} 경로에 붙임)` : '입력한 채널 비용 합계' },
-        { label: '문의당 비용', value: fmtWon(m.totals.cpl) },
-        { label: '착수당 비용', value: fmtWon(m.totals.cpsc), note: '채널 판단의 최종 기준' }
-      ]} />
-      <div className="analysis-grid">
-        <ChartFrame title="경로별 성과 원장" definition="문의당 비용만으로 채널을 고르지 않습니다. 싸게 들어와도 착수가 안 되면 낭비입니다 — 착수당 비용과 착수율(95% 구간)을 함께 봅니다." n={m.totals.inquiries} className="span-2">
-          {m.sources.length ? <div className="table-scroll"><table className="dense"><thead><tr><th>경로</th><th className="num">문의</th><th className="num">상담</th><th className="num">착수</th><th className="num">비용</th><th className="num">문의당</th><th className="num">착수당</th><th>착수율(95% 구간)</th><th className="num">당겨 잡은 값</th></tr></thead>
-            <tbody>{m.sources.map((row) => <tr key={row.name}><td><strong>{row.name}</strong></td><td className="num">{row.n}</td><td className="num">{row.consulted}</td><td className="num">{row.converted}</td>
-              <td className="num">{fmtWon(row.cost)}</td><td className="num">{fmtWon(row.cpl)}</td><td className="num">{fmtWon(row.cpsc)}</td><td>{rateText(row.rate)}</td><td className="num">{fmtPct(row.shrunk)}</td></tr>)}</tbody></table></div>
-            : <ChartEmpty title="이 기간 문의가 없습니다" reason="문의를 등록하면 경로별로 나뉩니다." />}
-        </ChartFrame>
-        <ChartFrame title="문의 구성비" definition="이 기간 문의가 어느 경로에서 왔는지입니다." n={m.totals.inquiries}>
-          <Donut slices={m.share.map((row) => ({ label: row.label, value: row.count }))} center={{ value: fmtNum(m.totals.inquiries), label: '문의' }} format={(value) => `${fmtNum(value)}건`} />
-        </ChartFrame>
-        <ChartFrame title="경로별 착수율 비교" definition="점은 관측, 막대는 95% 구간, 속 빈 점은 당겨 잡은 값입니다. 점선은 사전값입니다." n={m.totals.inquiries}>
-          <Forest rows={m.sources.filter((row) => row.n > 0).map((row) => ({ label: row.name, rate: row.rate, shrunk: row.shrunk }))} reference={m.prior.mean} referenceLabel="사전값" />
-        </ChartFrame>
-      </div>
-    </>}
-
     <div className="analysis-subhead"><h3>검색 수요와 가격 구조</h3><p>수집한 네이버 키워드 자료입니다{stats?.source ? ` — ${stats.source.file}${stats.source.collected ? `, ${stats.source.collected} 수집` : ''}` : ''}. 검색량·클릭률은 실측, 예상 클릭비용은 네이버 추정값입니다.</p></div>
-    {!stats ? <Waiting label="키워드 통계를 읽는 중" /> : !stats.available ? <Note tone="warning" title="키워드 통계를 읽지 못했습니다">{stats.reason}</Note> : <div className="analysis-grid">
+    {!stats ? <Waiting label="키워드 통계를 읽는 중" /> : !stats.available ? <Trouble title="시장 구조를 읽지 못했습니다" what="수집한 키워드 워크북이 없거나 엔진에 닿지 못했습니다. 키워드 수집을 먼저 돌려 주십시오." cause={stats.reason} /> : <div className="analysis-grid">
       <ChartFrame title="검색량 분포" definition={`검색어 ${fmtNum(stats.total)}개 중 ${fmtNum(stats.hidden)}개(${fmtPct((stats.hidden ?? 0) / Math.max(1, stats.total ?? 1))})는 네이버가 값을 가린 월 10회 미만입니다. 0 이 아니라 「모름」입니다.`} n={stats.total ?? 0}
         table={{ head: ['월 검색량', '검색어 수'], rows: (stats.volume_bins ?? []).map((bin) => [bin.label, bin.count]) }}>
         <Bars items={(stats.volume_bins ?? []).map((bin) => ({ label: bin.label, value: bin.count, ...(bin.hidden ? { tone: 'muted' as const } : {}) }))} />
@@ -348,9 +579,14 @@ export function MarketingAnalysis({ onOpenSettings }: { onOpenSettings: () => vo
         <Scatter points={stats.cpc_points ?? []} fit={(stats.cpc_fit ?? null) as Fit} xLabel="월 검색량(로그 눈금)" yLabel="추정 클릭비용(원, 로그)" xFormat={pow10} yFormat={pow10} />
       </ChartFrame>
     </div>}
+  </div>;
+}
 
-    <div className="analysis-subhead"><h3>질병군별 판정 기준률(공개 판례)</h3><p>{archive.data?.note ?? '공개 판례의 질병판정위원회 판정 집계입니다.'}{archive.data?.span?.from ? ` 판정 연도 ${archive.data.span.from}~${archive.data.span.to}.` : ''}</p></div>
-    {archive.loading && !archive.data ? <Waiting label="판정 통계를 계산하는 중" /> : !archive.data?.available ? <Note tone="warning" title="판정 통계를 읽지 못했습니다">{archive.data?.reason ?? archive.error}</Note> : <div className="analysis-grid">
+export function PublicDataAnalysis() {
+  const archive = useAnalysis<ArchiveData>('archiveStats');
+  return <div className="analysis marketing-analysis marketing-public-analysis">
+    <div className="analysis-subhead"><h3>공개 판정자료 범위</h3><p>{archive.data?.note ?? '공개 판례의 질병판정위원회 판정 집계입니다.'}{archive.data?.span?.from ? ` 판정 연도 ${archive.data.span.from}~${archive.data.span.to}.` : ''}</p></div>
+    {archive.loading && !archive.data ? <Waiting label="판정 통계를 계산하는 중" /> : !archive.data?.available ? <Trouble title="공개 판정 통계를 읽지 못했습니다" what="공개 판례 집계가 아직 없거나 집계 중입니다. 잠시 뒤 다시 열어 주십시오." cause={archive.data?.reason ?? archive.error} /> : <div className="analysis-grid">
       <ChartFrame title="질병군별 인정률" definition="질병판정위원회의 인정 ÷ (인정 + 불인정)입니다. 막대는 95% 구간입니다." n={(archive.data.byDisease ?? []).reduce((sum, row) => sum + row.n, 0)}
         table={{ head: ['질병', '판정', '인정', '인정률(95% 구간)'], rows: (archive.data.byDisease ?? []).map((row) => [disease(row.diseaseId), row.n, row.k, fmtInterval(row)]) }}>
         <Forest rows={(archive.data.byDisease ?? []).map((row) => ({ label: disease(row.diseaseId), rate: row }))} />
@@ -364,15 +600,37 @@ export function MarketingAnalysis({ onOpenSettings }: { onOpenSettings: () => vo
       <ChartFrame title="신체 부위별 인정률" definition="판정 수가 많은 부위 10곳입니다. 막대는 95% 구간입니다." n={(archive.data.bodyParts ?? []).reduce((sum, row) => sum + row.n, 0)}>
         <Forest rows={(archive.data.bodyParts ?? []).map((row) => ({ label: row.part, rate: row }))} />
       </ChartFrame>
-      {m && <BidCaps archive={archive.data} marketing={m} onOpenSettings={onOpenSettings} />}
     </div>}
-
-    <ChannelCostEditor onSaved={marketing.reload} />
   </div>;
 }
 
-/** 가치 기반 입찰 상한 — 경쟁 입찰가가 아니라 착수 가치로 상한을 정한다. */
-function BidCaps({ archive, marketing, onOpenSettings }: { archive: ArchiveData; marketing: MarketingData; onOpenSettings: () => void }) {
+/**
+ * 위젯 껍데기 — 마케팅 화면의 `.mk-w` 와 같은 모양(계약 §14.3).
+ *
+ * 마케팅 격자에 들어가는 절은 전부 이 모양이다. `marketingChannels` 의 `Widget` 과 같은 markup 이지만
+ * 그쪽을 가져오면 두 파일이 서로를 부르게 되므로(이 파일이 `useAnalysis` 를 내보낸다) 여기서 짧게 둔다.
+ */
+function Panel({ span, title, note, action, children }: { span: 6 | 8 | 12; title: string; note?: string; action?: ReactNode; children: ReactNode }) {
+  return <section className={`mk-w span-${span}`}>
+    <header className="mk-w-head"><div><h3>{title}</h3>{note && <p>{note}</p>}</div>{action}</header>
+    <div className="mk-w-body">{children}</div>
+  </section>;
+}
+
+/**
+ * 가치 기반 입찰 상한 — 경쟁 입찰가가 아니라 착수 가치로 상한을 정한다.
+ *
+ * 분석 격자의 한 칸이라 자기 자료를 스스로 읽는다(옛 성과 분석이 넘겨 주던 값이었다).
+ */
+export function BidCapsWidget({ adSpend, onOpenSettings }: { adSpend: number; onOpenSettings: () => void }) {
+  const archiveRead = useAnalysis<ArchiveData>('archiveStats');
+  const marketingRead = useAnalysis<MarketingData>('marketingAnalytics', { days: 90, adSpend });
+  const archive = archiveRead.data; const marketing = marketingRead.data;
+  if (!archive?.available || !marketing) return <Panel span={6} title="가치 기반 입찰 상한" note="클릭 한 번이 만들어 내는 착수 가치에서 거꾸로 정한 상한입니다.">
+    {(archiveRead.loading && !archive) || (marketingRead.loading && !marketing) ? <Waiting label="입찰 상한을 계산하는 중" />
+      : <div className="mk-w-blank"><p>공개 판정자료와 문의 원장이 함께 있어야 질병군별 상한이 계산됩니다.</p>
+        <p className="mk-w-cause">원인 {archive?.reason ?? archiveRead.error ?? marketingRead.error ?? '판정 통계를 읽지 못했습니다.'}</p></div>}
+  </Panel>;
   const a = marketing.assumptions;
   const rows = archive.byDisease ?? [];
   const k = rows.reduce((sum, row) => sum + row.k, 0); const n = rows.reduce((sum, row) => sum + row.n, 0);
@@ -380,31 +638,33 @@ function BidCaps({ archive, marketing, onOpenSettings }: { archive: ArchiveData;
   const engage = (marketing.totals.converted + marketing.prior.alpha) / (marketing.totals.inquiries + marketing.prior.alpha + marketing.prior.beta);
   const missing = [a.clickToInquiry === null && '클릭→문의 전환율', a.avgRetainer === null && '평균 착수금'].filter(Boolean) as string[];
   const base = missing.length ? null : a.clickToInquiry! * engage * a.avgRetainer! * a.targetAcquisitionShare;
-  return <ChartFrame title="질병군별 가치 기반 입찰 상한" definition="클릭당 기대 가치 = 클릭→문의 × 문의→착수(당겨 잡은 값) × 평균 착수금. 상한 = 기대 가치 × 획득비 목표 비율 × (질병군 인정률 ÷ 전체 인정률). 인정률은 우선순위 가중에만 씁니다." n={n}
-    footnote={<>문의→착수 {fmtPct(engage)}(사무소 {marketing.totals.converted}/{marketing.totals.inquiries}건을 사전값 {fmtPct(marketing.prior.mean)} 쪽으로 당긴 값) · 획득비 목표 {fmtPct(a.targetAcquisitionShare)}. 네이버 추정 진입가를 입찰가로 쓰지 마십시오 — 실계정 대조에서 실제 입찰가가 중앙값 214배 낮았습니다.</>}
-    table={{ head: ['질병', '인정률', '상대 가중', '입찰 상한'], rows: rows.map((row) => [disease(row.diseaseId), fmtPct(row.rate), overall && row.rate !== null ? fmtNum(row.rate / overall, 2) : '—', base !== null && overall && row.rate !== null ? fmtWon(base * row.rate / overall) : '가정 필요']) }}>
-    {missing.length ? <div className="chart-empty"><strong>가정 필요 — {missing.join(', ')}</strong><p>모르는 값을 지어내지 않습니다. 설정의 「분석 가정」에 넣으면 질병군별 상한이 계산됩니다.</p><Btn kind="secondary" onClick={onOpenSettings}>분석 가정 넣기</Btn></div>
+  return <Panel span={6} title="가치 기반 입찰 상한"
+    note="클릭당 기대 가치 = 클릭→문의 × 문의→착수(당겨 잡은 값) × 평균 착수금. 상한 = 기대 가치 × 획득비 목표 비율 × (질병군 인정률 ÷ 전체 인정률).">
+    {missing.length ? <div className="mk-w-blank"><p>가정 필요 — {missing.join(', ')}</p>
+      <p>모르는 값을 지어내지 않습니다. 설정의 「분석 가정」에 넣으면 질병군별 상한이 계산됩니다.</p>
+      <Btn kind="secondary" onClick={onOpenSettings}>분석 가정 넣기</Btn></div>
       : <Bars format={fmtWon} items={rows.map((row) => ({ label: disease(row.diseaseId), value: overall && row.rate !== null ? base! * row.rate / overall : 0, note: `가중 ${overall && row.rate !== null ? fmtNum(row.rate / overall, 2) : '—'}` }))} />}
-  </ChartFrame>;
+    <p className="mk-w-note">판정 {fmtNum(n)}건 · 문의→착수 {fmtPct(engage)}(사무소 {marketing.totals.converted}/{marketing.totals.inquiries}건을 사전값 {fmtPct(marketing.prior.mean)} 쪽으로 당긴 값) · 획득비 목표 {fmtPct(a.targetAcquisitionShare)}. 인정률은 우선순위 가중에만 씁니다.</p>
+    <p className="mk-w-note">네이버 추정 진입가를 입찰가로 쓰지 마십시오 — 실계정 대조에서 실제 입찰가가 중앙값 214배 낮았습니다.</p>
+  </Panel>;
 }
 
 // ── 채널 비용 ───────────────────────────────────────────────────
 
-function ChannelCostEditor({ onSaved }: { onSaved: () => void }) {
+export function ChannelCostEditor({ onSaved }: { onSaved?: () => void }) {
   const { data, reload } = useAnalysis<{ items: Array<{ month: string; source: string; amount: number }> }>('channelCosts');
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
   const thisMonth = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setMessage('');
-    try { await requestApi('saveChannelCost', { body: { month: form.get('month'), source: form.get('source'), amount: form.get('amount') } }); setMessage('저장했습니다.'); reload(); onSaved(); (event.target as HTMLFormElement).reset(); }
-    catch (error) { setMessage((error as Error).message); } finally { setBusy(false); }
+    try { await requestApi('saveChannelCost', { body: { month: form.get('month'), source: form.get('source'), amount: form.get('amount') } }); setMessage('저장했습니다.'); reload(); onSaved?.(); (event.target as HTMLFormElement).reset(); }
+    catch (error) { setMessage(`저장하지 못했습니다 — ${(error as Error).message}`); } finally { setBusy(false); }
   };
   const remove = async (month: string, source: string) => {
     setBusy(true); setMessage('');
-    try { await requestApi('saveChannelCost', { body: { month, source, amount: 0 } }); reload(); onSaved(); } catch (error) { setMessage((error as Error).message); } finally { setBusy(false); }
+    try { await requestApi('saveChannelCost', { body: { month, source, amount: 0 } }); reload(); onSaved?.(); } catch (error) { setMessage(`지우지 못했습니다 — ${(error as Error).message}`); } finally { setBusy(false); }
   };
-  return <section className="surface channel-costs">
-    <div className="section-head"><div><h2>채널 비용</h2><p>현수막·지하철·전단처럼 앱이 모르는 비용을 달마다 적습니다. 네이버 광고비는 엔진 실측이 자동으로 붙습니다(미리보기 값이면 빠집니다).</p></div></div>
+  return <Panel span={6} title="채널 비용" note="현수막·지하철·전단처럼 앱이 모르는 비용을 달마다 적습니다. 네이버 광고비는 엔진 실측이 자동으로 붙습니다(미리보기 값이면 빠집니다).">
     <form className="cost-form" onSubmit={save}>
       <label><span>달</span><input name="month" type="month" defaultValue={thisMonth} required /></label>
       <label><span>유입 경로</span><select name="source" defaultValue={inquirySources[0]}>{inquirySources.map((source) => <option key={source}>{source}</option>)}</select></label>
@@ -415,8 +675,8 @@ function ChannelCostEditor({ onSaved }: { onSaved: () => void }) {
     {data?.items.length ? <div className="table-scroll"><table className="dense"><thead><tr><th>달</th><th>경로</th><th className="num">비용</th><th /></tr></thead>
       <tbody>{data.items.map((row) => <tr key={`${row.month}-${row.source}`}><td>{row.month}</td><td>{row.source}</td><td className="num">{fmtWon(row.amount)}</td>
         <td><Btn kind="quiet" disabled={busy} icon={<Trash2 />} onClick={() => void remove(row.month, row.source)}>지우기</Btn></td></tr>)}</tbody></table></div>
-      : <p className="chart-note">아직 적은 채널 비용이 없습니다.</p>}
-  </section>;
+      : <p className="mk-w-note">아직 적은 채널 비용이 없습니다. 매체에 쓴 돈을 적어야 문의당 비용과 배분이 실측으로 셉니다.</p>}
+  </Panel>;
 }
 
 // ── 사건 수납 기록 ───────────────────────────────────────────────
@@ -432,13 +692,13 @@ export function PaymentLedger({ caseId }: { caseId: string }) {
     try {
       await requestApi('savePayment', { caseId, body: { paidAt: form.get('paidAt'), kind: form.get('kind'), direction: form.get('direction'), amount: form.get('amount'), memo: form.get('memo') || undefined } });
       setMessage('수납을 적었습니다.'); (event.target as HTMLFormElement).reset(); reload();
-    } catch (err) { setMessage((err as Error).message); } finally { setBusy(false); }
+    } catch (err) { setMessage(`저장하지 못했습니다 — ${(err as Error).message}`); } finally { setBusy(false); }
   };
   const remove = async () => {
     if (!removing) return; setBusy(true); setMessage('');
-    try { await requestApi('deletePayment', { id: removing, body: { reason } }); setRemoving(null); setReason(''); reload(); } catch (err) { setMessage((err as Error).message); } finally { setBusy(false); }
+    try { await requestApi('deletePayment', { id: removing, body: { reason } }); setRemoving(null); setReason(''); reload(); } catch (err) { setMessage(`지우지 못했습니다 — ${(err as Error).message}`); } finally { setBusy(false); }
   };
-  if (error) return <Note tone="danger" title="수납 기록을 불러오지 못했습니다">{error}</Note>;
+  if (error) return <Trouble title="수납 기록을 불러오지 못했습니다" what="이 사건의 입금 기록을 읽지 못했습니다. 화면을 다시 여시고, 같으면 아래 원인을 전해 주십시오." cause={error} />;
   const s = data?.summary;
   return <section className="surface payment-ledger">
     <div className="section-head"><div><h2>수납 기록</h2><p>약정과 실제 입금을 다른 줄로 적습니다. 경영 분석의 수납률·미수는 이 기록에서 나옵니다.</p></div></div>
@@ -469,6 +729,106 @@ export function PaymentLedger({ caseId }: { caseId: string }) {
 
 // ── 분석 가정 ───────────────────────────────────────────────────
 
+type Limits = {
+  monthlyBudget: number; maxBid: number; maxMonthCost: number; bidBasis: string;
+  exploreShare: number; concentration: number; moveRate: number; minShare: number;
+  fixedMarketingCost: number; officeFixedCost: number | null; reserveMonths: number; reserveNow: number | null;
+  blogHoursPerWeek: number; kinAnswersPerWeek: number; kinFewAnswerMax: number; keywordCacheHours: number; keywordLookupsPerDay: number;
+};
+type LimitChange = { changed_at: string; actor: string; field: string; before_value: string | null; after_value: string; reason: string | null };
+
+
+/**
+ * 마케팅 기준값. 한도·배분·자금·시간을 사무소가 직접 넣는다.
+ *
+ * 코드에 박아 두면 바꿀 때마다 프로그램을 다시 구워야 하고, 지난달 성과를 읽을 때
+ * 그때 값이 무엇이었는지도 알 수 없다. 그래서 값은 금고에 두고 바뀐 칸마다 이력을 남긴다.
+ */
+export function MarketingLimitsEditor() {
+  const { data, reload } = useAnalysis<Limits>('marketingLimits');
+  const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
+  const [history, setHistory] = useState<LimitChange[] | null>(null);
+  const showHistory = async () => {
+    try {
+      const found = await requestApi<{ items: LimitChange[] }>('marketingLimitHistory', { limit: 30 });
+      setHistory(found.items);
+    } catch (err) { setMessage(`변경 이력을 읽지 못했습니다 — ${(err as Error).message}`); }
+  };
+  if (!data) return null;
+  const pct = (value: number) => String(Math.round(value * 1000) / 10);
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setMessage('');
+    const num = (name: string) => { const value = String(form.get(name) ?? '').trim(); return value === '' ? null : Number(value); };
+    const ratio = (name: string) => { const value = num(name); return value === null ? null : value / 100; };
+    try {
+      await requestApi('saveMarketingLimits', { body: {
+        monthlyBudget: num('monthlyBudget') ?? data.monthlyBudget,
+        maxBid: num('maxBid') ?? data.maxBid,
+        maxMonthCost: num('maxMonthCost') ?? data.maxMonthCost,
+        bidBasis: String(form.get('bidBasis') ?? data.bidBasis),
+        exploreShare: ratio('exploreShare') ?? data.exploreShare,
+        moveRate: ratio('moveRate') ?? data.moveRate,
+        fixedMarketingCost: num('fixedMarketingCost') ?? data.fixedMarketingCost,
+        officeFixedCost: num('officeFixedCost'),
+        reserveMonths: num('reserveMonths') ?? data.reserveMonths,
+        reserveNow: num('reserveNow'),
+        blogHoursPerWeek: num('blogHoursPerWeek') ?? data.blogHoursPerWeek,
+        kinAnswersPerWeek: num('kinAnswersPerWeek') ?? data.kinAnswersPerWeek,
+        kinFewAnswerMax: num('kinFewAnswerMax') ?? data.kinFewAnswerMax,
+        keywordCacheHours: num('keywordCacheHours') ?? data.keywordCacheHours,
+        keywordLookupsPerDay: num('keywordLookupsPerDay') ?? data.keywordLookupsPerDay,
+        reason: String(form.get('reason') ?? '').trim() || null
+      } });
+      setMessage('기준값을 저장했습니다. 다음 엔진 실행부터 이 값으로 계산합니다.');
+      reload(); if (history) void showHistory();
+    } catch (err) { setMessage(`저장하지 못했습니다 — ${(err as Error).message}`); } finally { setBusy(false); }
+  };
+  return <section className="surface assumptions">
+    <div className="section-head"><div><h2>마케팅 기준값</h2><p>한도와 배분, 자금과 시간을 사무소가 정합니다. 바꾼 칸은 사유와 함께 이력에 남습니다.</p></div></div>
+    <form className="assumption-form" onSubmit={save}>
+      <label><span>월 마케팅 예산(원)</span><input name="monthlyBudget" inputMode="numeric" defaultValue={data.monthlyBudget} /><small>실측 클릭 단가 99원 기준, 40만원이면 약 4,000회입니다.</small></label>
+      <label><span>월 최대비용(원)</span><input name="maxMonthCost" inputMode="numeric" defaultValue={data.maxMonthCost} /><small>실제로 돈을 막는 칸입니다. 넘으면 잘라서 진행하지 않고 멈춥니다.</small></label>
+      <label><span>입찰가 상한(원)</span><input name="maxBid" inputMode="numeric" defaultValue={data.maxBid} /><small>오타 방어용 2차 잠금입니다. 이보다 비싼 검색어는 등록에서 뺍니다.</small></label>
+      <label><span>입찰 기준</span>
+        <select name="bidBasis" defaultValue={data.bidBasis}>
+          <option value="하루진입가">하루진입가 — 하루 기준 최소 노출가</option>
+          <option value="진입가">진입가 — 한 달 기준(예전 기본값)</option>
+          <option value="막차가">막차가 — 1페이지 마지막 자리</option>
+        </select>
+        <small>실측 40개 전수에서 한 달 기준이 하루 기준보다 비쌌습니다. 모바일 1.41배 · PC 2.64배.</small></label>
+      <label><span>탐색 비율(%)</span><input name="exploreShare" type="number" step="1" min="0" max="80" defaultValue={pct(data.exploreShare)} /><small>안 써 본 매체에 남겨 두는 몫입니다. 0이면 새 매체는 영원히 0원이 됩니다.</small></label>
+      <label><span>이동률(%)</span><input name="moveRate" type="number" step="5" min="5" max="100" defaultValue={pct(data.moveRate)} /><small>한 달에 예산을 최대 몇 퍼센트까지 옮길지입니다.</small></label>
+      <label><span>마케팅 고정비(원)</span><input name="fixedMarketingCost" inputMode="numeric" defaultValue={data.fixedMarketingCost} /><small>매달 고정으로 나가는 광고비입니다.</small></label>
+      <label><span>사무소 고정비(원)</span><input name="officeFixedCost" inputMode="numeric" defaultValue={data.officeFixedCost ?? ''} placeholder="임대·통신·보험 등" /><small>비워 두면 유보 계산을 하지 않습니다.</small></label>
+      <label><span>유보 목표(개월)</span><input name="reserveMonths" type="number" step="1" min="0" max="24" defaultValue={data.reserveMonths} /><small>고정비 몇 달치를 남겨 둘지입니다.</small></label>
+      <label><span>현재 유보(원)</span><input name="reserveNow" inputMode="numeric" defaultValue={data.reserveNow ?? ''} placeholder="통장 잔액을 적으셔도 됩니다" /><small>비워 두면 사다리 값만으로 상한을 정합니다.</small></label>
+      <label><span>주당 블로그(시간)</span><input name="blogHoursPerWeek" type="number" step="0.5" min="0" max="40" defaultValue={data.blogHoursPerWeek} /><small>글쓰기에 쓸 수 있는 시간입니다.</small></label>
+      <label><span>주당 지식iN 답변(건)</span><input name="kinAnswersPerWeek" type="number" step="1" min="0" max="200" defaultValue={data.kinAnswersPerWeek} /><small>답변 큐를 이 수에 맞춰 채웁니다.</small></label>
+      <label><span>답변 적은 글 기준(개 이하)</span><input name="kinFewAnswerMax" type="number" step="1" min="1" max="50" defaultValue={data.kinFewAnswerMax} /><small>답변이 이 수 이하인 질문을 「답할 자리」로 봅니다. 2로 두면 후보가 거의 안 나와 기본은 5입니다.</small></label>
+      <label><span>키워드 보관 시간(시간)</span><input name="keywordCacheHours" type="number" step="1" min="1" max="720" defaultValue={data.keywordCacheHours} /><small>키워드 근거 창이 받아 둔 값을 이 시간 동안 다시 씁니다. 같은 검색어를 하루에 몇 번씩 다시 사지 않습니다.</small></label>
+      <label><span>하루 조회 상한(건)</span><input name="keywordLookupsPerDay" type="number" step="1" min="1" max="1000" defaultValue={data.keywordLookupsPerDay} /><small>새로 조회하는 검색어 수만 셉니다. 보관해 둔 값을 다시 보는 것은 세지 않습니다.</small></label>
+      <label><span>바꾸는 사유</span><input name="reason" placeholder="예) 현수막 중단하고 검색광고로 옮김" /><small>나중에 성과를 읽을 때 이 한 줄이 판단 근거가 됩니다.</small></label>
+      <div className="assumption-actions">
+        <Btn type="submit" disabled={busy}>{busy ? '저장 중…' : '기준값 저장'}</Btn>
+        <Btn kind="secondary" onClick={() => void showHistory()}>변경 이력 보기</Btn>
+        {message && <span role="status">{message}</span>}
+      </div>
+    </form>
+    {history && (history.length === 0
+      ? <Note title="변경 이력">아직 바꾼 기록이 없습니다.</Note>
+      : <div className="table-scroll"><table>
+          <thead><tr><th>바뀐 때</th><th>항목</th><th>이전</th><th>이후</th><th>사유</th></tr></thead>
+          <tbody>{history.map((row, index) => <tr key={row.changed_at + row.field + String(index)}>
+            <td>{new Date(row.changed_at).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}</td>
+            <td>{LIMIT_LABELS[row.field] ?? row.field}</td>
+            <td>{row.before_value ?? '—'}</td>
+            <td>{row.after_value}</td>
+            <td>{row.reason ?? '—'}</td>
+          </tr>)}</tbody>
+        </table></div>)}
+  </section>;
+}
+
 export function AnalysisAssumptionsEditor() {
   const { data, reload } = useAnalysis<Assumptions>('analysisAssumptions');
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
@@ -484,7 +844,7 @@ export function AnalysisAssumptionsEditor() {
         engagePriorMean: ratio('engagePriorMean') ?? data.engagePriorMean, engagePriorStrength: Number(form.get('engagePriorStrength') ?? data.engagePriorStrength)
       } });
       setMessage('분석 가정을 저장했습니다. 마케팅·경영 분석이 이 값으로 다시 계산됩니다.'); reload();
-    } catch (err) { setMessage((err as Error).message); } finally { setBusy(false); }
+    } catch (err) { setMessage(`저장하지 못했습니다 — ${(err as Error).message}`); } finally { setBusy(false); }
   };
   return <section className="surface assumptions">
     <div className="section-head"><div><h2>분석 가정</h2><p>모르는 값을 지어내지 않기 위한 칸입니다. 비워 두면 그 값이 필요한 계산은 「가정 필요」로 섭니다. 사무소 기록이 쌓이면 기록이 이 값보다 우선합니다.</p></div></div>

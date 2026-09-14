@@ -3,7 +3,7 @@ import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, CalendarClock,
   Check, CheckCircle2, ChevronLeft, ChevronRight, Database, FilePenLine, FileSpreadsheet, House, Inbox, KeyRound,
   LayoutDashboard, LockKeyhole, MapPin, Megaphone, Menu, Newspaper, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Settings,
-  ShieldCheck, Sparkles, Trash2, Upload, UserRound, UsersRound, X, Eye, EyeOff } from 'lucide-react';
+  ShieldCheck, Sparkles, Trash2, Upload, UsersRound, X, Eye, EyeOff } from 'lucide-react';
 import { formatKoreanMobile } from '@chiyu/domain';
 import { requestApi, ApiRequestError } from './api.js';
 import { IntegratedArchive, type ArchiveDataset } from './IntegratedArchive.js';
@@ -223,19 +223,19 @@ function BusinessAnalytics(){
   const stages:CaseStageRow[]=dash.data?.caseStages??[];
   const groups=groupCaseStages(stages);
   return <>
-    <PageTitle title="경영 분석" description="영업(문의 → 상담 → 착수)과 경영(착수 이후 돈과 사건의 흐름)을 나눠 봅니다. 비율마다 표본 수와 95% 구간을 붙입니다."
+    <PageTitle title="경영 분석" description="문의가 착수로 이어지는 영업과, 착수 이후 돈과 사건이 도는 경영을 나눠 봅니다."
       actions={<div className="segmented analysis-tabs" role="tablist" aria-label="분석 영역">
         <button type="button" role="tab" aria-selected={tab==='sales'} className={tab==='sales'?'active':''} onClick={()=>choose('sales')}>영업</button>
         <button type="button" role="tab" aria-selected={tab==='management'} className={tab==='management'?'active':''} onClick={()=>choose('management')}>경영</button>
       </div>}/>
     {tab==='sales'?<SalesAnalysis/>:<ManagementAnalysis>
-      <section className="surface">
-        <header className="section-head"><div><h2>사건 진행 단계</h2><p>공단 절차 기준입니다. 영업 퍼널과 섞지 않습니다.</p></div></header>
-        {dash.error?<ErrorState error={dash.error} retry={dash.reload}/>:dash.loading?<Loading/>:groups.length?<table><thead><tr><th>단계</th><th>세부</th><th>건수</th></tr></thead><tbody>
+      <section className="surface analysis-table">
+        <div className="section-head"><div><h2>사건 진행 단계</h2><p>공단 절차 기준입니다. 영업 퍼널과 섞지 않습니다.</p></div></div>
+        {dash.error?<ErrorState error={dash.error} retry={dash.reload}/>:dash.loading?<Loading/>:groups.length?<div className="table-scroll"><table><thead><tr><th>단계</th><th>세부</th><th className="num">건수</th></tr></thead><tbody>
           {groups.map(group=><tr key={group.id}><td><strong>{group.label}</strong><small>{group.description}</small></td>
             <td>{group.stages.slice(0,CASE_GROUP_PREVIEW_SIZE).map(stage=>stage.label).join(' · ')||'—'}</td>
-            <td>{group.count}</td></tr>)}
-        </tbody></table>:<Empty title="아직 집계할 사건이 없습니다" description="사건을 등록하면 단계별 분포가 여기에 쌓입니다."/>}
+            <td className="num">{group.count}</td></tr>)}
+        </tbody></table></div>:<Empty title="아직 집계할 사건이 없습니다" description="사건을 등록하면 단계별 분포가 여기에 쌓입니다."/>}
       </section>
     </ManagementAnalysis>}
   </>;
@@ -311,27 +311,30 @@ function FormTemplateEditor(){
     finally{setBusy(false)}
   };
 
-  if(!data)return <section className="surface access-panel"><header><FilePenLine/><div><h2>사건 양식</h2><Status value="확인 중"/></div></header><p className="access-empty">불러오는 중입니다…</p></section>;
+  if(!data)return <section className="surface access-panel"><div className="section-head"><div><h2>사건 양식</h2><p>재해마다 채우는 칸이 다릅니다.</p></div><Status value="확인 중"/></div><p className="access-empty">불러오는 중입니다…</p></section>;
 
   const visible=fields.filter(field=>!field.hidden).length;
   return <section className="surface access-panel" aria-labelledby="template-title">
-    <header><FilePenLine/><div><h2 id="template-title">사건 양식</h2><Status value={data.templates.some(item=>item.customized)?'수정됨':'active'}/></div></header>
+    <div className="section-head"><div><h2 id="template-title">사건 양식</h2><p>재해마다 채우는 칸이 다릅니다. 고칠 양식을 고르십시오.</p></div><Status value={data.templates.some(item=>item.customized)?'수정됨':'active'}/></div>
     {message&&<Notice tone={message.tone} title={message.tone==='success'?'저장 결과':'저장하지 못했습니다'}>{message.text}</Notice>}
 
-    <div className="access-block">
-      <div className="access-block-head"><div><h3>재해별 양식</h3><p>재해마다 채우는 칸이 다릅니다. 고칠 양식을 고르세요.</p></div></div>
-      <div className="template-picker">{data.templates.map(item=>
-        <button type="button" key={item.diseaseId} className={diseaseId===item.diseaseId?'active':''} aria-pressed={diseaseId===item.diseaseId} onClick={()=>setDiseaseId(item.diseaseId)}>
+    {/* 같은 크기 카드 여섯 장 대신 목록 행 — 이름·시트·칸 수·고침 여부를 세로로 맞춰 견준다 */}
+    <div className="picker-list">
+      <div className="picker-head"><span>재해</span><span>시트</span><span className="num">칸</span><span>고침</span></div>
+      {data.templates.map(item=>{
+        const changed=[item.hiddenCount?`숨김 ${item.hiddenCount}`:'',item.addedCount?`추가 ${item.addedCount}`:''].filter(Boolean).join(' · ');
+        return <button type="button" key={item.diseaseId} className={diseaseId===item.diseaseId?'active':''} aria-pressed={diseaseId===item.diseaseId} onClick={()=>setDiseaseId(item.diseaseId)}>
           <strong>{diseaseLabels[item.diseaseId]??item.title}</strong>
-          <small>{item.sheet} 시트 · {item.fieldCount}칸</small>
-          {item.customized&&<em>{item.hiddenCount?`숨김 ${item.hiddenCount} `:''}{item.addedCount?`추가 ${item.addedCount}`:''}{!item.hiddenCount&&!item.addedCount?'수정됨':''}</em>}
-        </button>)}
-      </div>
+          <span>{item.sheet} 시트</span>
+          <span className="num">{item.fieldCount}칸</span>
+          <span className={item.customized?'status attention':'status'}>{item.customized?changed||'수정됨':'기본 그대로'}</span>
+        </button>;
+      })}
     </div>
 
     {data.selected&&<div className="access-block">
       <div className="access-block-head">
-        <div><h3>{data.selected.title}의 칸</h3><p>보이는 칸 {visible}개 / 전체 {fields.length}개 · 사건 화면과 같은 배치입니다. 칸 오른쪽 끝을 끌면 폭, 여러 줄 칸은 아래 끝을 끌면 높이가 바뀝니다. ⋮⋮ 를 끌어 순서를 바꾸고, 이름을 누르면 바로 고칩니다.</p></div>
+        <div><h3>{data.selected.title}의 칸</h3><p>보이는 칸 {visible} / 전체 {fields.length} · 사건 화면과 같은 배치입니다. 끝을 끌면 폭·높이, ⋮⋮ 를 끌면 순서가 바뀝니다.</p></div>
         <div className="template-actions">
           <Button variant="secondary" icon={<Plus/>} disabled={busy} onClick={()=>setAdding(current=>!current)}>{adding?'접기':'칸 추가'}</Button>
           {data.selected.customized&&<Button variant="secondary" disabled={busy} onClick={()=>void reset()}>기본값으로</Button>}
@@ -382,10 +385,10 @@ function AccessControl(){
     form.reset();setAdding(false);
   };
 
-  if(!data)return <section className="surface access-panel"><header><UsersRound/><div><h2>사용자·프로그램</h2><Status value="확인 중"/></div></header><p className="access-empty">불러오는 중입니다…</p></section>;
+  if(!data)return <section className="surface access-panel"><div className="section-head"><div><h2>계정·기기</h2><p>이 프로그램을 누가 어느 컴퓨터에서 쓰는지입니다.</p></div><Status value="확인 중"/></div><p className="access-empty">불러오는 중입니다…</p></section>;
 
   return <section className="surface access-panel" aria-labelledby="access-title">
-    <header><UsersRound/><div><h2 id="access-title">사용자·프로그램</h2><Status value={data.pendingCount?'승인 대기':'active'}/></div></header>
+    <div className="section-head"><div><h2 id="access-title">계정·기기</h2><p>이 프로그램을 누가 어느 컴퓨터에서 쓰는지입니다.</p></div><Status value={data.pendingCount?'승인 대기':'active'}/></div>
     {message&&<Notice tone={message.tone} title={message.tone==='success'?'변경 완료':'변경하지 못했습니다'}>{message.text}</Notice>}
 
     <div className="access-block">
@@ -436,12 +439,71 @@ function AccessControl(){
   </section>;
 }
 
+// 설정은 절이 여섯이라 한 두루마리로 두면 아무것도 못 찾는다. 다른 화면과 같은 `.tabs`
+// 어휘로 절을 나누고, 고른 절만 그린다(그 절의 자료는 그때 읽는다).
+type SettingsSection='vault'|'case-form'|'document'|'limits'|'access';
+const settingsSections:ReadonlyArray<readonly[SettingsSection,string]>=[
+  ['vault','저장·백업'],['case-form','사건 양식'],['document','서류 서식'],['limits','분석 기준값'],['access','계정·기기']
+];
+
 function LocalDataManagement(){
   const[status,setStatus]=useState<LocalVaultStatus|null>(null);const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
-  const load=async()=>{if(!window.chiyu)return;setStatus(await window.chiyu.localVaultStatus())};
+  const[section,setSection]=useState<SettingsSection>(()=>{try{const saved=localStorage.getItem('chiyu.settings.section');return settingsSections.some(([id])=>id===saved)?saved as SettingsSection:'vault'}catch{return 'vault'}});
+  const choose=(next:SettingsSection)=>{setSection(next);try{localStorage.setItem('chiyu.settings.section',next)}catch{/* 저장 못 해도 화면은 바뀐다 */}};
+  // 금고 상태 읽기가 실패하면 「확인 중」에 영원히 머물렀다. 실패는 그대로 보인다.
+  const[loadError,setLoadError]=useState('');
+  const load=async()=>{if(!window.chiyu)return;try{setStatus(await window.chiyu.localVaultStatus());setLoadError('')}catch(reason){setLoadError((reason as Error).message)}};
   useEffect(()=>{void load()},[]);
-  const backup=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.backupLocalVault();setMessage(`백업을 저장했습니다: ${result.path}`);await load()}catch(reason){setMessage((reason as Error).message)}finally{setBusy(false)}};
-  return <><PageTitle title="설정" description="사무소·직원, 금고와 백업, 사건 양식, 자료와 연결을 관리합니다." actions={<Button icon={<Database/>} disabled={busy} onClick={backup}>{busy?'백업 중':'지금 백업'}</Button>}/>{message&&<Notice tone={message.includes('저장했습니다')?'success':'danger'} title="백업 결과">{message}</Notice>}<div className="system-ledger local-ledger"><section className="surface"><header><Database/><div><h2>개인 업무 원장</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>저장 위치</dt><dd>{status?.databasePath??'확인 중'}</dd><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></dl></section><section className="surface"><header><Search/><div><h2>판례·판정 아카이브</h2><Status value={status?'active':'확인 중'}/></div></header><dl><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></dl></section><section className="surface"><header><ShieldCheck/><div><h2>백업</h2><Status value={status?.lastBackupAt?'completed':'대기'}/></div></header><dl><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd><dt>백업 폴더</dt><dd>문서\치유 업무자료\백업</dd><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></dl><Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button></section></div><FormTemplateEditor/><DocumentFormEditor/><MarketingLimitsEditor/><AnalysisAssumptionsEditor/><AccessControl/><Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice></>;
+  const backup=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('');try{const result=await window.chiyu.backupLocalVault();setMessage(`백업 파일: ${result.path}`);await load()}catch(reason){setMessage((reason as Error).message)}finally{setBusy(false)}};
+  const backedUp=message.startsWith('백업 파일');
+  return <>
+    <PageTitle title="설정" description="자료 저장과 백업, 양식과 서식, 분석 기준값, 계정을 절마다 나눠 관리합니다."/>
+    <div className="tabs settings-tabs" role="tablist" aria-label="설정 절">
+      {settingsSections.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={section===id} className={section===id?'active':''} onClick={()=>choose(id)}>{label}</button>)}
+    </div>
+
+    {section==='vault'&&<>
+      <section className="surface vault-ledger" aria-labelledby="vault-title">
+        <div className="section-head"><div><h2 id="vault-title">저장과 백업</h2><p>업무 자료가 이 컴퓨터 어디에 있고, 마지막 백업이 언제였는지입니다.</p></div>
+          <Button icon={<Database/>} disabled={busy} onClick={()=>void backup()}>{busy?'백업 중':'지금 백업'}</Button></div>
+        {message&&<Notice tone={backedUp?'success':'danger'} title={backedUp?'백업했습니다':'백업하지 못했습니다'}>{message}</Notice>}
+        {loadError&&<Notice tone="danger" title="금고 상태를 읽지 못했습니다">{loadError} · 프로그램을 다시 켜도 같으면 백업 폴더부터 확인해 주세요.</Notice>}
+        <div className="vault-rows">
+          <article>
+            <h3>개인 업무 원장<Status value={status?'active':'확인 중'}/></h3>
+            <dl>
+              <div><dt>저장 위치</dt><dd className="path">{status?.databasePath??'확인 중'}</dd></div>
+              <div><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd></div>
+              <div><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></div>
+            </dl>
+          </article>
+          <article>
+            <h3>판례·판정 아카이브<Status value={status?'active':'확인 중'}/></h3>
+            <dl>
+              <div><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd></div>
+              <div><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd></div>
+              <div><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></div>
+            </dl>
+          </article>
+          <article>
+            <h3>백업<Status value={status?.lastBackupAt?'completed':'대기'}/></h3>
+            <dl>
+              <div><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd></div>
+              <div><dt>백업 폴더</dt><dd className="path">문서\치유 업무자료\백업</dd></div>
+              <div><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></div>
+            </dl>
+            <Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button>
+          </article>
+        </div>
+      </section>
+      <Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice>
+    </>}
+
+    {section==='case-form'&&<FormTemplateEditor/>}
+    {section==='document'&&<DocumentFormEditor/>}
+    {section==='limits'&&<><MarketingLimitsEditor/><AnalysisAssumptionsEditor/></>}
+    {section==='access'&&<AccessControl/>}
+  </>;
 }
 
 // 서류 서식 관리 — 사무소가 기본 서식의 문구를 고치고, 안 쓰는 칸을 숨기고,
@@ -458,7 +520,7 @@ function DocumentFormEditor(){
   const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
   useEffect(()=>{let alive=true;requestApi<{settings:DocumentSettings}>('documentSettings')
     .then(result=>{if(alive)setSettings({overrides:result.settings?.overrides??{},custom:result.settings?.custom??[]})})
-    .catch(e=>setMessage((e as Error).message));return()=>{alive=false}},[]);
+    .catch(e=>setMessage(`저장된 서식을 읽지 못했습니다 — ${(e as Error).message}`));return()=>{alive=false}},[]);
   const base=useMemo(()=>fillCaseDocuments(EMPTY_DOCUMENT_INPUT),[]);
   const overrideFor=(id:string)=>settings.overrides?.[id]??{};
   const patch=(id:string,part:Partial<DocumentOverride>)=>setSettings(current=>({...current,overrides:{...current.overrides,[id]:{...current.overrides?.[id],...part}}}));
@@ -485,16 +547,19 @@ function DocumentFormEditor(){
   const save=async()=>{setBusy(true);setMessage('');try{
     await requestApi('saveDocumentSettings',{body:settings});
     setMessage('서식을 저장했습니다. 사건 상세의 서류 자동 작성에 바로 반영됩니다.');
-  }catch(e){setMessage((e as Error).message)}finally{setBusy(false)}};
+  }catch(e){setMessage(`서식을 저장하지 못했습니다 — ${(e as Error).message}`)}finally{setBusy(false)}};
 
-  return <section className="surface form-library document-library">
+  const saved=message.startsWith('서식을 저장했');
+  return <section className="surface doc-forms">
     <div className="section-head"><div><h2>서류 서식</h2><p>기본 서식의 문구를 고치고 안 쓰는 칸을 숨깁니다. 목록에 없는 서식은 새로 만듭니다.</p></div>
       <Button disabled={busy} onClick={()=>void save()} icon={<Check/>}>{busy?'저장 중':'서식 저장'}</Button></div>
-    {message&&<Notice tone={message.startsWith('서식을 저장')?'success':'danger'} title="서식 설정">{message}</Notice>}
+    {message&&<Notice tone={saved?'success':'danger'} title={saved?'서식을 저장했습니다':'서식 설정을 처리하지 못했습니다'}>{message}</Notice>}
 
+    {/* 2열로 흩어 놓으면 이름 길이가 달라 줄이 안 맞는다. 한 줄에 한 서식, 상태는 배지로 */}
+    <div className="doc-list">
     {base.map(document=>{const override=overrideFor(document.id);const hidden=new Set(override.hiddenFields??[]);
-      return <details key={document.id} className="compact-details">
-        <summary><span>{override.title||document.title}</span><small>{hidden.size?hidden.size+'칸 숨김':'기본 그대로'}</small></summary>
+      return <details key={document.id} className="compact-details doc-row">
+        <summary><span>{override.title||document.title}</span><b className={hidden.size?'status attention':'status'}>{hidden.size?hidden.size+'칸 숨김':'기본 그대로'}</b></summary>
         <div className="field-grid compact-case-fields">
           <label><span>서식 이름</span><input value={override.title??''} placeholder={document.title} onChange={event=>patch(document.id,{title:event.target.value})}/></label>
           <label><span>근거 서식번호</span><input value={override.formNumber??''} placeholder={document.formNumber} onChange={event=>patch(document.id,{formNumber:event.target.value})}/></label>
@@ -512,12 +577,16 @@ function DocumentFormEditor(){
         </div>
       </details>;
     })}
+    </div>
 
-    <div className="section-head"><div><h3>새로 만든 서식</h3><p>칸마다 어떤 값을 넣을지 고르면 사건마다 자동으로 채웁니다.</p></div>
+    <div className="access-block-head"><div><h3>새로 만든 서식</h3><p>칸마다 어떤 값을 넣을지 고르면 사건마다 자동으로 채웁니다.</p></div>
       <Button variant="secondary" onClick={addCustom} icon={<Plus/>}>서식 추가</Button></div>
-    {(settings.custom??[]).length===0&&<p className="empty-line">새로 만든 서식이 없습니다.</p>}
-    {(settings.custom??[]).map((custom,index)=><details key={custom.id} className="compact-details" open>
-      <summary><span>{custom.title||'이름 없는 서식'}</span><small>{custom.sections.length}개 절</small></summary>
+    {(settings.custom??[]).length===0
+      ? <div className="empty"><FilePenLine/><strong>새로 만든 서식이 없습니다</strong><p>공단 목록에 없는 서식이 필요하면 「서식 추가」로 만들고, 칸마다 어떤 값을 넣을지 골라 두십시오.</p></div>
+      : null}
+    <div className="doc-list">
+    {(settings.custom??[]).map((custom,index)=><details key={custom.id} className="compact-details doc-row" open>
+      <summary><span>{custom.title||'이름 없는 서식'}</span><b className="status">{custom.sections.length}개 절</b></summary>
       <div className="field-grid compact-case-fields">
         <label><span>서식 이름 *</span><input value={custom.title} onChange={event=>editCustom(index,{title:event.target.value})} placeholder="예: 사업장 확인 요청서"/></label>
         <label><span>근거 서식번호</span><input value={custom.formNumber} onChange={event=>editCustom(index,{formNumber:event.target.value})} placeholder="예: 별지 제3호서식"/></label>
@@ -540,6 +609,7 @@ function DocumentFormEditor(){
         <Button variant="quiet" onClick={()=>removeCustom(index)} icon={<Trash2/>}>이 서식 지우기</Button>
       </div>
     </details>)}
+    </div>
   </section>;
 }
 
