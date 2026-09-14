@@ -448,8 +448,9 @@
 .engagement-context dt { color: #8eb2ab; font-size: 11px; }
 .engagement-context dd { margin: 0; font-size: 12px; }
 .engagement-context blockquote {
-  background: #ffffff0f;
-  border-left: 3px solid #7dc1b2;
+  background: #ffffff14;
+  border: 1px solid #ffffff24;
+  border-radius: var(--radius);
   margin: 0;
   padding: 13px;
   font-size: 11px;
@@ -675,8 +676,7 @@
   color: #3f5954;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: #eef3f1;
-  border-left: 3px solid #9bb7b0;
+  background: #e3edea;
   border-radius: 3px;
   padding: 3px 4px;
   font-size: 11px;
@@ -1367,7 +1367,7 @@
   .professional-desk .case-cell-stage, .professional-desk .case-cell-owner { grid-column: 1; }
   .professional-desk .case-cell-dates, .professional-desk .case-cell-open { text-align: right; grid-column: 2; }
   .professional-desk .case-cell-dates { grid-row: 2; }
-  .professional-desk .case-cell-action { background: #f6f9f8; border-left: 2px solid var(--brand) !important; padding: 8px !important; }
+  .professional-desk .case-cell-action { background: #f6f9f8; padding: 8px !important; }
   .professional-desk .case-cell-owner, .professional-desk .case-cell-open { align-self: center; }
   .professional-desk .case-cell-label {
     color: var(--subtle);
