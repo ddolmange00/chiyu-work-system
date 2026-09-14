@@ -648,18 +648,6 @@ function ReplyOverdue({items,onOpen}:{items:any[];onOpen:()=>void}){
   </section>;
 }
 
-function NewsBrief({onOpen}:{onOpen:()=>void}){
-  const{data,error}=useRemote<any>('marketing');
-  const news:any[]=data?.news??[];
-  return <section className="widget span4" aria-labelledby="news-brief-title">
-    <header className="widget-head"><h2 id="news-brief-title">산재·노동 소식</h2><button type="button" className="widget-link" onClick={onOpen}>더보기<ChevronRight/></button></header>
-    {error||!news.length?<span className="agenda-empty">표시할 뉴스가 없습니다.</span>
-      :news.slice(0,3).map(item=><button type="button" className="news-row" key={item.news_id} onClick={()=>openExternal(item.source_url)}>
-        <strong>{item.title}</strong><p>{item.source} · {formatShortDate(item.published_at)}</p>
-      </button>)}
-  </section>;
-}
-
 function MemoPad({actorId}:{actorId:string}){
   const storageKey=`chiyu.memo.${actorId}`;
   const[value,setValue]=useState('');
@@ -1021,9 +1009,9 @@ const marketingPrimaryViews=[
 ];
 
 const marketingUtilityViews=[
-  {id:'report' as const,label:'분석 리포트',icon:Newspaper},
-  {id:'public-data' as const,label:'공공 데이터',icon:Database},
-  {id:'settings' as const,label:'API 설정',icon:KeyRound}
+  {id:'report' as const,label:'분석 리포트',description:'엔진이 만든 리포트 한 장 — 요금표·지식iN·기기별 보기·성과 추세.',icon:Newspaper},
+  {id:'public-data' as const,label:'공공 데이터',description:'공개 판정자료로 사무소 밖의 판정 분포를 봅니다.',icon:Database},
+  {id:'settings' as const,label:'API 설정',description:'네이버·GA4 연결값과 랜딩 URL, 새벽 자동수집을 여기서 정합니다.',icon:KeyRound}
 ];
 
 type MarketingKnowledgeCategory='overlap'|'internal'|'few'|'total';
@@ -1113,7 +1101,7 @@ function MarketingKnowledge(){
   };
   return <section className="marketing-knowledge-workspace">
     <header className="marketing-knowledge-head">
-      <div><span className="marketing-section-kicker">KNOWLEDGE QUEUE</span><h2>지식iN 작업 큐</h2><p>검색어와 출처별 큐를 한 작업 영역에서 확인하고, 답변·콘텐츠로 이어 갑니다.</p></div>
+      <div><h2>지식iN 작업 큐</h2><p>검색어와 출처별 큐를 한 작업 영역에서 확인하고, 답변·콘텐츠로 이어 갑니다.</p></div>
       <div className="marketing-knowledge-head-actions"><Button variant="quiet" onClick={()=>setManualOpen(true)}>통합검색 결과 등록</Button><Button variant="quiet" onClick={()=>void load()} disabled={loading}><RefreshCw className={loading?'spin':''}/>자료 새로고침</Button></div>
     </header>
     <form className="marketing-knowledge-search" onSubmit={search}>
@@ -1144,7 +1132,7 @@ function MarketingKnowledge(){
       </section>
     </div>
     {manualOpen&&<div className="marketing-knowledge-dialog-backdrop" role="presentation"><section className="marketing-knowledge-dialog" role="dialog" aria-modal="true" aria-labelledby="marketing-knowledge-dialog-title">
-      <header><div><span className="marketing-section-kicker">MANUAL COLLECTION</span><h3 id="marketing-knowledge-dialog-title">확인한 지식iN 결과 등록</h3><p>브라우저에서 확인한 통합검색 결과를 고정 큐에 넣습니다. 줄마다 검색어·제목·링크를 탭으로 구분합니다.</p></div><button type="button" className="marketing-knowledge-dialog-close" aria-label="닫기" onClick={()=>setManualOpen(false)}>×</button></header>
+      <header><div><h3 id="marketing-knowledge-dialog-title">확인한 지식iN 결과 등록</h3><p>브라우저에서 확인한 통합검색 결과를 고정 큐에 넣습니다. 줄마다 검색어·제목·링크를 탭으로 구분합니다.</p></div><button type="button" className="marketing-knowledge-dialog-close" aria-label="닫기" onClick={()=>setManualOpen(false)}>×</button></header>
       <div className="marketing-knowledge-dialog-actions"><Button variant="quiet" onClick={()=>void copyBookmarklet()}>수집 북마클릿 복사</Button><small>복사한 내용을 브라우저 북마크 주소에 붙여넣으면 됩니다.</small></div>
       <form onSubmit={mergeManual}><label htmlFor="marketing-knowledge-lines">검색어[탭]제목[탭]링크</label><textarea id="marketing-knowledge-lines" value={manualLines} onChange={event=>setManualLines(event.target.value)} rows={8} placeholder={'산재 불승인\t질문 제목\thttps://kin.naver.com/qna/detail.naver?docId=...'} /><footer><Button variant="quiet" onClick={()=>setManualOpen(false)}>취소</Button><Button type="submit" disabled={manualBusy}>{manualBusy?'등록 중':'결과 등록'}</Button></footer></form>
     </section></div>}
@@ -1500,7 +1488,14 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
       {runtime?.state==='ready'&&runtime.url?<iframe className="marketing-console-frame" src={marketingReportUrl(runtime.url)} title="치유 마케팅 분석 리포트"/>:<div className="marketing-frame-wait"><RefreshCw className={runtime?.state==='starting'||!runtime?'spin':''}/><strong>{runtime?.state==='error'?'마케팅 엔진을 열지 못했습니다':'마케팅 엔진을 준비하고 있습니다'}</strong><p>{runtime?.error??'리포트는 키워드 수집을 한 번 돌린 뒤에 채워집니다.'}</p>{runtime?.state==='error'&&<Button variant="secondary" onClick={()=>void loadRuntime()}>다시 연결</Button>}</div>}
     </div>}
     {view==='settings'&&<div className="marketing-settings-page">
-      <header><div><span>WINDOWS SECURE STORAGE</span><h2>API 연동 설정</h2><p>저장된 키 원문은 다시 표시하지 않으며, 분석 엔진 실행 중에만 전달합니다.</p></div><div className="marketing-connection-cards"><p className={settings?.searchAds==='configured'?'ready':''}><b>검색광고</b><span>{settings?.searchAds==='configured'?'연결값 저장됨':settings?.searchAds==='partial'?'일부만 저장됨':'미설정'}</span></p><p className={settings?.apiHub==='configured'?'ready':''}><b>API HUB</b><span>{settings?.apiHub==='configured'?'연결값 저장됨':settings?.apiHub==='partial'?'일부만 저장됨':'미설정'}</span></p><p className={settings?.encryptionAvailable?'ready':''}><b>Windows 암호화</b><span>{settings?.encryptionAvailable?'사용 가능':'사용 불가'}</span></p></div></header>
+      <header>
+        <ul className="marketing-connection-row">
+          <li className={settings?.searchAds==='configured'?'ready':''}><b>검색광고</b><span>{settings?.searchAds==='configured'?'연결값 저장됨':settings?.searchAds==='partial'?'일부만 저장됨':'미설정'}</span></li>
+          <li className={settings?.apiHub==='configured'?'ready':''}><b>API HUB</b><span>{settings?.apiHub==='configured'?'연결값 저장됨':settings?.apiHub==='partial'?'일부만 저장됨':'미설정'}</span></li>
+          <li className={settings?.encryptionAvailable?'ready':''}><b>Windows 암호화</b><span>{settings?.encryptionAvailable?'사용 가능':'사용 불가'}</span></li>
+        </ul>
+        <p>저장된 키 원문은 다시 표시하지 않으며, 분석 엔진 실행 중에만 전달합니다.</p>
+      </header>
       {message&&<div className="marketing-settings-message" role="status">{message}</div>}
       <form onSubmit={saveSettings} className="marketing-settings-form">
         {['네이버 검색광고','네이버 API HUB','집행 안전 확인','지식iN 검색(Exa)'].map(group=><fieldset key={group}><legend>{group}</legend>{marketingSettingsGroupNotes[group]&&<p className="marketing-settings-group-note">{marketingSettingsGroupNotes[group]}</p>}<div>{marketingSettingsFields.filter(field=>field.group===group).map(field=><label key={field.name}><span>{field.label}<small>{settings?.fields?.[field.name]?.configured?`저장됨${settings?.fields?.[field.name]?.hint?` · ${settings.fields[field.name]?.hint}`:''}`:'미설정'}</small></span><input name={field.name} type={field.secret?'password':'text'} inputMode={field.name.includes('CUSTOMER_ID')?'numeric':undefined} placeholder={field.placeholder} autoComplete="off"/></label>)}</div></fieldset>)}
@@ -1544,6 +1539,8 @@ function AiConnect({variant='page',onExpand,onBusyChange,seed}:{variant?:'page'|
   const[sessionId,setSessionId]=useState('');
   const[thinking,setThinking]=useState(false);
   const[busy,setBusy]=useState(false);
+  // 칩 여덟 개가 입력창을 밀어내던 것을 넷으로 줄이고 나머지는 「+n」로 연다(docs/18 §2).
+  const[allAsks,setAllAsks]=useState(false);
   const logRef=useRef<HTMLDivElement|null>(null);
   const say=useCallback((kind:ChatLine['kind'],text:string)=>setLines(prev=>[...prev.slice(-120),{kind,text}]),[]);
   const load=useCallback(async(settle=false)=>{
@@ -1608,34 +1605,34 @@ function AiConnect({variant='page',onExpand,onBusyChange,seed}:{variant?:'page'|
   // 좁은 자리(오른쪽 아래 대화창)에서는 설정 단추를 걷어내고 대화만 남긴다.
   // 긴 초안은 좁은 칸에서 읽히지 않으므로 「넓게 보기」로 마케팅 화면에 넘긴다(docs/18 §2).
   const dock=variant==='dock';
+  const asks=dock||allAsks?QUICK_ASKS:QUICK_ASKS.slice(0,4);
   return <div className={dock?'ai-connect ai-connect-dock':'ai-connect'}>
     <header>
-      <div className="ai-connect-heading">
-        <div className="ai-connect-title-row">
-          <span className="ai-brand-mark" aria-hidden="true"/>
-          <div>
-            <h2>{AI_AGENT_NAME}</h2>
+      {dock
+        ? <div className="ai-connect-heading">
+            <div className="ai-connect-title-row">
+              <span className="ai-brand-mark" aria-hidden="true"/>
+              <div><h2>{AI_AGENT_NAME}</h2></div>
+            </div>
           </div>
-        </div>
-        {!dock&&<p>노무사님 Claude 계정으로 연결합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고 Claude Code 가 직접 보관합니다. AI 가 보는 자료는 아래 작업 폴더뿐이며 사건 금고는 열지 않습니다.</p>}
-      </div>
+        : <div className="ai-connect-actions">
+            {!installed&&<Button disabled={busy||mode==='install'} onClick={install}>{mode==='install'?'설치 진행 중':'Claude Code 설치'}</Button>}
+            {installed&&!connected&&<Button disabled={busy||mode==='login'} onClick={login}>{mode==='login'?'승인 대기 중':'내 계정으로 로그인'}</Button>}
+            <Button variant="secondary" disabled={busy} onClick={()=>void window.chiyu?.openClaudeWorkspace()}>작업 폴더 열기</Button>
+            {connected&&<Button variant="secondary" disabled={busy||!sessionId} onClick={()=>{setSessionId('');say('note','새 대화를 시작합니다.')}}>새 대화</Button>}
+          </div>}
       <p className={connected?'ai-connect-badge ready':'ai-connect-badge'}>
         <i aria-hidden="true"/><b>{connected?'연결됨':installed?'로그인 전':'설치 필요'}</b>
         {!dock&&<span>{status?(status.version??(installed?'버전 확인 중':'Claude Code 없음')):'상태를 읽는 중'}</span>}
       </p>
     </header>
-    <div className="ai-connect-actions">
+    {dock&&<div className="ai-connect-actions">
       {!installed&&<Button disabled={busy||mode==='install'} onClick={install}>{mode==='install'?'설치 진행 중':'Claude Code 설치'}</Button>}
       {installed&&!connected&&<Button disabled={busy||mode==='login'} onClick={login}>{mode==='login'?'승인 대기 중':'내 계정으로 로그인'}</Button>}
-      {!dock&&connected&&<Button onClick={terminal} disabled={busy}>작업실 터미널 열기</Button>}
-      {!dock&&<Button variant="secondary" disabled={busy} onClick={()=>void window.chiyu?.openClaudeWorkspace()}>작업 폴더 열기</Button>}
-      {!dock&&<Button variant="secondary" disabled={busy} onClick={()=>{void load(true);say('note','상태를 다시 읽었습니다.')}}>상태 새로고침</Button>}
       <span className="ai-connect-spacer"/>
       {connected&&<Button variant="secondary" disabled={busy||!sessionId} onClick={()=>{setSessionId('');say('note','새 대화를 시작합니다.')}}>새 대화</Button>}
-      {dock&&onExpand&&<Button variant="secondary" onClick={onExpand}>넓게 보기</Button>}
-      {!dock&&connected&&<Button variant="danger" disabled={busy} onClick={logout}>로그아웃</Button>}
-    </div>
-    {!dock&&workspace&&<p className="ai-connect-path"><b>작업 폴더</b> {workspace}</p>}
+      {onExpand&&<Button variant="secondary" onClick={onExpand}>넓게 보기</Button>}
+    </div>}
     <div className="ai-connect-log" ref={logRef} role="log" aria-live="polite">
       {lines.length===0&&<div className="ai-connect-empty">
         <span className="ai-brand-mark ai-brand-mark-empty" aria-hidden="true"/>
@@ -1646,15 +1643,28 @@ function AiConnect({variant='page',onExpand,onBusyChange,seed}:{variant?:'page'|
       {thinking&&<p className="ai-line ai-line-note"><RefreshCw className="spin"/>생각하는 중입니다. 길면 1~2분 걸립니다.</p>}
       {mode&&<p className="ai-line ai-line-note"><RefreshCw className="spin"/>{mode==='login'?'로그인 창에서 승인을 기다리는 중입니다.':'설치 창에서 진행을 기다리는 중입니다.'}</p>}
     </div>
-    {connected&&<div className="ai-connect-quick">{QUICK_ASKS.map(item=><button key={item.label} type="button" disabled={thinking} onClick={()=>void ask(item.prompt)}>{item.label}</button>)}</div>}
+    {connected&&<div className="ai-connect-quick">
+      {asks.map(item=><button key={item.label} type="button" disabled={thinking} onClick={()=>void ask(item.prompt)}>{item.label}</button>)}
+      {!dock&&QUICK_ASKS.length>4&&<button type="button" className="ai-connect-quick-more" aria-expanded={allAsks} onClick={()=>setAllAsks(value=>!value)}>{allAsks?'접기':`+${QUICK_ASKS.length-4}`}</button>}
+    </div>}
     <form className="ai-connect-input" onSubmit={event=>{event.preventDefault();void ask(input)}}>
       <input value={input} onChange={event=>setInput(event.target.value)} placeholder={connected?'무엇이든 물어보십시오':'로그인 후 사용할 수 있습니다'} autoComplete="off" disabled={!connected||thinking} aria-label="AI 에게 물어보기"/>
       <Button type="submit" disabled={!connected||thinking}>{thinking?'답하는 중':'보내기'}</Button>
     </form>
     <footer className="ai-connect-help">
-      <span>{dock
-        ? '마케팅만 돕습니다. 고객 실명·연락처·주민등록번호는 보내기 전에 걸러집니다.'
-        : '마케팅만 돕습니다. 개별 고객의 사건은 다루지 않으며, 실명·연락처·주민등록번호·계좌번호는 보내기 전에 걸러집니다. 만드는 파일은 아래 작업 폴더 안에만 남습니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며, 구독 계정으로 쓰시면 질문마다 따로 나가는 요금은 없습니다.'}</span>
+      {dock
+        ? <span>마케팅만 돕습니다. 고객 실명·연락처·주민등록번호는 보내기 전에 걸러집니다.</span>
+        : <details className="ai-connect-about">
+            <summary>무엇을 보고 무엇을 지키나 · 계정 관리</summary>
+            <p>마케팅만 돕습니다. 개별 고객의 사건은 다루지 않으며, 실명·연락처·주민등록번호·계좌번호는 보내기 전에 걸러집니다. 만드는 파일은 작업 폴더 안에만 남고 사건 금고는 열지 않습니다.</p>
+            <p>노무사님 Claude 계정으로 연결합니다. 계정 비밀번호와 로그인 토큰은 이 프로그램을 지나가지 않고 Claude Code 가 직접 보관합니다. Claude Code 는 Pro·Max·Team·Enterprise 또는 Console 계정이 필요하며, 구독 계정으로 쓰시면 질문마다 따로 나가는 요금은 없습니다.</p>
+            {workspace&&<p className="ai-connect-path"><b>작업 폴더</b> {workspace}</p>}
+            <div className="ai-connect-more">
+              {connected&&<Button variant="secondary" disabled={busy} onClick={terminal}>작업실 터미널 열기</Button>}
+              <Button variant="secondary" disabled={busy} onClick={()=>{void load(true);say('note','상태를 다시 읽었습니다.')}}>상태 새로고침</Button>
+              {connected&&<Button variant="danger" disabled={busy} onClick={logout}>로그아웃</Button>}
+            </div>
+          </details>}
     </footer>
   </div>;
 }
