@@ -713,7 +713,7 @@ function ReplyOverdue({items,onOpen}:{items:any[];onOpen:()=>void}){
     <header className="widget-head"><h2 id="reply-overdue-title">회신 지연</h2><button type="button" className="widget-link" onClick={onOpen}>문의·상담<ChevronRight/></button></header>
     {overdue.length?overdue.slice(0,4).map(item=>{
       const days=Math.max(1,Math.ceil((todayStart.getTime()-new Date(item.next_contact_at).getTime())/86400000));
-      return <button type="button" className="reply-row" key={item.inquiry_id}><div><strong>{visibleName(item)}</strong><p>{formatDate(item.next_contact_at)} 약속 · {days}일 경과</p></div><Status value={item.status}/></button>;
+      return <button type="button" className="reply-row" key={item.inquiry_id} onClick={onOpen}><div><strong>{visibleName(item)}</strong><p>{formatDate(item.next_contact_at)} 약속 · {days}일 경과</p></div><Status value={item.status}/></button>;
     }):<div className="agenda-empty"><p>밀린 회신이 없습니다.</p></div>}
   </section>;
 }
@@ -1547,7 +1547,7 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
     {view==='local'&&<LocalChannelsWorkspace/>}
     {view==='web'&&<WebTrafficWorkspace/>}
     {view==='public-data'&&<PublicDataAnalysis/>}
-    {view==='knowledge'&&<div className="marketing-knowledge-page">
+    {view==='knowledge'&&<div>
       <KinOpportunities actor={actor} onDraft={ask}/>
       {/* 예전 네 큐는 수집 경로가 달라 계속 쓴다. 기회 큐를 가리지 않게 접어 둔다. */}
       <details className="mkc-legacy-queues"><summary>출처별 수집 큐 — 교차 노출·내부검색·무답변·통합검색</summary><MarketingKnowledge/></details>
@@ -1705,7 +1705,7 @@ function AiConnect({variant='page',onExpand,onBusyChange,seed}:{variant?:'page'|
     </div>}
     <div className="ai-connect-log" ref={logRef} role="log" aria-live="polite">
       {lines.length===0&&<div className="ai-connect-empty">
-        <span className="ai-brand-mark ai-brand-mark-empty" aria-hidden="true"/>
+        <span className="ai-brand-mark" aria-hidden="true"/>
         <strong>{connected?'무엇을 도와드릴까요?':'치유 마케팅 에이전트를 준비합니다'}</strong>
         <p>{connected?'마케팅 자료를 읽고 답하거나, 초안을 파일로 만들어 드립니다.':installed?'「내 계정으로 로그인」을 누르면 브라우저가 열립니다.':'「Claude Code 설치」를 먼저 눌러 주세요. 한 번만 하면 됩니다.'}</p>
       </div>}

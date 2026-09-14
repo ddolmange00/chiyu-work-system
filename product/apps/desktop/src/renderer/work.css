@@ -1384,7 +1384,7 @@
   .professional-desk .identity-band { overflow: hidden; }
   .professional-desk .identity-band>dl>div { min-width: 0; }
   .professional-desk .identity-band dd { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; } }
-.professional-desk .dday-strip { grid-template-columns: repeat(3,1fr); margin-bottom: 14px; display: grid; }
+.professional-desk .dday-strip { grid-template-columns: repeat(3,1fr); gap: 10px; margin-bottom: 14px; padding: 0; border: 0; background: 0 0; display: grid; }
 .professional-desk .dday-strip i {
   border: 1px solid var(--line);
   background: #fff;
@@ -1398,6 +1398,14 @@
   align-items: center;
   gap: 12px;
   display: flex;
+  border: 1px solid var(--line);
+  min-height: 64px;
+  color: var(--ink);
+  box-shadow: var(--shadow-rest);
+  transition: transform .11s var(--ease-out), border-color .14s ease-out, box-shadow .18s var(--ease-out), background-color .14s ease-out;
+  background: #fff;
+  border-radius: 13px;
+  padding: 12px 14px;
 }
 .professional-desk .dday-chip b {
   color: #16241f;
@@ -1502,22 +1510,6 @@
 @media (width<=720px) {
   .professional-desk .dday-strip { grid-template-columns: 1fr; } }
 .professional-desk .dday-chip.warn { background: #fff; }
-.professional-desk .dday-strip {
-  background: 0 0;
-  border: 0;
-  gap: 10px;
-  padding: 0;
-}
-.professional-desk .dday-chip {
-  border: 1px solid var(--line);
-  min-height: 64px;
-  color: var(--ink);
-  box-shadow: var(--shadow-rest);
-  transition: transform .11s var(--ease-out), border-color .14s ease-out, box-shadow .18s var(--ease-out), background-color .14s ease-out;
-  background: #fff;
-  border-radius: 13px;
-  padding: 12px 14px;
-}
 .professional-desk .dday-chip:hover {
   background: #fbfdfc;
   border-color: #aac8c0;
@@ -1525,7 +1517,6 @@
   box-shadow: 0 8px 20px #0c282112;
 }
 .professional-desk .dday-chip:active { transform: translateY(0)scale(.985); }
-.professional-desk .dday-chip strong { font-variant-numeric: tabular-nums; font-size: 19px; font-weight: 760; }
 .professional-desk .agenda-row, .professional-desk .reply-row, .professional-desk .news-row, .professional-desk .work-row { border-color: var(--line); transition: background-color .13s ease-out,box-shadow .13s ease-out; }
 .professional-desk .agenda-row:hover, .professional-desk .reply-row:hover, .professional-desk .news-row:hover, .professional-desk .work-row:hover { background: var(--desk-hover); }
 .professional-desk .month-calendar, .professional-desk .upcoming-agenda { border-radius: var(--radius-panel); }
@@ -1685,7 +1676,7 @@
 .professional-desk .workbook-preview-summary>div { border-right: 1px solid var(--line); padding: 11px 13px; }
 .professional-desk .workbook-preview-summary>div:last-child { border-right: 0; }
 .professional-desk .workbook-preview-summary span, .professional-desk .workbook-preview-summary b { display: block; }
-.professional-desk .workbook-preview-summary span { color: var(--muted); font-size: 10px; }
+.professional-desk .workbook-preview-summary span { color: var(--muted); font-size: 11px; }
 .professional-desk .workbook-preview-summary b { margin-top: 4px; font-size: 17px; }
 .professional-desk .workbook-preview-summary .attention { color: var(--warning); background: var(--warning-soft); }
 .professional-desk .workbook-sheets { grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: 8px; display: grid; }
@@ -1697,7 +1688,7 @@
 }
 .professional-desk .workbook-sheets header { justify-content: space-between; gap: 10px; display: flex; }
 .professional-desk .workbook-sheets strong { font-size: 12px; }
-.professional-desk .workbook-sheets header span { color: var(--muted); font-size: 10px; }
+.professional-desk .workbook-sheets header span { color: var(--muted); font-size: 11px; }
 .professional-desk .workbook-matched, .professional-desk .workbook-unmatched { margin: 8px 0 0; font-size: 11px; line-height: 1.5; }
 .professional-desk .workbook-matched { color: var(--success); }
 .professional-desk .workbook-unmatched { color: var(--warning); }
@@ -1716,7 +1707,7 @@
   display: flex;
 }
 .professional-desk .workbook-rows>header strong { font-size: 12px; }
-.professional-desk .workbook-rows>header span { color: var(--muted); font-size: 10px; }
+.professional-desk .workbook-rows>header span { color: var(--muted); font-size: 11px; }
 .professional-desk .workbook-row-scroll { max-height: 340px; overflow: auto; }
 .professional-desk .workbook-row-scroll tr.needs-review { background: var(--warning-soft); }
 .professional-desk .workbook-row-scroll input[type=checkbox] {

@@ -1,5 +1,7 @@
 /* 관리 — 설정·양식·서식·보안·자료 폴더 */
 .vault-state {
+  min-height: 74px;
+  padding: 14px 19px;
   background: #15312e;
   border-top: 1px solid #ffffff17;
   align-items: center;
@@ -188,7 +190,6 @@
   .office-reason-columns, .archive-fact-table { grid-template-columns: 1fr; }
   .office-reason-columns>div+div { border-top: 1px solid var(--archive-line); border-left: 0; }
 }
-.vault-state small { font-size: 11px; }
 .vault-message { color: var(--brand); margin: 14px 18px 0; font-size: 11px; }
 .upload-panel>small {
   max-width: 260px;
@@ -256,9 +257,6 @@
 .form-groups.compact details[open]>summary svg { transform: rotate(90deg); }
 .form-groups.compact details>.field-grid { padding: 14px 18px 18px; }
 .form-groups.compact textarea { min-height: 68px; }
-.vault-state { min-height: 74px; padding: 14px 19px; }
-.vault-state strong, .vault-state small { font-size: 12px; }
-.professional-desk .vault-state { border-top-color: #30444a; }
 .professional-desk .security-summary, .professional-desk .funnel-strip { border-color: var(--line); color: #2e413b; background: #fff; }
 .professional-desk .vault-state {
   background: #0414102e;
@@ -295,7 +293,7 @@
 }
 .professional-desk .file-picker:hover { border-color: var(--brand-line); background: var(--brand-soft); }
 .professional-desk .file-picker:active { transform: scale(.985); }
-.professional-desk .file-picker:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+.professional-desk .file-picker:focus-within { outline: var(--focus); outline-offset: 2px; }
 .professional-desk .file-picker input {
   clip: rect(0 0 0 0);
   white-space: nowrap;
@@ -361,13 +359,13 @@
 }
 .professional-desk .access-add-form input, .professional-desk .access-add-form select { width: 100%; }
 .professional-desk .access-table { table-layout: fixed; border-top: 1px solid var(--line); min-width: 820px; }
-.professional-desk .access-table th { height: 36px; font-size: 10px; }
+.professional-desk .access-table th { height: 36px; font-size: 11px; }
 .professional-desk .access-table td { height: 48px; padding: 8px 12px; font-size: 11px; }
 .professional-desk .access-table td strong, .professional-desk .access-table td small { display: block; }
 .professional-desk .access-table td small {
   color: var(--muted);
   margin-top: 3px;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 .professional-desk .access-table tr.access-pending { background: var(--warning-soft); }
@@ -391,7 +389,7 @@
   border-radius: 4px;
   align-items: center;
   padding: 0 7px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
 }
@@ -414,7 +412,7 @@
   gap: 4px;
   min-height: 27px;
   padding: 0 7px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
 }
@@ -597,7 +595,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-left: 4px;
-  font-size: 10.5px;
+  font-size: 11px;
   overflow: hidden;
 }
 .tpl-resize-x {

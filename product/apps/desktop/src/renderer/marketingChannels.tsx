@@ -1811,7 +1811,7 @@ export function KpiStrip({ adSpend }: { adSpend: number | null }) {
     : !pacing.data ? '이번 달 집행액을 읽는 중입니다'
       : ideal === null || ideal <= 0 ? '월 예산이 없어 이상선을 세우지 못했습니다 — 설정의 「마케팅 기준값」'
         : `이상선 ${won(ideal)} 대비 ${pace !== null && pace > 0 ? '+' : pace !== null ? '−' : ''}${Math.abs(pace ?? 0)}% · ${PACING_SAY[pacing.data.status]}`;
-  return <section className="mk-w span-12 mk-kpi-band" aria-label="이번 달 숫자">
+  return <section className="mk-w span-12" aria-label="이번 달 숫자">
     <div className="mk-kpi-hero">
       <KpiHero label="이번 달 지출" value={spent === null ? unknown : won(spent)} note={spendNote} />
       <KpiHero label="문의" value={inquiries ? `${fmtNum(inquiries.current)}건` : unknown} note={sinceLast(inquiries, '건')} />

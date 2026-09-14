@@ -745,7 +745,7 @@ type LimitChange = { changed_at: string; actor: string; field: string; before_va
  * 그때 값이 무엇이었는지도 알 수 없다. 그래서 값은 금고에 두고 바뀐 칸마다 이력을 남긴다.
  */
 export function MarketingLimitsEditor() {
-  const { data, reload } = useAnalysis<Limits>('marketingLimits');
+  const { data, error, loading, reload } = useAnalysis<Limits>('marketingLimits');
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
   const [history, setHistory] = useState<LimitChange[] | null>(null);
   const showHistory = async () => {
@@ -754,7 +754,7 @@ export function MarketingLimitsEditor() {
       setHistory(found.items);
     } catch (err) { setMessage(`변경 이력을 읽지 못했습니다 — ${(err as Error).message}`); }
   };
-  if (!data) return null;
+  if (!data) return loading ? <Skeleton/> : <Failed title="마케팅 기준값을 읽지 못했습니다" cause={error} retry={reload}/>;
   const pct = (value: number) => String(Math.round(value * 1000) / 10);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setMessage('');
@@ -830,9 +830,9 @@ export function MarketingLimitsEditor() {
 }
 
 export function AnalysisAssumptionsEditor() {
-  const { data, reload } = useAnalysis<Assumptions>('analysisAssumptions');
+  const { data, error, loading, reload } = useAnalysis<Assumptions>('analysisAssumptions');
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
-  if (!data) return null;
+  if (!data) return loading ? <Skeleton/> : <Failed title="분석 가정을 읽지 못했습니다" cause={error} retry={reload}/>;
   const pct = (value: number | null) => value === null ? '' : String(Math.round(value * 1000) / 10);
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); setMessage('');

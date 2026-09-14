@@ -178,7 +178,7 @@
   flex: none;
   justify-content: center;
   align-items: center;
-  font-size: 10.5px;
+  font-size: 11px;
   font-style: normal;
   font-weight: 600;
   display: inline-flex;
@@ -304,7 +304,7 @@
 .professional-desk .marketing-settings-form label small {
   color: var(--brand);
   white-space: nowrap;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
 }
 .professional-desk .marketing-settings-form input, .professional-desk .marketing-settings-form select { width: 100%; }
@@ -341,7 +341,7 @@
 .professional-desk .ai-connect>header>div>span {
   color: var(--brand);
   margin-bottom: 5px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   display: block;
 }
@@ -605,7 +605,7 @@
   border-radius: 50%;
   flex: none;
   place-items: center;
-  font-size: 10px;
+  font-size: 11px;
   font-style: normal;
   font-weight: 700;
   display: grid;
@@ -863,7 +863,7 @@
   color: var(--subtle);
   text-align: center;
   padding: 5px 30px 16px;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .professional-desk .ai-dock-launcher {
   background: #fffffff7;
@@ -918,7 +918,7 @@
 .professional-desk .ai-connect-dock .ai-connect-empty strong { font-size: 14px; }
 .professional-desk .ai-connect-dock .ai-connect-empty p { font-size: 11.5px; }
 .professional-desk .ai-connect-dock .ai-connect-quick { gap: 6px; padding: 8px 16px 0; }
-.professional-desk .ai-connect-dock .ai-connect-quick button { background: #f7faf9; padding-inline: 10px; font-size: 10.5px; }
+.professional-desk .ai-connect-dock .ai-connect-quick button { background: #f7faf9; padding-inline: 10px; font-size: 11px; }
 .professional-desk .ai-connect-dock .ai-connect-input { background: #fff; gap: 8px; padding: 10px 16px 8px; }
 .professional-desk .ai-connect-dock .ai-connect-input input {
   border-radius: 10px;
@@ -927,7 +927,7 @@
   font-size: 11.5px;
 }
 .professional-desk .ai-connect-dock .ai-connect-input>.button { border-radius: 8px; min-height: 38px; padding-inline: 13px; }
-.professional-desk .ai-connect-dock .ai-connect-help { text-align: center; padding: 5px 16px 12px; font-size: 10px; }
+.professional-desk .ai-connect-dock .ai-connect-help { text-align: center; padding: 5px 16px 12px; font-size: 11px; }
 @media (width<=900px) {
   .professional-desk .marketing-view-ai { min-height: 560px; }
   .professional-desk .marketing-view-ai>.ai-connect>header { grid-template-columns: 1fr; gap: 14px; }
@@ -1154,7 +1154,7 @@
   overflow: hidden;
 }
 .professional-desk .marketing-knowledge-categories button b { font-size: 12.5px; }
-.professional-desk .marketing-knowledge-categories button small { color: var(--subtle); margin-top: 3px; font-size: 10.5px; }
+.professional-desk .marketing-knowledge-categories button small { color: var(--subtle); margin-top: 3px; font-size: 11px; }
 .professional-desk .marketing-knowledge-categories button strong { font-variant-numeric: tabular-nums; font-size: 14px; }
 .professional-desk .marketing-knowledge-results { min-width: 0; }
 .professional-desk .marketing-knowledge-results>header {
@@ -1166,7 +1166,7 @@
   padding: 16px 0 14px 24px;
   display: flex;
 }
-.professional-desk .marketing-knowledge-results>header span { color: var(--brand-strong); font-size: 10.5px; font-weight: 750; }
+.professional-desk .marketing-knowledge-results>header span { color: var(--brand-strong); font-size: 11px; font-weight: 750; }
 .professional-desk .marketing-knowledge-results>header h3 {
   color: var(--ink-strong,var(--ink));
   letter-spacing: -.025em;
@@ -1195,7 +1195,7 @@
   color: var(--subtle);
   white-space: nowrap;
   margin-top: 3px;
-  font-size: 10px;
+  font-size: 11px;
   display: block;
 }
 .professional-desk .marketing-knowledge-main { min-width: 0; }
@@ -1260,7 +1260,7 @@
 .professional-desk .marketing-knowledge-source {
   color: var(--subtle);
   margin: 14px 0 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
 }
 .professional-desk .marketing-knowledge-dialog-backdrop {
@@ -1316,7 +1316,7 @@
   display: flex;
 }
 .professional-desk .marketing-knowledge-dialog-actions .button { min-height: 32px; padding-inline: 10px; font-size: 11px; }
-.professional-desk .marketing-knowledge-dialog-actions small { color: var(--muted); font-size: 10.5px; }
+.professional-desk .marketing-knowledge-dialog-actions small { color: var(--muted); font-size: 11px; }
 .professional-desk .marketing-knowledge-dialog form { gap: 7px; padding-top: 15px; display: grid; }
 .professional-desk .marketing-knowledge-dialog form label { color: var(--ink-strong,var(--ink)); font-size: 11.5px; font-weight: 700; }
 .professional-desk .marketing-knowledge-dialog textarea {
@@ -1390,7 +1390,7 @@
   padding: 9px 8px;
   font-size: 11.5px;
 }
-.professional-desk .keyword-catalog-table th { color: var(--muted); font-size: 10.5px; font-weight: 750; }
+.professional-desk .keyword-catalog-table th { color: var(--muted); font-size: 11px; font-weight: 750; }
 .professional-desk .keyword-catalog-table th.num, .professional-desk .keyword-catalog-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .professional-desk .keyword-catalog-table tbody tr { cursor: pointer; transition: background-color .12s; }
 .professional-desk .keyword-catalog-table tbody tr:hover, .professional-desk .keyword-catalog-table tbody tr:focus-visible { background: color-mix(in srgb, var(--brand-soft,#e7f4ef) 45%, transparent); outline: 0; }
@@ -1401,7 +1401,7 @@
 .professional-desk .keyword-catalog-table td:nth-child(6) small {
   color: var(--subtle);
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 11px;
   display: block;
 }
 .professional-desk .keyword-catalog-table .unknown { color: #8a5a00; }
@@ -1420,7 +1420,7 @@
 .professional-desk .keyword-catalog-source {
   color: var(--subtle);
   margin: 12px 0 0;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
 }
 .professional-desk .marketing-public-analysis .chart-body { min-height: 240px; }
@@ -1863,7 +1863,7 @@
   position: sticky;
   top: 0;
 }
-.mk-plan-table th small { font-size: 10.5px; font-weight: 400; display: block; }
+.mk-plan-table th small { font-size: 11px; font-weight: 400; display: block; }
 .mk-plan-table td { color: var(--ink,#111); }
 .mk-plan-table th.num, .mk-plan-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .mk-plan-table td strong { font-weight: 700; }

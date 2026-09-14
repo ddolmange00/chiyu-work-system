@@ -1243,7 +1243,6 @@
   font-style: normal;
   display: block;
 }
-.archive-source-evidence blockquote { border-left-color: var(--line); }
 .archive-extraction-warning {
   color: var(--warning);
   background: var(--warning-soft);
