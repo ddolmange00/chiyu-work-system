@@ -109,9 +109,12 @@ const localDateTimeValue=(value:Date|string)=>{const date=value instanceof Date?
 
 export function TodayCalendar(){
   const[month,setMonth]=useState(()=>new Date(new Date().getFullYear(),new Date().getMonth(),1));const[data,setData]=useState<any>(null);const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[editor,setEditor]=useState(false);const[selectedDay,setSelectedDay]=useState(dayKey(new Date()));const[place,setPlace]=useState({name:'',address:''});const[hits,setHits]=useState<PlaceHit[]>([]);const[placeBusy,setPlaceBusy]=useState(false);const[placeError,setPlaceError]=useState('');const[editing,setEditing]=useState<any>(null);const[repeatOn,setRepeatOn]=useState(false);const[repeatFreq,setRepeatFreq]=useState('weekly');const[range,setRange]=useState<{start:string;end:string}|null>(null);const dragFrom=useRef<string|null>(null);
-  const gridStart=useMemo(()=>{const value=new Date(month);value.setDate(1-value.getDay());value.setHours(0,0,0,0);return value},[month]);const gridEnd=useMemo(()=>{const value=new Date(gridStart);value.setDate(value.getDate()+42);return value},[gridStart]);
+  const gridStart=useMemo(()=>{const value=new Date(month);value.setDate(1-value.getDay());value.setHours(0,0,0,0);return value},[month]);
+  // 그 달을 덮는 주만 그린다. 42칸 고정은 달마다 아무 날짜도 없는 빈 줄을 한두 개 남겼다.
+  const weeks=useMemo(()=>Math.ceil((month.getDay()+new Date(month.getFullYear(),month.getMonth()+1,0).getDate())/7),[month]);
+  const gridEnd=useMemo(()=>{const value=new Date(gridStart);value.setDate(value.getDate()+weeks*7);return value},[gridStart,weeks]);
   const load=async()=>{setBusy(true);setError('');try{setData(await requestApi('calendar',{from:gridStart.toISOString(),to:gridEnd.toISOString()}))}catch(e){setError((e as Error).message)}finally{setBusy(false)}};useEffect(()=>{void load()},[gridStart.getTime(),gridEnd.getTime()]);
-  const cells=useMemo(()=>Array.from({length:42},(_,index)=>{const value=new Date(gridStart);value.setDate(value.getDate()+index);return value}),[gridStart]);const items:any[]=data?.items??[];const byDay=useMemo(()=>{const map=new Map<string,{item:any;position:'single'|'start'|'middle'|'end'}[]>();for(const item of items){const from=new Date(item.starts_at);const to=item.ends_at?new Date(item.ends_at):from;const firstKey=dayKey(from);const lastKey=dayKey(to);for(const day=new Date(from.getFullYear(),from.getMonth(),from.getDate());day<=to;day.setDate(day.getDate()+1)){const key=dayKey(day);const position=firstKey===lastKey?'single':key===firstKey?'start':key===lastKey?'end':'middle';map.set(key,[...(map.get(key)??[]),{item,position}])}}return map},[items]);
+  const cells=useMemo(()=>Array.from({length:weeks*7},(_,index)=>{const value=new Date(gridStart);value.setDate(value.getDate()+index);return value}),[gridStart,weeks]);const items:any[]=data?.items??[];const byDay=useMemo(()=>{const map=new Map<string,{item:any;position:'single'|'start'|'middle'|'end'}[]>();for(const item of items){const from=new Date(item.starts_at);const to=item.ends_at?new Date(item.ends_at):from;const firstKey=dayKey(from);const lastKey=dayKey(to);for(const day=new Date(from.getFullYear(),from.getMonth(),from.getDate());day<=to;day.setDate(day.getDate()+1)){const key=dayKey(day);const position=firstKey===lastKey?'single':key===firstKey?'start':key===lastKey?'end':'middle';map.set(key,[...(map.get(key)??[]),{item,position}])}}return map},[items]);
   const now=new Date();const upcoming=items.filter((item)=>new Date(item.starts_at)>=new Date(now.getFullYear(),now.getMonth(),now.getDate())&&new Date(item.starts_at)<new Date(now.getTime()+15*86400000)).slice(0,8);const selected=(byDay.get(selectedDay)??[]).map(entry=>entry.item);const visibleList=selected.length?selected:upcoming;const urgent=upcoming.filter((item)=>new Date(item.starts_at).getTime()<now.getTime()+3*86400000);
   // 반복 규칙을 폼에서 읽는다. 체크가 없으면 규칙도 없다(null 을 보내 규칙을 지운다).
   const readRepeat=(form:FormData)=>{
@@ -193,7 +196,7 @@ function ConsultationSidePanel({diseaseId,bodyPart,tenureText}:{diseaseId:string
     return()=>{active=false;clearTimeout(timer)};
   },[diseaseId,bodyPart,tenureText]);
 
-  if(error)return <section className="consult-side"><header><h3>비슷한 조건의 과거 판단</h3></header><p className="consult-empty">{error}</p></section>;
+  if(error)return <section className="consult-side"><header><h3>비슷한 조건의 과거 판단</h3></header><p className="consult-empty">지금은 과거 판단을 읽지 못했습니다. 상담은 그대로 이어서 진행하세요.<em>{error}</em></p></section>;
   if(!data||loading)return <section className="consult-side"><header><h3>비슷한 조건의 과거 판단</h3></header><p className="consult-empty">{loading?'찾는 중입니다…':'재해 유형을 고르면 표시됩니다.'}</p></section>;
   if(data.state!=='ready')return <section className="consult-side"><header><h3>비슷한 조건의 과거 판단</h3></header><p className="consult-empty">{data.reason}</p></section>;
 
@@ -217,8 +220,8 @@ function ConsultationSidePanel({diseaseId,bodyPart,tenureText}:{diseaseId:string
       <div className="consult-outcome-bar" role="img" aria-label={`분류된 ${classified.toLocaleString('ko-KR')}건 중 유리한 결과 ${favorable.toLocaleString('ko-KR')}건`}>
         <i style={{width:`${Math.round((favorable/classified)*100)}%`}}/>
       </div>
-      <ul>{outcomes.slice(0,4).map(row=><li key={row.outcome}><span>{row.outcome}</span><b>{Number(row.count).toLocaleString('ko-KR')}</b></li>)}
-        {outcomes.length>4&&<li><span>그 밖</span><b>{outcomes.slice(4).reduce((sum,row)=>sum+Number(row.count),0).toLocaleString('ko-KR')}</b></li>}</ul>
+      <dl className="consult-figures">{outcomes.slice(0,4).map(row=><div key={row.outcome}><dt>{row.outcome}</dt><dd>{Number(row.count).toLocaleString('ko-KR')}건</dd></div>)}
+        {outcomes.length>4&&<div><dt>그 밖</dt><dd>{outcomes.slice(4).reduce((sum,row)=>sum+Number(row.count),0).toLocaleString('ko-KR')}건</dd></div>}</dl>
       <small>분류된 {classified.toLocaleString('ko-KR')}건의 과거 분포입니다. 이 사건의 승인 확률이 아닙니다.</small>
     </div>}
 
@@ -235,7 +238,7 @@ function ConsultationSidePanel({diseaseId,bodyPart,tenureText}:{diseaseId:string
 
     {(data.winning??[]).length>0&&<div className="consult-winning">
       <h4>인정된 사건이 갖춘 것</h4>
-      <ul>{(data.winning??[]).map(issue=><li key={issue.code}><span>{insightIssueLabel(issue.code)}</span><b>{issue.count.toLocaleString('ko-KR')}건</b></li>)}</ul>
+      <dl className="consult-figures">{(data.winning??[]).map(issue=><div key={issue.code}><dt>{insightIssueLabel(issue.code)}</dt><dd>{issue.count.toLocaleString('ko-KR')}건</dd></div>)}</dl>
     </div>}
 
     {(data.cases??[]).length>0&&<div className="consult-cases">

@@ -572,10 +572,12 @@ function MiniCalendar({onOpenFull}:{onOpenFull:()=>void}){
   // 화살표로 옮겼을 때만 초점을 따라 보낸다. 마우스로 고른 날에 초점을 뺏으면 스크롤이 튄다.
   const moveFocus=useRef(false);
   const gridStart=useMemo(()=>{const value=new Date(month);value.setDate(1-value.getDay());value.setHours(0,0,0,0);return value},[month]);
-  const gridEnd=useMemo(()=>{const value=new Date(gridStart);value.setDate(value.getDate()+42);return value},[gridStart]);
+  // 달력은 그 달을 덮는 주만 그린다. 42칸 고정은 달마다 빈 줄 한두 개를 만든다.
+  const weeks=useMemo(()=>Math.ceil((month.getDay()+new Date(month.getFullYear(),month.getMonth()+1,0).getDate())/7),[month]);
+  const gridEnd=useMemo(()=>{const value=new Date(gridStart);value.setDate(value.getDate()+weeks*7);return value},[gridStart,weeks]);
   useEffect(()=>{let alive=true;requestApi<any>('calendar',{from:gridStart.toISOString(),to:gridEnd.toISOString()}).then(d=>{if(alive)setItems(d.items??[])}).catch(()=>{});return()=>{alive=false}},[gridStart.getTime(),gridEnd.getTime()]);
   const byDay=useMemo(()=>{const map=new Map<string,number>();for(const item of items){const key=localDayKey(new Date(item.starts_at));map.set(key,(map.get(key)??0)+1)}return map},[items]);
-  const cells=useMemo(()=>Array.from({length:42},(_,index)=>{const value=new Date(gridStart);value.setDate(value.getDate()+index);return value}),[gridStart]);
+  const cells=useMemo(()=>Array.from({length:weeks*7},(_,index)=>{const value=new Date(gridStart);value.setDate(value.getDate()+index);return value}),[gridStart,weeks]);
   const todayKey=localDayKey(new Date());
   const selectedKey=localDayKey(selected);
   const pick=(day:Date,keepFocus=false)=>{
@@ -605,8 +607,10 @@ function MiniCalendar({onOpenFull}:{onOpenFull:()=>void}){
   const dayItems=items.filter(item=>localDayKey(new Date(item.starts_at))===selectedKey)
     .sort((a,b)=>new Date(a.starts_at).getTime()-new Date(b.starts_at).getTime());
   const dayLabel=selectedKey===todayKey?'오늘':`${selected.getMonth()+1}월 ${selected.getDate()}일`;
-  return <section className="widget span5" aria-labelledby="mini-cal-title">
+  return <section className="widget span7 widget-calendar" aria-labelledby="mini-cal-title">
     <header className="widget-head"><h2 id="mini-cal-title">일정</h2><button type="button" className="widget-link" onClick={onOpenFull}>달력 전체<ChevronRight/></button></header>
+    <div className="mini-cal-body">
+    <div className="mini-cal-month-block">
     <div className="mini-cal-month">
       <button type="button" className="mini-cal-step" onClick={()=>shiftMonths(-1)} aria-label="이전 달"><ChevronLeft/></button>
       <b>{month.getFullYear()}년 {month.getMonth()+1}월</b>
@@ -620,6 +624,7 @@ function MiniCalendar({onOpenFull}:{onOpenFull:()=>void}){
           onClick={()=>pick(cell)}
           aria-label={`${cell.getMonth()+1}월 ${cell.getDate()}일${count?` · 일정 ${count}건`:' · 일정 없음'}`}>{cell.getDate()}{count>0&&<i className="dot"/>}</button>})}
     </div>
+    </div>
     <div className="today-agenda">
       <span className="agenda-label">{dayLabel} 일정 {dayItems.length}건</span>
       {dayItems.length?dayItems.slice(0,4).map(item=>{const time=new Date(item.starts_at);
@@ -627,13 +632,14 @@ function MiniCalendar({onOpenFull}:{onOpenFull:()=>void}){
         <div className="agenda-empty"><p>{dayLabel}에 등록된 일정이 없습니다.</p><button type="button" className="widget-link" onClick={onOpenFull}>달력에서 일정 만들기<ChevronRight/></button></div>}
       {dayItems.length>4&&<span className="widget-foot">외 {dayItems.length-4}건</span>}
     </div>
+    </div>
   </section>;
 }
 
 function ReplyOverdue({items,onOpen}:{items:any[];onOpen:()=>void}){
   const todayStart=new Date();todayStart.setHours(0,0,0,0);
   const overdue=(items??[]).filter(item=>item.next_contact_at&&!['converted','not_engaged','closed'].includes(item.status)&&new Date(item.next_contact_at)<todayStart);
-  return <section className="widget span4" aria-labelledby="reply-overdue-title">
+  return <section className="widget span5" aria-labelledby="reply-overdue-title">
     <header className="widget-head"><h2 id="reply-overdue-title">회신 지연</h2><button type="button" className="widget-link" onClick={onOpen}>문의·상담<ChevronRight/></button></header>
     {overdue.length?overdue.slice(0,4).map(item=>{
       const days=Math.max(1,Math.ceil((todayStart.getTime()-new Date(item.next_contact_at).getTime())/86400000));
@@ -664,7 +670,7 @@ function MemoPad({actorId}:{actorId:string}){
     const timer=setTimeout(()=>{localStorage.setItem(storageKey,value);setSaved(true)},600);
     return()=>clearTimeout(timer);
   },[value,saved,storageKey]);
-  return <section className="widget widget-memo span4" aria-labelledby="memo-pad-title">
+  return <section className="widget widget-memo span5" aria-labelledby="memo-pad-title">
     <header className="widget-head"><h2 id="memo-pad-title">메모</h2><span className="widget-meta" role="status" key={saved?'saved':'typing'}>{saved?'저장됨':'입력 중…'}</span></header>
     <textarea value={value} onChange={event=>{setValue(event.target.value);setSaved(false)}} placeholder="가볍게 적어 두는 공간입니다." rows={6} aria-label="개인 메모"/>
     <small className="widget-foot">이 기기·이 계정에만 저장됩니다.</small>
@@ -681,7 +687,7 @@ function Today({onOpenCase,onNew,onDeadlines,onConsultations,actorId}:{onOpenCas
   <TodayBriefing/>
   <DdayStrip summary={dead.data?.summary} loading={dead.loading} onOpen={onDeadlines}/>
   <div className="home-grid">
-    <section className="widget span7 surface-flat" aria-labelledby="today-work-title"><header className="widget-head"><h2 id="today-work-title">지금 처리할 것</h2><span className="widget-meta">{dash.data.tasks.length}건 · 기한순</span></header>
+    <section className="widget span7" aria-labelledby="today-work-title"><header className="widget-head"><h2 id="today-work-title">지금 처리할 것</h2><span className="widget-meta">{dash.data.tasks.length}건 · 기한순</span></header>
       <div className="work-list">{dash.data.tasks.length?dash.data.tasks.map((item:any)=>{
         // 아직 사건이 되지 않은 문의와 진행 중인 사건이 한 목록에 섞인다. 무엇을 누르는지
         // 모르면 안 되므로 표식과 다음 행동 문구를 종류에 맞게 나눈다.
@@ -698,9 +704,9 @@ function Today({onOpenCase,onNew,onDeadlines,onConsultations,actorId}:{onOpenCas
             <p>{visibleName(item)} · {isInquiry?`${item.occupation_hint||'직종 미상'} · ${diseaseLabels[item.disease_hint]??'유형 확인 전'}`:item.title}</p></div>
           <Status value={isInquiry?item.status:item.stage}/>
           <span className="owner">{isInquiry?'문의':item.owner}</span><ChevronRight/></button>;
-      }):<Empty title="지금 처리할 것이 없습니다" description="새 문의도, 이번 주 기한도 없습니다."/>}</div></section>
-    <MiniCalendar onOpenFull={onDeadlines}/>
+      }):<Empty title="지금 처리할 것이 없습니다" description="새 문의도, 이번 주 기한도 없습니다." action={<Button variant="secondary" icon={<Plus/>} onClick={onNew}>새 문의 받기</Button>}/>}</div></section>
     <ReplyOverdue items={dead.data?.consultations} onOpen={onConsultations}/>
+    <MiniCalendar onOpenFull={onDeadlines}/>
     <MemoPad actorId={actorId}/>
   </div>
   </>
@@ -890,20 +896,40 @@ function Cases({onOpen}:{onOpen:(id:string)=>void}){
   const chooseAttention=(value:CaseAttention)=>setAttention(current=>current===value?'all':value);
   const toggleGroup=(value:CaseStageGroupId)=>setExpandedGroups(current=>current.includes(value)?current.filter(id=>id!==value):[...current,value]);
   return <div className="case-operations-page"><PageTitle title="착수 사건·진행 현황" description="착수한 사건을 업무 단계로 묶고, 기한 위험과 다음 행동을 같은 화면에서 관리합니다."/>
-    <section className="surface case-flow-overview" aria-labelledby="case-flow-title"><header><div><h2 id="case-flow-title">현재 업무 흐름</h2><p>단계를 선택하면 아래 사건 원장이 같은 기준으로 좁혀집니다.</p></div><div className="case-flow-total"><span>진행 사건</span><strong>{total}건</strong></div></header><div className="case-flow-strip" aria-label="사건 단계 그룹">
-      <button type="button" className={stageGroup==='all'?'active':''} aria-pressed={stageGroup==='all'} onClick={()=>chooseStageGroup('all')}><span>전체</span><strong>{total}건</strong><small>모든 착수 사건</small><progress max={Math.max(total,1)} value={total}/></button>
-      {stageGroups.map((group,index)=><button type="button" key={group.id} className={`case-flow-${group.id} ${stageGroup===group.id?'active':''}`} aria-pressed={stageGroup===group.id} onClick={()=>chooseStageGroup(group.id)}><span>{String(index+1).padStart(2,'0')} · {group.label}</span><strong>{group.count}건</strong><small>{group.description}</small><progress max={Math.max(total,1)} value={group.count}/></button>)}
-    </div></section>
+    {/* 단계 선택은 원장 위의 한 줄이다. 카드 안에 카드를 넣어 테두리를 세 겹 두지 않는다. */}
     <div className="case-operations-layout"><section className="surface case-ledger" aria-labelledby="case-ledger-title"><header className="case-ledger-head"><div><h2 id="case-ledger-title">사건 원장</h2><p>기한 경과와 48시간 내 업무를 먼저 표시합니다.</p></div><span><b>{items.length}</b> / {total}건</span></header>
+      <div className="segmented case-stage-tabs" role="group" aria-label="사건 단계">
+        <button type="button" className={stageGroup==='all'?'active':''} aria-pressed={stageGroup==='all'} onClick={()=>chooseStageGroup('all')}>전체<em>{total}</em></button>
+        {stageGroups.map(group=><button type="button" key={group.id} className={stageGroup===group.id?'active':''} aria-pressed={stageGroup===group.id} onClick={()=>chooseStageGroup(group.id)}>{group.label}<em>{group.count}</em></button>)}
+      </div>
       <div className="case-list-toolbar"><div className="search-field case-search"><Search/><label className="sr-only" htmlFor="case-search-input">착수 사건 검색</label><input id="case-search-input" value={q} onChange={e=>setQ(e.target.value)} placeholder="고객, 연락처, 사건명, 다음 행동 검색"/></div><label className="case-select"><span>세부 단계</span><select value={stage} onChange={e=>setStage(e.target.value)}><option value="all">전체 단계</option>{stages.map(value=><option value={value} key={value}>{value}</option>)}</select></label><label className="case-select"><span>담당자</span><select value={owner} onChange={e=>setOwner(e.target.value)}><option value="all">전체 담당자</option>{owners.map(value=><option value={value} key={value}>{value}</option>)}</select></label>{hasFilters&&<button type="button" className="case-filter-reset" onClick={clearFilters}><X/>조건 초기화</button>}</div>
       <div className="case-table-scroll"><table className="case-ledger-table"><thead><tr><th>고객·사건</th><th>재해·진행</th><th>다음 행동·기한</th><th>담당</th><th>착수 정보</th><th><span className="sr-only">상세 열기</span></th></tr></thead>{groupedItems.map(group=>{const expanded=expandedGroups.includes(group.id);const visibleItems=expanded?group.items:group.items.slice(0,CASE_GROUP_PREVIEW_SIZE);const hiddenCount=group.items.length-visibleItems.length;return <tbody key={group.id}><tr className="case-table-group"><th colSpan={6}><div><div><span>{group.label}</span><small>{group.description}</small></div><div className="case-group-actions"><b>{group.items.length}건</b>{group.items.length>CASE_GROUP_PREVIEW_SIZE&&<button type="button" aria-expanded={expanded} onClick={()=>toggleGroup(group.id)}>{expanded?'접기':`${hiddenCount}건 더 보기`}</button>}</div></div></th></tr>{visibleItems.map(item=>{const deadline=caseDeadline(item.due_at);return <tr className="case-data-row" key={item.case_id} onClick={()=>onOpen(item.case_id)}><td className="case-cell-primary"><button type="button" onClick={event=>{event.stopPropagation();onOpen(item.case_id)}}><strong>{visibleName(item)}</strong><small>{visiblePhone(item)} · {item.title}</small></button></td><td className="case-cell-stage"><span className="case-cell-label">진행</span><strong>{canonicalStageLabel(item.stage)}</strong><small>{diseaseLabels[item.disease_id]??item.disease_id}</small></td><td className="case-cell-action"><span className="case-cell-label">다음 행동</span><strong>{item.next_action??'다음 행동 확인 필요'}</strong><small><span className={`case-due case-due-${deadline.tone}`}>{deadline.label}</span>{item.due_at?formatDate(item.due_at):'담당자가 기한을 지정해야 합니다.'}</small></td><td className="case-cell-owner"><span className="case-cell-label">담당</span><span className="case-owner-mark" aria-hidden="true">{item.owner[0]??'–'}</span><strong>{item.owner}</strong></td><td className="case-cell-dates"><span className="case-cell-label">착수 정보</span><strong>{formatShortDate(item.intake_at)}</strong><small>정식 착수 · 약정 {formatShortDate(item.agreement_at)}</small></td><td className="case-cell-open"><button type="button" aria-label={`${visibleName(item)} ${item.title} 상세 열기`} onClick={event=>{event.stopPropagation();onOpen(item.case_id)}}><ChevronRight/></button></td></tr>})}</tbody>})}</table>{!items.length&&<Empty title={hasFilters?'조건에 맞는 사건이 없습니다':'착수된 사건이 없습니다'} description={hasFilters?'단계·기한·검색 조건을 초기화한 뒤 다시 확인해 주세요.':'문의·상담에서 착수를 완료하면 사건이 이 원장에 자동으로 표시됩니다.'} action={hasFilters?<Button variant="secondary" onClick={clearFilters}>조건 초기화</Button>:undefined}/>}</div>
       <CaseWorkbook onImported={reload}/>
-    </section><aside className="surface case-operations-rail" aria-label="사건 운영 요약"><header><h2>운영 요약</h2><p>수치를 누르면 사건 원장이 바로 좁혀집니다.</p></header><section className="case-attention"><h3>우선 확인</h3><button type="button" className={attention==='overdue'?'active':''} aria-pressed={attention==='overdue'} onClick={()=>chooseAttention('overdue')}><span>기한 경과</span><b>{overdue}건</b><small>즉시 확인</small></button><button type="button" className={attention==='urgent'?'active':''} aria-pressed={attention==='urgent'} onClick={()=>chooseAttention('urgent')}><span>48시간 내</span><b>{urgent}건</b><small>오늘 우선</small></button><button type="button" className={attention==='missing-action'?'active':''} aria-pressed={attention==='missing-action'} onClick={()=>chooseAttention('missing-action')}><span>다음 행동 미지정</span><b>{missingAction}건</b><small>업무 지정</small></button></section><section><div className="case-rail-title"><h3>재해 유형</h3><span>{diseases.length}개 분류</span></div><div className="case-disease-ledger">{diseases.map(row=><button type="button" key={row.id} className={disease===row.id?'active':''} aria-pressed={disease===row.id} onClick={()=>setDisease(current=>current===row.id?'all':row.id)}><span>{diseaseLabels[row.id]??row.id}</span><i><em style={{width:`${total?Math.max(4,row.count/total*100):0}%`}}/></i><b>{row.count}건</b></button>)}</div></section><section><div className="case-rail-title"><h3>담당자 업무량</h3><span>우선업무 포함</span></div><div className="case-workload-list">{workload.map(row=><button type="button" key={row.name} className={owner===row.name?'active':''} aria-pressed={owner===row.name} onClick={()=>setOwner(current=>current===row.name?'all':row.name)}><span className="case-owner-mark" aria-hidden="true">{row.name[0]??'–'}</span><span><strong>{row.name}</strong><small>담당 {row.cases}건</small></span><b className={row.urgent?'has-urgent':''}>우선 {row.urgent}</b></button>)}</div></section></aside></div>
+    </section><aside className="surface case-operations-rail" aria-label="사건 운영 요약"><header><h2>운영 요약</h2><p>누르면 원장이 그 조건으로 좁혀집니다.</p></header><section className="case-attention"><h3>우선 확인</h3><button type="button" className={attention==='overdue'?'active':''} aria-pressed={attention==='overdue'} onClick={()=>chooseAttention('overdue')}><span>기한 경과</span><b>{overdue}건</b><small>즉시 확인</small></button><button type="button" className={attention==='urgent'?'active':''} aria-pressed={attention==='urgent'} onClick={()=>chooseAttention('urgent')}><span>48시간 내</span><b>{urgent}건</b><small>오늘 우선</small></button><button type="button" className={attention==='missing-action'?'active':''} aria-pressed={attention==='missing-action'} onClick={()=>chooseAttention('missing-action')}><span>다음 행동 미지정</span><b>{missingAction}건</b><small>업무 지정</small></button></section><section><div className="case-rail-title"><h3>재해 유형</h3><span>{diseases.length}개 분류</span></div><div className="case-disease-ledger">{diseases.map(row=><button type="button" key={row.id} className={disease===row.id?'active':''} aria-pressed={disease===row.id} onClick={()=>setDisease(current=>current===row.id?'all':row.id)}><span>{diseaseLabels[row.id]??row.id}</span><i><em style={{width:`${total?Math.max(4,row.count/total*100):0}%`}}/></i><b>{row.count}건</b></button>)}</div></section><section><div className="case-rail-title"><h3>담당자 업무량</h3><span>우선업무 포함</span></div><div className="case-workload-list">{workload.map(row=><button type="button" key={row.name} className={owner===row.name?'active':''} aria-pressed={owner===row.name} onClick={()=>setOwner(current=>current===row.name?'all':row.name)}><span className="case-owner-mark" aria-hidden="true">{row.name[0]??'–'}</span><span><strong>{row.name}</strong><small>담당 {row.cases}건</small></span><b className={row.urgent?'has-urgent':''}>우선 {row.urgent}</b></button>)}</div></section></aside></div>
   </div>;
 }
 
-function Deadlines({onOpenCase}:{onOpenCase:(id:string)=>void}){const{data,error,loading,reload}=useRemote<any>('deadlines');if(loading)return<Loading/>;if(error)return<ErrorState error={error} retry={reload}/>;return <><PageTitle title="기한·일정" description="사건 기한과 상담 회신 일정을 한 작업함에서 우선순위로 확인합니다." actions={<Button variant="secondary" icon={<RefreshCw/>} onClick={reload}>새로고침</Button>}/>{/* 「우선순위로 확인한다」는 화면이다. 그 숫자가 달력 아래로 밀려 스크롤해야 보이면 안 된다. */}
-<div className="metric-strip"><div className={data.summary.overdue?'urgent':''}><span>기한 경과</span><strong>{data.summary.overdue}</strong><small>{data.summary.overdue?'즉시 확인':'경과 없음'}</small></div><div><span>48시간 이내</span><strong>{data.summary.urgent}</strong><small>오늘 우선 처리</small></div><div><span>7일 이내</span><strong>{data.summary.this_week}</strong><small>이번 주 계획</small></div><div><span>상담 회신</span><strong>{data.consultations.length}</strong><small>착수 전 문의 일정</small></div></div><TodayCalendar/><div className="deadline-layout"><section className="surface"><div className="section-head"><div><h2>사건 기한 작업함</h2><p>기한 경과와 48시간 이내 업무를 먼저 표시합니다.</p></div></div><div className="work-list">{data.cases.map((item:any)=><button key={item.case_id} className="work-row" onClick={()=>onOpenCase(item.case_id)}><span className="date-block"><b>{new Date(item.due_at).getDate()}</b><small>{new Date(item.due_at).getMonth()+1}월</small></span><div><strong>{item.next_action??'다음 행동 확인'}</strong><p>{visibleName(item)} · {item.title}</p></div><Status value={item.urgency}/><span className="owner">{item.owner}</span><ChevronRight/></button>)}</div></section><aside className="surface"><div className="section-head"><div><h2>상담 회신 일정</h2><p>고객 전환 전 문의 일정입니다.</p></div></div><div className="schedule-list">{data.consultations.map((item:any)=><div key={item.inquiry_id}><CalendarClock/><div><strong>{visibleName(item)}</strong><p>{formatDate(item.next_contact_at)} · {item.owner??'미배정'}</p></div><Status value={item.status}/></div>)}</div></aside></div></>}
+function Deadlines({onOpenCase}:{onOpenCase:(id:string)=>void}){
+  const{data,error,loading,reload}=useRemote<any>('deadlines');
+  if(loading)return<Loading/>;
+  if(error)return<ErrorState error={error} retry={reload}/>;
+  // 「우선순위로 확인한다」는 화면이다. 작업함이 달력 아래로 밀려 스크롤해야 보이면 안 된다.
+  return <>
+    <PageTitle title="기한·일정" description="사건 기한과 상담 회신 일정을 한 작업함에서 우선순위로 확인합니다." actions={<Button variant="secondary" icon={<RefreshCw/>} onClick={reload}>새로고침</Button>}/>
+    <div className="metric-strip">
+      <div className={data.summary.overdue?'urgent':''}><span>기한 경과</span><strong>{data.summary.overdue}</strong><small>{data.summary.overdue?'즉시 확인':'경과 없음'}</small></div>
+      <div><span>48시간 이내</span><strong>{data.summary.urgent}</strong><small>오늘 우선 처리</small></div>
+      <div><span>7일 이내</span><strong>{data.summary.this_week}</strong><small>이번 주 계획</small></div>
+    </div>
+    <div className="deadline-layout">
+      <section className="surface"><div className="section-head"><div><h2>사건 기한 작업함</h2><p>기한 경과와 48시간 이내 업무를 먼저 표시합니다.</p></div><span className="section-count">{data.cases.length}건</span></div>
+        {data.cases.length?<div className="work-list">{data.cases.map((item:any)=><button key={item.case_id} className="work-row" onClick={()=>onOpenCase(item.case_id)}><span className="date-block"><b>{new Date(item.due_at).getDate()}</b><small>{new Date(item.due_at).getMonth()+1}월</small></span><div><strong>{item.next_action??'다음 행동 확인'}</strong><p>{visibleName(item)} · {item.title}</p></div><Status value={item.urgency}/><span className="owner">{item.owner}</span><ChevronRight/></button>)}</div>:<Empty title="걸린 기한이 없습니다" description="사건에 다음 행동과 기한을 넣으면 여기에 급한 순서로 모입니다."/>}</section>
+      <aside className="surface"><div className="section-head"><div><h2>상담 회신 일정</h2><p>착수 전 문의에 약속한 연락입니다.</p></div><span className="section-count">{data.consultations.length}건</span></div>
+        {data.consultations.length?<div className="schedule-list">{data.consultations.map((item:any)=><div key={item.inquiry_id}><CalendarClock/><div><strong>{visibleName(item)}</strong><p>{formatDate(item.next_contact_at)} · {item.owner??'미배정'}</p></div><Status value={item.status}/></div>)}</div>:<Empty title="약속한 회신이 없습니다" description="문의·상담에서 다음 연락 날짜를 넣으면 여기에 표시됩니다."/>}</aside>
+    </div>
+    <TodayCalendar/>
+  </>;
+}
 
 function ArchivePage(){const[q,setQ]=useState('');const[submitted,setSubmitted]=useState('');const{data,error,loading,reload}=useRemote<any>('archive',{q:submitted},submitted);return <><PageTitle title="통합 아카이브 검색" description="공공 판례·판정례와 검수된 자체 사례를 출처를 잃지 않고 검색합니다."/><form className="archive-search" onSubmit={e=>{e.preventDefault();setSubmitted(q)}}><Search/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="질환, 신체 부위, 판단 이유 검색"/><Button type="submit">검색</Button></form>{loading?<Loading/>:error?<ErrorState error={error} retry={reload}/>:<div className="archive-layout"><section><div className="result-count">검색 결과 <b>{data.items.length}</b>건</div>{data.items.map((item:any)=><article className="archive-result" key={item.archive_id}><div><Status value={item.source_layer==='public'?'공공 자료':'자체 검수'}/><span>{item.source_type} · {item.source_id}</span></div><h2>{item.title}</h2><p>{item.summary}</p><footer>{item.reason_codes.map((code:string)=><span key={code}>{code}</span>)}<b>{item.outcome??'결과 없음'}</b></footer></article>)}</section><aside className="surface archive-guide"><h2>검색 원칙</h2><dl><dt>공공 자료</dt><dd>원 출처 ID와 링크를 유지합니다.</dd><dt>자체 자료</dt><dd>비식별과 사람 검수를 통과한 것만 검색합니다.</dd><dt>LLM 공급</dt><dd>reviewed C층 투영만 별도 사용합니다.</dd></dl></aside></div>}</>}
 
