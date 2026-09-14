@@ -2,11 +2,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import './tokens.css';
-import './styles.css';
-import './data-folders.css';
-import './desk-theme.css';
-import './refined-theme.css';
-import './base.css';
+import './shell.css';
+import './work.css';
+import './archive.css';
+import './marketing.css';
+import './analytics.css';
+import './settings.css';
 
 // 브라우저 미리보기 빌드에서만 통로를 대신 놓는다. 설치본에는 실리지 않는다.
 if (import.meta.env.VITE_CHIYU_PREVIEW) {
