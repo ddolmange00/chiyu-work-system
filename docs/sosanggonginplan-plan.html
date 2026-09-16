@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>노무사 사무소 치유 업무 시스템 — 계획 — 계획</title><style>
+:root{
+  --font:"Pretendard Variable",Pretendard,-apple-system,"Segoe UI Variable Text",system-ui,
+        "Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  --mono:"Geist Mono","JetBrains Mono","Cascadia Code",ui-monospace,monospace;
+  --bg:#f5f5f6; --s1:#ffffff; --s2:#eeeef0; --line:#e2e2e5;
+  /* 대비 실측(WCAG, 2026-09-15): ink3 은 10~11px 본문 메타라 4.5:1 이 하한이다.
+     구 #7d7d86 = s1 4.08 · s2 3.52 로 미달 -> #6a6a74 (s1 5.35 · s2 4.62 · bg 4.91). */
+  --ink:#1b1b1d; --ink2:#525259; --ink3:#6a6a74;
+  --ok:#2e7d5b; --warn:#9a6008;
+  --r:8px; --r-sm:4px; color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#111112; --s1:#171719; --s2:#1e1e21; --line:#2b2b2e;
+  --ink:#e0e0e0; --ink2:#a3a3a3; --ink3:#8a8a8a;
+  --ok:#46b98a; --warn:#d99a33; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#111112; --s1:#171719; --s2:#1e1e21; --line:#2b2b2e;
+  --ink:#e0e0e0; --ink2:#a3a3a3; --ink3:#8a8a8a;
+  --ok:#46b98a; --warn:#d99a33; color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:13px;
+     line-height:1.55;font-weight:400;-webkit-font-smoothing:antialiased}
+body.lock{overflow:hidden}
+[hidden]{display:none!important}
+/* anywhere 와 break-word 는 다르다: break-word 는 min-content 계산에 관여하지 않아
+   `a.b.c_d` 같은 끊을 곳 없는 토큰 하나가 상자 min-content 를 밀어 화면을 가로로 깬다.
+   anywhere 는 min-content 를 1글자로 낮춘다(2026-09-15 실측 619px -> 375px). */
+p,li,td,th,h1,h2,h3,h4,blockquote,.v,.tx b,.tx em,.kv .v,.cur .v,code,summary,.rh,.fl code
+  {overflow-wrap:anywhere}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+code{font-family:var(--mono);font-size:11px;color:var(--ink2);overflow-wrap:anywhere;word-break:break-word}
+a{color:var(--ink);text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--ink2);outline-offset:2px;border-radius:var(--r-sm)}
+
+.top{background:var(--s1);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.top .wrap{padding:8px 16px}
+.top h1{font-size:15px;margin:0;font-weight:600;letter-spacing:-.01em}
+.top .sub{font-size:11px;color:var(--ink3);margin:2px 0 0}
+nav.pg{display:flex;gap:8px;overflow-x:auto;padding-top:8px}
+nav.pg a,nav.pg button{flex:0 0 auto;font:inherit;font-size:11px;color:var(--ink2);background:var(--s1);
+  border:1px solid var(--line);border-radius:var(--r-sm);padding:4px 8px;cursor:pointer;white-space:nowrap}
+nav.pg a.here{background:var(--s2);color:var(--ink)}
+nav.pg .sep{width:1px;background:var(--line);margin:2px 4px;padding:0;border:0}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px;min-width:0}
+main.wrap{padding-bottom:48px}
+footer.wrap{padding:16px;color:var(--ink3);font-size:11px;border-top:1px solid var(--line);margin-top:24px}
+
+section{padding:24px 0;border-top:1px solid var(--line)}
+section:first-of-type{border-top:0}
+.eyebrow{font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--ink3);margin-bottom:4px}
+h1{font-size:20px;margin:0 0 4px;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:16px;margin:0 0 8px;font-weight:600;letter-spacing:-.005em;scroll-margin-top:56px}
+h3{font-size:12px;margin:24px 0 8px;font-weight:600;color:var(--ink2)}
+h4{font-size:12px;margin:16px 0 8px;font-weight:600;color:var(--ink2)}
+p{margin:8px 0}
+.lead{color:var(--ink2);font-size:12px;margin:0 0 8px;max-width:76ch;text-wrap:pretty}
+.note,.k2{color:var(--ink3);font-size:11px;max-width:84ch;text-wrap:pretty}
+.note{margin:8px 0 0}
+blockquote.goal{margin:8px 0 0;padding:16px;background:var(--s1);border:1px solid var(--line);
+  border-radius:var(--r)}
+blockquote.goal p{margin:0;font-size:14px;line-height:1.7;color:var(--ink)}
+
+.box{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);margin:8px 0 0;
+  overflow:hidden;min-width:0}
+.box.pad,.pad{padding:16px}
+.prose p{margin:8px 0;max-width:80ch;color:var(--ink2);text-wrap:pretty}
+.prose p:first-child{margin-top:0}
+.prose b{color:var(--ink);font-weight:600}
+.prose blockquote{margin:8px 0;padding:8px 16px;background:var(--s2);border-radius:var(--r-sm);border:0}
+.prose blockquote p{margin:0;font-size:12px}
+.prose ul{margin:8px 0;padding-left:18px;color:var(--ink2)}
+.prose h4,.prose h5{margin:16px 0 8px}
+
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;flex:0 0 6px;
+  background:var(--ink3);vertical-align:middle}
+.dot.done{background:var(--ok)}
+.dot.warn{background:var(--warn)}
+.dot.open{background:var(--ink3)}
+.dot.unk{background:var(--ink3);box-shadow:inset 0 0 0 1px var(--s1)}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ink2);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;margin:8px 0 0}
+.pbar{display:inline-block;width:80px;height:5px;border-radius:999px;background:var(--s2);
+  overflow:hidden;vertical-align:middle;flex:0 0 80px}
+.pbar>i{display:block;height:100%;background:var(--ok);border-radius:999px}
+
+/* 같은 종류가 여럿이면 상자를 여러 개 두지 않는다 — 한 덩이 안에 칸을 나눈다.
+   격자(gap:1px + 바탕선) 로 하면 홀수 개일 때 빈 칸이 회색 판으로 남는다(2026-09-16 실측). */
+.kpis{display:flex;flex-wrap:wrap;background:var(--s1);border:1px solid var(--line);
+  border-radius:var(--r);overflow:hidden;margin:8px 0 0;min-width:0}
+.kpi{flex:1 1 150px;min-width:0;padding:16px 12px;border-top:1px solid var(--line);
+  border-left:1px solid var(--line);margin:-1px 0 0 -1px}
+.kpi .k{font-size:10px;color:var(--ink3);font-weight:500;letter-spacing:.02em}
+.kpi .v{font-size:17px;font-weight:500;margin-top:2px;min-width:0;display:flex;align-items:center;gap:8px;
+  flex-wrap:wrap}
+.kpi .v small{font-size:11px;color:var(--ink3);font-weight:400}
+
+.cur{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;padding:16px;
+  border-top:1px solid var(--line);align-items:baseline;min-width:0}
+.cur:first-child{border-top:0}
+.cur .k{font-size:11px;font-weight:500;color:var(--ink3)}
+.cur .v{font-size:12px;color:var(--ink2);min-width:0;text-wrap:pretty}
+.cur .v b{color:var(--ink);font-weight:600}
+.kv{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px;margin:8px 0;min-width:0}
+.kv .k{font-size:11px;color:var(--ink3);font-weight:500}
+.kv .v{font-size:12px;color:var(--ink2);min-width:0;text-wrap:pretty}
+
+/* 사다리 — 9단을 순서대로. SVG 로 그리면 375px 에서 글자가 5px 로 줄어 읽히지 않는다. */
+.lad{margin:8px 0 0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--s1)}
+a.step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:start;
+  padding:16px 12px;border-top:1px solid var(--line);color:inherit;text-decoration:none}
+a.step:first-child{border-top:0}
+a.step:hover{background:var(--s2);text-decoration:none}
+a.step .n{font-size:12px;color:var(--ink3);position:relative;padding-top:1px}
+a.step:not(:last-child) .n::after{content:"";position:absolute;left:6px;top:20px;bottom:-30px;width:1px;
+  background:var(--line)}
+a.step .tx{min-width:0}
+a.step .tx b{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+a.step .tx em{display:block;font-style:normal;font-size:11px;color:var(--ink3);margin-top:2px;text-wrap:pretty}
+a.step .rt{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 auto}
+
+.sc{overflow-x:auto;margin:8px 0 0}
+svg.dg{display:block;width:620px;max-width:none;height:auto}
+svg.dg rect{fill:var(--s2);stroke:var(--line);stroke-width:1}
+svg.dg a.nd:hover rect{fill:var(--s1);stroke:var(--ink3)}
+svg.dg text.dl{fill:var(--ink);font:600 13px var(--font)}
+svg.dg text.dm{fill:var(--ink3);font:400 11px var(--font)}
+svg.dg .ln{stroke:var(--ink3);stroke-width:1;fill:none}
+svg.dg .ah{fill:var(--ink3)}
+ul.lf{margin:8px 0 0;padding-left:18px;color:var(--ink2);font-size:12px}
+ul.lf li{margin:4px 0}
+ul.lf em{font-style:normal;color:var(--ink3);font-size:11px}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0;min-width:0}
+a.chip{font-size:11px;color:var(--ink2);border:1px solid var(--line);border-radius:999px;padding:2px 8px;
+  background:var(--s1);white-space:nowrap}
+a.idl{color:var(--ink2);border-bottom:1px dotted var(--line)}
+
+details.grp{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);margin:8px 0 0;
+  overflow:hidden;min-width:0}
+details.grp>summary{display:flex;gap:8px;align-items:baseline;padding:16px 12px;cursor:pointer;
+  font-size:12px;color:var(--ink);list-style:none;min-width:0}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::before{content:"\203A";color:var(--ink3);display:inline-block;flex:0 0 auto;
+  transition:transform .14s ease-out}
+details.grp[open]>summary::before{transform:rotate(90deg)}
+details.grp>summary b{font-weight:600;flex:1 1 auto;min-width:0}
+details.grp>summary em{font-style:normal;font-size:11px;color:var(--ink3);flex:0 1 auto;min-width:0}
+.grpb{padding:0 12px 16px;min-width:0}
+
+article.rule{border-top:1px solid var(--line);padding:16px 0;min-width:0}
+article.rule:first-child{border-top:0}
+.rh{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;min-width:0}
+.rh .idk{font-size:12px;font-weight:600;color:var(--ink)}
+ul.done{margin:0;padding-left:18px;color:var(--ink2);font-size:12px}
+ul.done li{margin:8px 0}
+.cm{margin:8px 0 0;padding:8px;background:var(--s2);border-radius:var(--r-sm);min-width:0}
+.cm b{font-size:12px;color:var(--ink);font-weight:600}
+.fl{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:4px;min-width:0}
+
+.qbox{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 0}
+.qbox label{font-size:11px;color:var(--ink3)}
+input.q{flex:1 1 200px;min-width:0;font:inherit;font-size:12px;padding:5px 8px;color:var(--ink);
+  background:var(--s1);border:1px solid var(--line);border-radius:var(--r-sm)}
+.qn{font-size:11px;color:var(--ink3)}
+
+.tw{overflow-x:auto;min-width:0;margin:8px 0 0}
+table{width:100%;border-collapse:collapse;font-size:12px;min-width:0}
+th{text-align:left;font-weight:500;font-size:10px;color:var(--ink3);padding:8px;
+  border-bottom:1px solid var(--line);white-space:nowrap;background:var(--s2)}
+td{padding:8px;border-bottom:1px solid var(--line);color:var(--ink2);vertical-align:top;min-width:0;
+  text-wrap:pretty}
+td b{color:var(--ink);font-weight:600}
+tr:last-child td{border-bottom:0}
+tr:target td{background:var(--s2)}
+/* 항목 ID 는 끊지 않는다 — `ARCH-1` 이 두 줄로 갈리면 표가 읽히지 않는다(2026-09-16 실측). */
+.idk{white-space:nowrap}
+
+ul.pgs{list-style:none;padding:0;margin:8px 0 0}
+ul.pgs li{padding:16px 0;border-top:1px solid var(--line)}
+ul.pgs li:first-child{border-top:0}
+ul.pgs a{font-size:14px;font-weight:600}
+ul.pgs .pd{color:var(--ink2);font-size:12px;margin-top:2px;text-wrap:pretty}
+ul.pgs .pm{color:var(--ink3);font-size:11px;margin-top:2px}
+
+.empty{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:8px 0 0}
+.empty b{display:block;font-size:12px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.empty .k2{margin-top:2px}
+
+dialog.stage{border:1px solid var(--line);border-radius:var(--r);background:var(--s1);color:var(--ink);
+  padding:0;width:min(880px,calc(100vw - 32px));max-width:none;max-height:calc(100vh - 48px);overflow:hidden}
+dialog.stage::backdrop{background:rgba(0,0,0,.45)}
+.dlgh{display:flex;gap:8px;align-items:center;padding:16px;border-bottom:1px solid var(--line);
+  position:sticky;top:0;background:var(--s1);z-index:1}
+.dlgh b{flex:1 1 auto;min-width:0;font-size:13px;font-weight:600}
+.dlgh .x{flex:0 0 auto;font:inherit;font-size:16px;line-height:1;color:var(--ink2);background:var(--s1);
+  border:1px solid var(--line);border-radius:var(--r-sm);padding:2px 8px;cursor:pointer}
+.dlgb{padding:16px;overflow-y:auto;max-height:calc(100vh - 110px);min-width:0}
+nav.bc{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:11px;color:var(--ink3);
+  margin-bottom:8px;min-width:0}
+nav.bc a{color:var(--ink2);border-bottom:1px dotted var(--line)}
+nav.bc b{color:var(--ink);font-weight:600}
+
+@media (max-width:860px){
+  .main{padding:16px 12px 48px}
+  .cur,.kv{grid-template-columns:minmax(0,1fr);gap:2px}
+  /* 좁은 폭에서는 표를 라벨-값 목록으로. table 레이아웃 알고리즘을 완전히 벗어나야
+     thead 의 고유 폭이 상자 min-content 를 밀어올리지 않는다(2026-09-15 실측 571px). */
+  .tw,table,tbody,tr,td{display:block;width:auto;min-width:0;overflow-x:visible}
+  thead{display:none}
+  td{border-bottom:0;padding:2px 0}
+  td:first-child{padding-top:8px}
+  tr{border-bottom:1px solid var(--line);padding:8px 0}
+  tr:last-child{border-bottom:0}
+  td::before{content:attr(data-h);display:block;font-size:10px;color:var(--ink3);margin-top:4px}
+  a.step{grid-template-columns:24px minmax(0,1fr);gap:8px}
+  a.step .rt{grid-column:2;align-items:flex-start}
+  a.step:not(:last-child) .n::after{bottom:-24px}
+  .dlgb{padding:12px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body><header class="top"><div class="wrap"><h1>노무사 사무소 치유 업무 시스템 — 계획</h1><p class="sub">목표 정본 STRATEGY.md · 계획 PLAN.md · 커서 STATUS.md · 완료 CHANGELOG.md · 근거 docs/research — 다섯 장 전부 그 다섯 파일에서 생성된다</p><nav class="pg"><a href="sosanggonginplan.html">표지</a><a href="sosanggonginplan-bigpicture.html">큰 그림</a><a href="sosanggonginplan-bigpicture2.html">큰 그림 2</a><a href="sosanggonginplan-strategy.html">전략</a><a href="sosanggonginplan-plan.html" class="here">계획</a><a href="sosanggonginplan-code.html">코드 지도</a><a href="sosanggonginplan-code2.html">코드 지도 2</a><span class="sep"></span><button id="xall" type="button" data-o="1">전체 접기</button></nav></div></header><main class="wrap"><section id="s5"><div class="eyebrow">절 5</div><h2>계획 — 슬라이스·열린 항목·결정 대기</h2><p class="lead">진행률 <b class="num">5/10</b> (완료 행 ÷ 전체 행) <span class="pbar"><i style="width:50%"></i></span> · 열린 항목 <b class="num">44</b>건 · 결정 대기 <b class="num">4</b>건. 항목마다 앵커가 있어 다른 장에서 바로 걸린다.</p><details class="grp" id="grp-slice" open><summary><b>슬라이스 — 어느 단계가 진행 중인가</b><em>10행</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>#<th>슬라이스<th>상태<th>내용<th>승인·전제</tr></thead><tbody><tr id="id-P0"><td data-h="#">P0<td data-h="슬라이스">시제품(<code>운영/</code>)<td data-h="상태"><span class="st st-done"><i class="dot done"></i>완료·폐기</span><td data-h="내용">단일 HTML 대시보드 403KB. <b>회귀 테스트 기준으로만 남긴다</b>(설계:53)<td data-h="승인·전제">—<tr id="id-P1"><td data-h="#">P1<td data-h="슬라이스">로컬 설치본 0.6.x<td data-h="상태"><span class="st st-done"><i class="dot done"></i>완료</span><td data-h="내용">PostgreSQL·Fastify 제거, 포트 미사용 검증, 아카이브 149,008건 1초 검색<td data-h="승인·전제">2026-08-27<tr id="id-P2"><td data-h="#">P2<td data-h="슬라이스">사무소 요청 12건 반영 → 0.7.3<td data-h="상태"><span class="st st-done"><i class="dot done"></i>완료</span><td data-h="내용">값 소실 버그·상태 자유 변경·유입 경로·일정 반복·서식 6종<td data-h="승인·전제">대표 요청 2026-09-05<tr id="id-P3"><td data-h="#">P3<td data-h="슬라이스">서버 도구 + 계정·기기·VPN<td data-h="상태"><span class="st st-done"><i class="dot done"></i>완료(도구만)</span><td data-h="내용">install/run/backup/verify 4종, sandbox 7 통과, <code>test:server</code> 623 통과. <b>서버 PC 실설치는 대기</b><td data-h="승인·전제">2026-09-02~03<tr id="id-P4"><td data-h="#">P4<td data-h="슬라이스">AI·마케팅 엔진 → 0.7.9<td data-h="상태"><span class="st st-done"><i class="dot done"></i>완료</span><td data-h="내용">Claude Code 로그인·AI 탭·MCP 3종·엔진 51모듈·새벽 자동수집<td data-h="승인·전제">2026-09-09~13<tr id="id-P5"><td data-h="#">P5<td data-h="슬라이스"><b>화면 재배치 + 마케팅 재구성</b><td data-h="상태"><span class="st st-warn"><i class="dot warn"></i>진행 중</span><td data-h="내용">2026-09-15 커밋 8건. 잔여 = <a class="idl" href="sosanggonginplan-plan.html#id-SCR-1">SCR-1</a>~6 · <a class="idl" href="sosanggonginplan-plan.html#id-MKT-1">MKT-1</a>~12<td data-h="승인·전제">—<tr id="id-P6"><td data-h="#">P6<td data-h="슬라이스"><b>서버 전환(1·3단계)</b><td data-h="상태"><span class="st st-open"><i class="dot open"></i>열림</span><td data-h="내용">서버 PC 실설치 → 업무 데이터 이관<td data-h="승인·전제"><a class="idl" href="sosanggonginplan-plan.html#id-OWN-1">OWN-1</a>·<a class="idl" href="sosanggonginplan-plan.html#id-OWN-2">OWN-2</a> 판정 후<tr id="id-P7"><td data-h="#">P7<td data-h="슬라이스"><b>아카이브 분리(0단계)</b><td data-h="상태"><span class="st st-open"><i class="dot open"></i>열림</span><td data-h="내용">설치파일 835MB 해소 — <b>5·7단계의 전제</b>(설계:750)<td data-h="승인·전제">—<tr id="id-P8"><td data-h="#">P8<td data-h="슬라이스">인계 3~5단계<td data-h="상태"><span class="st st-open"><i class="dot open"></i>열림</span><td data-h="내용">시연 → 테스트 → 전달<td data-h="승인·전제">일정 확정 후<tr id="id-P9"><td data-h="#">P9<td data-h="슬라이스">공모전 제출<td data-h="상태"><span class="st st-warn"><i class="dot warn"></i>진행 중</span><td data-h="내용">2026-09-20 2차 · 2026-10-18 최종<td data-h="승인·전제">기한 고정</tbody></table></div></div></details><details class="grp" id="grp-bp"><summary><b>큰 계획 — 무엇을 만들면 끝인가</b><em>9개</em></summary><div class="grpb"><div class="prose"><p>이 저장소에는 <b>별개 산출물 3트랙</b>이 있다. 각자 "끝"이 다르다.</p><h5>트랙 A — 치유 업무 시스템 (주된 것)</h5><blockquote><p><b>노무사 사무소 치유의 24시간 데스크탑 1대가 서버가 되어, 노무사님과 직원 3~5명이 사무실 안팎(VPN)에서 같은 서버에 붙어 실제 문의 1건이 접수→착수→기한→처분→아카이브 카드까지 한 바퀴 흐르고, 매일 백업이 떨어지며 복구 시험 1회가 성공하고, 인계 문서가 사무소에 넘어간 상태. AI 를 꺼도 전 기능이 동작한다.</b></p></blockquote><blockquote><p>판정식 4개(원문 그대로): ① 위 단계의 완료 조건이 전부 자동 검증으로 통과 ② 실제 문의 1건이 접수→착수→기한→처분→카드까지 흐름 ③ 복구 시험 1회 성공 ④ 사무소 인계 문서 존재.</p></blockquote><blockquote><p>근거: <code>프로그램 구현 노트/정식 버전 설계.md</code>:957-959 (9단계 완료조건) · :27,31-33.</p></blockquote><h5>트랙 B — AIM 공모전 (기한 고정)</h5><blockquote><p><b>2026-10-18 10:00</b> 까지 최종 보고서·요약본·PPT·발표 영상 4종과 3차 방문·멘토링 보고서가 Drive 업로드 + 노션 <code>제출 완료</code> 기입된 상태. 중간 기한 = <b>2026-09-20 10:00</b> 2차 현장방문·멘토링 보고서.</p></blockquote><blockquote><p>근거: <code>flow/aim/plan.md</code>:5,17,296-327 · <code>docs/03_일정_제출물_체크리스트.md</code>:24-32.</p></blockquote><h5>트랙 C — 프로그램 인계 (공모전과 별도)</h5><blockquote><p>시연 → 테스트 → 설치판·읽어주세요·엑셀 이관 전달까지 끝난 상태. 현재 <b>1(자료)·2(계획) 완료, 3(시연)부터 미착수</b>.</p></blockquote><blockquote><p>근거: <code>docs/17_프로그램_인계계획.md</code>:27,231-236.</p></blockquote></div><div class="tw"><table class="t"><thead><tr><th>ID<th>목표<th>완성 기준<th>관련 항목</tr></thead><tbody><tr id="id-BP-1"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-1">BP-1</a><td data-h="목표"><b>아카이브가 앱과 분리되고 품질이 채워진다</b><td data-h="완성 기준">서버 고정 폴더에서 149,008건이 1초 검색 · 앱 재설치와 무관 · 품질 8/8<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-ARCH-1">ARCH-1</a>~4<tr id="id-BP-2"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-2">BP-2</a><td data-h="목표"><b>서버 1대 + 클라이언트</b> — 각자 PC 금고에서 벗어난다<td data-h="완성 기준">재부팅 자동 기동 · 직원 PC 접속 · 복구 1회 성공 · 직접 노출 포트 0 · 미등록 기기 거부<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-SRV-1">SRV-1</a>~3<tr id="id-BP-3"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-3">BP-3</a><td data-h="목표"><b>업무 데이터가 서버로 이관된다</b><td data-h="완성 기준">동시 수정 둘 다 보존 · 이벤트 삭제 DB 거부 · 비담당 RLS 차단 · 0.7.3 자료 유실 0<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-SRV-4">SRV-4</a> · <a class="idl" href="sosanggonginplan-plan.html#id-SRV-5">SRV-5</a><tr id="id-BP-4"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-4">BP-4</a><td data-h="목표"><b>화면이 HTTP API 위에 선다</b><td data-h="완성 기준">모든 데이터 호출이 HTTP · 끊기면 "저장했습니다" 안 뜸 · 키보드만으로 핵심 흐름<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-SCR-1">SCR-1</a>~6<tr id="id-BP-5"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-5">BP-5</a><td data-h="목표"><b>마케팅이 성과 고리를 닫는다</b><td data-h="완성 기준">키워드→문의→착수가 같은 ID 로 이어지고 배분 근거가 실측값<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-MKT-1">MKT-1</a>~12<tr id="id-BP-6"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-6">BP-6</a><td data-h="목표"><b>AI 를 꺼도 전부 동작한다</b><td data-h="완성 기준">밤 배치 브리핑 · 모든 주장에 출처 · 실명 질문 미송신 · 미검수 카드 제외<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-OPS-1">OPS-1</a><tr id="id-BP-7"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-7">BP-7</a><td data-h="목표"><b>백업·감사·파기가 돈다</b><td data-h="완성 기준">일 백업 · 월 복구시험 기록 · 감사 체인 검증 · 대량 반출 경보 실작동<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-OPS-2">OPS-2</a>~4<tr id="id-BP-8"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-8">BP-8</a><td data-h="목표"><b>실사용 전환 + 인계 완료</b><td data-h="완성 기준">트랙 A 판정식 4개 + 트랙 C 3~5단계<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-HAND-1">HAND-1</a>~3<tr id="id-BP-9"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-BP-9">BP-9</a><td data-h="목표"><b>공모전 제출 완료</b><td data-h="완성 기준">2026-09-20 2차 보고서 · 2026-10-18 최종 4종<td data-h="관련 항목"><a class="idl" href="sosanggonginplan-plan.html#id-AIM-1">AIM-1</a>~4</tbody></table></div></div></details><details class="grp" id="grp-plan-2" open><summary><b>ARCH — 아카이브 (0 · 0.5 · 5단계)</b><em>4건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>출처</tr></thead><tbody><tr id="id-ARCH-1"><td data-h="ID"><span class="idk num">ARCH-1</span><td data-h="항목"><b>설치파일에서 아카이브 분리</b> — 현 설치본 <code>835,397,620 B</code>(2026-09-12)는 설계:756 "하지 않음: 설치 파일에 동봉"과 정면 충돌. <b>0.5단계는 5·7단계의 전제</b><td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:750,756 · <code>docs/24</code>:45,73<tr id="id-ARCH-2"><td data-h="ID"><span class="idk num">ARCH-2</span><td data-h="항목">원문에 있는데 못 뽑은 직종·근속 약 1.1만 건 채우기<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:771<tr id="id-ARCH-3"><td data-h="ID"><span class="idk num">ARCH-3</span><td data-h="항목">4축 검색 요약(<code>용접공·15년·어깨·근골격계</code>)과 「N건 제외」 표시<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:772-773<tr id="id-ARCH-4"><td data-h="ID"><span class="idk num">ARCH-4</span><td data-h="항목">아카이브 화면(1초 검색·공공/자체 층 분리·목록만 수집분이 원문처럼 보이지 않기)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:936-939 · <code>docs/24</code>:60</tbody></table></div></div></details><details class="grp" id="grp-plan-3" open><summary><b>SRV — 서버 · 계정 · 이관 (1~3단계)</b><em>5건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>출처</tr></thead><tbody><tr id="id-SRV-1"><td data-h="ID"><span class="idk num">SRV-1</span><td data-h="항목"><b>서버 PC 실설치</b> + 재부팅 자동시작 확인 + 공유기 대역 축소 + <code>chiyu_demo</code>→<code>chiyu</code>. 현재 판정 = "도구 완성 · 서버 PC 설치 대기"<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:775,816-818<tr id="id-SRV-2"><td data-h="ID"><span class="idk num">SRV-2</span><td data-h="항목">VPN 제품 선정 (대표님 결정)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:859,1006<tr id="id-SRV-3"><td data-h="ID"><span class="idk num">SRV-3</span><td data-h="항목"><code>marketing-flow</code> 검사 5회 중 1회 흔들림 원인 미확정<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:861 · <code>docs/24</code>:57<tr id="id-SRV-4"><td data-h="ID"><span class="idk num">SRV-4</span><td data-h="항목"><b>업무 데이터 이관</b> — 이벤트 로그·RLS·현재상태 재생성·0.7.3 자료 유실 0<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:863-867<tr id="id-SRV-5"><td data-h="ID"><span class="idk num">SRV-5</span><td data-h="항목">서버판 <code>buildCaseCriteria</code> 가 읽는 <code>assessment.*</code> 입력 화면이 삭제됨 — 이관 때 정리<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/26</code>:653</tbody></table></div></div></details><details class="grp" id="grp-plan-4" open><summary><b>SCR — 화면 (4단계)</b><em>6건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>출처</tr></thead><tbody><tr id="id-SCR-1"><td data-h="ID"><span class="idk num">SCR-1</span><td data-h="항목">화면별 다듬기 · 결과 1건일 때 남는 공간 · 죽은 CSS 클래스 166개 정리<td data-h="상태"><span class="st st-warn"><i class="dot warn"></i>in_progress</span><td data-h="출처">설계:932-934<tr id="id-SCR-2"><td data-h="ID"><span class="idk num">SCR-2</span><td data-h="항목">화면에 닿지 않는 컴포넌트 <b>9개</b> 되살리기/삭제 결정 (<code>ArchivePage</code>·<code>LeadsAnalytics</code>·<code>RevenueAnalytics</code>·<code>SecurityCenter</code> 등, 정의만 존재)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/26</code>:651 · 실측<tr id="id-SCR-3"><td data-h="ID"><span class="idk num">SCR-3</span><td data-h="항목">단계별 필요 업무·일정 매달기 + 광고비→착수 연결 — <b>코드는 <code>stash@{0}</code> 에, 문서는 <code>치유대시보드/07_사건상세/단계별_할일_초안.md</code> 에</b> 갈라져 있다<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/26</code>:628-629 · 실측<tr id="id-SCR-4"><td data-h="ID"><span class="idk num">SCR-4</span><td data-h="항목">착수 전환 세 확인(계약·개인정보·민감정보) 체크박스 부재 — 화면/문서 일치 판단<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>치유대시보드/README.md</code>:100<tr id="id-SCR-5"><td data-h="ID"><span class="idk num">SCR-5</span><td data-h="항목">입력 중 <code>Ctrl+1~9</code> 단축키 가로채기 가드 부재<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:96<tr id="id-SCR-6"><td data-h="ID"><span class="idk num">SCR-6</span><td data-h="항목">뇌심혈관(<code>cva</code>)·정신질환(<code>mh</code>) 전용 질병 양식 2종 — 라벨은 8종인데 양식은 <b>6종</b>(acc·ca·copd·hl·msk·pneu)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/26</code>:631 · 실측 <code>packages/case-forms/src/index.cjs</code></tbody></table></div></div></details><details class="grp" id="grp-plan-5" open><summary><b>MKT — 마케팅 (6단계 · `docs/33` P0~P2)</b><em>12건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>출처</tr></thead><tbody><tr id="id-MKT-1"><td data-h="ID"><span class="idk num">MKT-1</span><td data-h="항목"><b>문의에 <code>유입검색어·캠페인코드·계약금액</code> 추가</b> — 성과 고리를 닫는 유일한 열쇠 (P0)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/33</code>:81<tr id="id-MKT-2"><td data-h="ID"><span class="idk num">MKT-2</span><td data-h="항목">광고비 정규식 파싱 → 엔진 구조화 <code>{spend, demo}</code> 필드 (P0)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:49,82<tr id="id-MKT-3"><td data-h="ID"><span class="idk num">MKT-3</span><td data-h="항목"><b>마이그레이션 정합</b> — <code>place_weekly</code>·<code>channel_results</code>·<code>ga4_cache</code> SSOT 한 줄 고정. 실측: <code>place_weekly</code> 가 <code>db/migrations/</code> 24개 파일에 <b>0건</b>, SQLite 금고에만 7건 → <a class="idl" href="sosanggonginplan-plan.html#id-SRV-4">SRV-4</a> 선행 항목 (P0)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:48,83 · 실측<tr id="id-MKT-4"><td data-h="ID"><span class="idk num">MKT-4</span><td data-h="항목">마케팅 서버 이관 — 직원 PC 에 파이썬 없이 화면이 열림 · 네이버 키 서버 1곳 · 키워드→문의→착수 같은 ID<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:941-944 · <code>docs/24</code>:61<tr id="id-MKT-5"><td data-h="ID"><span class="idk num">MKT-5</span><td data-h="항목"><code>marketing-flow.test.ts</code> 신 스펙 갱신 — 현재 구 배너·watch 기준이라 현행 회귀 0 (P1)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/33</code>:47,98 · 실측<tr id="id-MKT-6"><td data-h="ID"><span class="idk num">MKT-6</span><td data-h="항목">최적배분 표에 <code>aLow~aHigh·n·bFitted·dataQuality</code> 노출, 점 0~2개 사전값 배지 (P1)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:88<tr id="id-MKT-7"><td data-h="ID"><span class="idk num">MKT-7</span><td data-h="항목">가림값 정렬 · <code>channel_counts</code> C5 폴백 단위테스트 (P1)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:89<tr id="id-MKT-8"><td data-h="ID"><span class="idk num">MKT-8</span><td data-h="항목">지식iN 429/403 대비 간격 2배 · Exa 24h 캐시 히트율 기록 (P1)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:90<tr id="id-MKT-9"><td data-h="ID"><span class="idk num">MKT-9</span><td data-h="항목">GA4 <code>ga4.json.enc</code> 최소권한·회전 + <code>subjectToThresholding</code> 우선 표시 (P2)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:96<tr id="id-MKT-10"><td data-h="ID"><span class="idk num">MKT-10</span><td data-h="항목">지식iN 초안 생성 <b>로그인 상태 실호출 1건 실측</b><td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/32</code>:83<tr id="id-MKT-11"><td data-h="ID"><span class="idk num">MKT-11</span><td data-h="항목">매체 반응 <code>b=0.65</code>·매체 사전값·획득비 목표가 <b>가정값</b> — 3개월 누적 후 실측 대체<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/26</code>:639,649<tr id="id-MKT-12"><td data-h="ID"><span class="idk num">MKT-12</span><td data-h="항목">광고 성과가 미리보기(데모) 값 — 사무소 검색광고 열쇠로 첫 <code>perf</code> 수집 필요<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:647-648</tbody></table></div></div></details><details class="grp" id="grp-plan-6" open><summary><b>OPS — AI · 백업 · 보안 · 성능 (7 · 8단계)</b><em>4건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>출처</tr></thead><tbody><tr id="id-OPS-1"><td data-h="ID"><span class="idk num">OPS-1</span><td data-h="항목"><b>AI 통로</b> — 밤 배치 브리핑 · 모든 주장에 출처 · 실명 질문 미송신(시험 문장 확인) · 미검수 카드 제외 · <b>AI 꺼도 전부 동작</b><td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:946-950<tr id="id-OPS-2"><td data-h="ID"><span class="idk num">OPS-2</span><td data-h="항목">백업·감사·파기 — 일 백업 · 월 복구시험 기록 · 감사 체인 검증 · 월간 리포트 자동 · 대량 반출 경보 실작동<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:952-954<tr id="id-OPS-3"><td data-h="ID"><span class="idk num">OPS-3</span><td data-h="항목">운영자 열쇠 내보내기·가져오기 화면 부재 (통로만 있음)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/26</code>:652<tr id="id-OPS-4"><td data-h="ID"><span class="idk num">OPS-4</span><td data-h="항목">첫 진입 20~24s — <code>warm_console_cache</code> 상시화 / 엔진 기동을 앱 시작으로 앞당기기<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/33</code>:97 · <code>docs/26</code>:641</tbody></table></div></div></details><details class="grp" id="grp-plan-7" open><summary><b>BUILD — 배포 · 문서 · 검증</b><em>6건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>출처</tr></thead><tbody><tr id="id-BUILD-1"><td data-h="ID"><span class="idk num">BUILD-1</span><td data-h="항목"><b>미커밋 정리 후 커밋 — exe(2026-09-12)와 코드(09-15 커밋 8건 + 미커밋 95줄)가 어긋나 있다.</b> 배포 전 필수 게이트<td data-h="상태"><span class="st st-warn"><i class="dot warn"></i>in_progress</span><td data-h="출처"><code>docs/24</code>:46,71 · 실측 <code>git status</code> 95줄<tr id="id-BUILD-2"><td data-h="ID"><span class="idk num">BUILD-2</span><td data-h="항목"><code>product/README.md</code> 검증기록이 <b>0.6.2 에 멈춤</b> — 실물은 <code>0.7.9-local</code><td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/24</code>:47,72<tr id="id-BUILD-3"><td data-h="ID"><span class="idk num">BUILD-3</span><td data-h="항목">HWP 를 한글 프로그램으로 열어 본 확인 없음<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/26</code>:645<tr id="id-BUILD-4"><td data-h="ID"><span class="idk num">BUILD-4</span><td data-h="항목">구 <code>운영/수집기</code>·<code>치유_대시보드.html</code> vs <code>product/</code> 51모듈 공존 정리<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/33</code>:94<tr id="id-BUILD-5"><td data-h="ID"><span class="idk num">BUILD-5</span><td data-h="항목">법 조문번호 대외 전 국가법령정보센터 대조 체크리스트화<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">〃:95<tr id="id-BUILD-6"><td data-h="ID"><span class="idk num">BUILD-6</span><td data-h="항목"><code>치유대시보드/README.md</code> §0-a 가 "설치본이 새 UI 로 바뀌었다"고 단정하나 <b>실측 반증</b> — <code>src/renderer/main.tsx</code>:3 은 <code>./App.js</code>(IPC 직결)를 부르고 <code>ui/</code>·<code>legacy/</code> 디렉터리가 없다(2026-09-11 되돌림)<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">실측</tbody></table></div></div></details><details class="grp" id="grp-plan-8" open><summary><b>HAND — 인계 (트랙 C)</b><em>3건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>출처</tr></thead><tbody><tr id="id-HAND-1"><td data-h="ID"><span class="idk num">HAND-1</span><td data-h="항목">인계 3단계(예시 시연) <b>일정 확정</b> → 4 테스트 → 5 전달<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처"><code>docs/17</code>:231-236 · <code>docs/03</code>:70-72<tr id="id-HAND-2"><td data-h="ID"><span class="idk num">HAND-2</span><td data-h="항목">실사용 전환 — 전 단계 자동검증 통과 · 실제 문의 1건 전주기 · 복구 1회 · 인계 문서<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:957-959<tr id="id-HAND-3"><td data-h="ID"><span class="idk num">HAND-3</span><td data-h="항목">모바일 조회 PWA — 실명·주민번호 미노출<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="출처">설계:961-963</tbody></table></div></div></details><details class="grp" id="grp-plan-9" open><summary><b>AIM — 공모전 (트랙 B · 기한 고정)</b><em>4건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>상태<th>기한<th>출처</tr></thead><tbody><tr id="id-AIM-1"><td data-h="ID"><span class="idk num">AIM-1</span><td data-h="항목">2차 현장방문 · 멘토링 보고서<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="기한"><b>2026-09-20 10:00</b><td data-h="출처"><code>docs/03</code>:24-25 · <code>flow/aim/plan.md</code>:250-256<tr id="id-AIM-2"><td data-h="ID"><span class="idk num">AIM-2</span><td data-h="항목">최종 보고서·요약본·PPT·발표 영상 4종 + 3차 방문·멘토링<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="기한"><b>2026-10-18 10:00</b> (내부 10-16)<td data-h="출처"><code>flow/aim/plan.md</code>:296-327<tr id="id-AIM-3"><td data-h="ID"><span class="idk num">AIM-3</span><td data-h="항목">Task 0~8 체크박스 <b>48개 전부 미체크</b>인데 중간보고서 원고·교육 결과 보고서 실물은 존재 → <b>파일 실물로 재판정 후 열린 것만 남기기</b><td data-h="상태"><span class="st st-warn"><i class="dot warn"></i>in_progress</span><td data-h="기한">—<td data-h="출처"><code>flow/aim/plan.md</code> 실측<tr id="id-AIM-4"><td data-h="ID"><span class="idk num">AIM-4</span><td data-h="항목">미확인 외부 입력 — 실제 팀 명단·방문 확정일·멘토링 일정·설문 링크·6~12주 데이터 범위<td data-h="상태"><span class="st st-open"><i class="dot open"></i>open</span><td data-h="기한">—<td data-h="출처">〃:334</tbody></table></div></div></details><details class="grp" id="grp-track-3" open><summary><b>트랙 B — 공모전 (기한 고정)</b><em>12건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>#<th>제출물<th>기한<th>판정 조건<th>지금<th>근거</tr></thead><tbody><tr><td data-h="#">B-1<td data-h="제출물">2차 현장방문 보고서<td data-h="기한">2026-09-20 10:00<td data-h="판정 조건">PDF로 변환해 팀 드라이브에 올리고 노션 표에 제출 완료가 기입된다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:24 · <code>flow/aim/plan.md</code>:250-252<tr><td data-h="#">B-2<td data-h="제출물">2차 멘토링 보고서<td data-h="기한">2026-09-20 10:00<td data-h="판정 조건">멘토 검토와 반영사항이 기록되고 PDF로 업로드된다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:25 · <code>flow/aim/plan.md</code>:254-256<tr><td data-h="#">B-3<td data-h="제출물">3차 현장방문 보고서<td data-h="기한">2026-10-18 10:00<td data-h="판정 조건">최종 성과와 월간 운영 절차를 사무소에 설명하고 수정 요청·최종 승인 범위가 기록된다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:26 · <code>flow/aim/plan.md</code>:288-290<tr><td data-h="#">B-4<td data-h="제출물">3차 멘토링 보고서<td data-h="기한">2026-10-18 10:00<td data-h="판정 조건">최종 보고서·요약본·발표 구조를 멘토에게 검토받고 반영 결과가 기록된다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:27 · <code>flow/aim/plan.md</code>:292-294<tr><td data-h="#">B-5<td data-h="제출물">최종 보고서<td data-h="기한">2026-10-18 10:00<td data-h="판정 조건">결론을 앞에 두고, 모든 수치가 같은 기간·정의·원본을 쓰며, 반론과 한계가 함께 적힌다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:28 · <code>flow/aim/plan.md</code>:309-319<tr><td data-h="#">B-6<td data-h="제출물">최종 분석 보고서 요약본<td data-h="기한">2026-10-18 10:00<td data-h="판정 조건">요약본의 모든 수치와 결론이 본 보고서와 근거표에 존재한다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:29 · <code>flow/aim/plan.md</code>:242-244<tr><td data-h="#">B-7<td data-h="제출물">발표 PPT<td data-h="기한">2026-10-18 10:00<td data-h="판정 조건">수치가 보고서·요약본과 전수 대조된다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:31 · <code>flow/aim/plan.md</code>:313-315<tr><td data-h="#">B-8<td data-h="제출물">최종 발표 영상<td data-h="기한">2026-10-18 10:00<td data-h="판정 조건">음성·자막·전환·개인정보 노출·재생 시간을 처음부터 끝까지 확인한다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:30 · <code>flow/aim/plan.md</code>:321-323<tr><td data-h="#">B-9<td data-h="제출물">개인별 최종 사업 설문<td data-h="기한">2026-10-18 10:00<td data-h="판정 조건">팀 명단 전원이 기한 전에 응답한다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:32 · <code>flow/aim/plan.md</code>:327<tr><td data-h="#">B-10<td data-h="제출물">내부 마감 — 최종 내용 확정<td data-h="기한">2026-10-14<td data-h="판정 조건">보고서·요약본·PPT의 내용이 확정된다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:59<tr><td data-h="#">B-11<td data-h="제출물">내부 마감 — 검수·업로드<td data-h="기한">2026-10-16<td data-h="판정 조건">영상 포함 최종 파일 검수와 업로드가 끝나고 파일을 열어 재생·표시를 확인한다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:60 · <code>flow/aim/plan.md</code>:327<tr><td data-h="#">B-12<td data-h="제출물">제출 규칙<td data-h="기한">각 마감<td data-h="판정 조건">모든 파일을 PDF로 변환해 팀 드라이브에 올리고 노션에 제출 완료를 기입해야 제출로 인정된다. 마감 후 수정하면 지각 처리된다<td data-h="지금"><span class="st st-unk"><i class="dot unk"></i>미확인</span><td data-h="근거"><code>docs/03_일정_제출물_체크리스트.md</code>:40-44 · <code>flow/aim/plan.md</code>:15-16</tbody></table></div></div></details><details class="grp" id="grp-track-4" open><summary><b>트랙 C — 인계</b><em>5건</em></summary><div class="grpb"><div class="tw"><table class="t"><thead><tr><th>#<th>단계<th>판정 조건<th>지금<th>근거</tr></thead><tbody><tr><td data-h="#">C-1<td data-h="단계">필요 자료 확보<td data-h="판정 조건">시연에 쓸 자료가 모두 있고, 빠진 것이 무엇인지 기록돼 있다<td data-h="지금"><span class="st st-done"><i class="dot done"></i>목표대로</span><td data-h="근거"><code>docs/17_프로그램_인계계획.md</code>:233 · <code>docs/03_일정_제출물_체크리스트.md</code>:68<tr><td data-h="#">C-2<td data-h="단계">계획 확정<td data-h="판정 조건">시연본과 전달본의 범위, 넣지 않는 것이 문서로 고정된다<td data-h="지금"><span class="st st-done"><i class="dot done"></i>목표대로</span><td data-h="근거"><code>docs/17_프로그램_인계계획.md</code>:234,76-113<tr><td data-h="#">C-3<td data-h="단계">예시 시연<td data-h="판정 조건">사무소 앞에서 한 상담이 접수부터 가리기·분석 사본·백업까지 끝까지 흐르고, 시연에서 확인할 결정 네 가지의 답을 받아 적는다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/17_프로그램_인계계획.md</code>:235,84-92,144-149<tr><td data-h="#">C-4<td data-h="단계">테스트<td data-h="판정 조건">시연에서 나온 구멍만 고치고, 가명 사본으로 가져오기·가리기·백업을 검수하며, 빈 컴퓨터에 설치가 한 번 성공한다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/17_프로그램_인계계획.md</code>:236,153-194<tr><td data-h="#">C-5<td data-h="단계">전달<td data-h="판정 조건">설치판과 읽어주세요를 넘기고, 엑셀 사본을 건수 대조하며 가져오고, 백업 주기를 합의하고, 매일 문의 한 건을 접수하는 습관 한 가지를 남긴다<td data-h="지금"><span class="st st-open"><i class="dot open"></i>없음</span><td data-h="근거"><code>docs/17_프로그램_인계계획.md</code>:237,200-218</tbody></table></div></div></details><details class="grp" id="grp-wait" open><summary><b>결정 대기 — 대표님</b><em>24건</em></summary><div class="grpb"><h4>OWN — 대표님 결정 대기</h4><div class="tw"><table class="t"><thead><tr><th>ID<th>항목<th>내용</tr></thead><tbody><tr id="id-OWN-1"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-OWN-1">OWN-1</a><td data-h="항목"><b>설계 §1002-1010 결정 7건</b><td data-h="내용">디스크 용량 · LLM 위치 · VPN 제품 · 역할 구분 · B층 열쇠 보관 · 이관 범위 · 전환일. 이 7건이 안 정해지면 1·3단계(서버·이관)를 착수할 수 없다.<tr id="id-OWN-2"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-OWN-2">OWN-2</a><td data-h="항목"><b>화면 시안 전 P0 결정 8건</b><td data-h="내용">1인/다중 사용자 · AI 자료 경계 · 승인 정책 · 홈 핵심 판단 등 (<code>치유대시보드/README.md</code>:37-49).<tr id="id-OWN-3"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-OWN-3">OWN-3</a><td data-h="항목"><b><a class="idl" href="sosanggonginplan-plan.html#id-ARCH-1">ARCH-1</a> 처리 방식</b><td data-h="내용">835MB 설치본을 언제·어떻게 쪼갤지. 0.5단계가 5·7단계의 전제라 이게 막히면 아카이브 화면·AI 통로가 함께 막힌다.<tr id="id-OWN-4"><td data-h="ID"><a class="idl" href="sosanggonginplan-plan.html#id-OWN-4">OWN-4</a><td data-h="항목"><b>트랙 우선순위</b><td data-h="내용">공모전(10-18 고정)과 제품 서버 전환이 같은 기간에 겹친다. 어느 쪽에 인력을 먼저 둘지.</tbody></table></div><h4>목표 정본 §0-3 — 절이 막혀 있는 쟁점</h4><div class="tw"><table class="t"><thead><tr><th>#<th>쟁점<th>선택지<th>권장<th>영향 절<th>근거</tr></thead><tbody><tr><td data-h="#">D-01<td data-h="쟁점">24시간 데스크탑의 여유 디스크 용량 — 아카이브 4.3GB 위에 백업이 계속 쌓인다<td data-h="선택지">① 내장 디스크만 ② 내장 + 외장 백업 디스크 ③ 외장 2대(로컬 + 오프사이트)<td data-h="권장">③ — 백업 규칙이 사본 3·매체 2·오프사이트 1을 요구하므로 외장 1대로는 규칙이 성립하지 않는다<td data-h="영향 절">§2-1 · §2-7<td data-h="근거"><code>프로그램 구현 노트/정식 버전 설계.md</code>:1004,812 · <code>프로그램 구현 노트/DB아카이브 구축 방식</code>:644-656<tr><td data-h="#">D-02<td data-h="쟁점">AI 모델을 어디서 돌릴 것인가<td data-h="선택지">① 그 데스크탑 로컬 ② 클라우드 ③ 병행<td data-h="권장">① — 실측으로 남는 일은 문장 다듬기와 아침 브리핑뿐이라 소형 모델로 충분하고, 로컬이면 송신 게이트를 통과할 일 자체가 줄어든다<td data-h="영향 절">§2-6<td data-h="근거"><code>프로그램 구현 노트/정식 버전 설계.md</code>:1005,664-675<tr><td data-h="#">D-03<td data-h="쟁점">VPN 제품 선정<td data-h="선택지">① 공유기 내장 ② 별도 상용 제품 ③ 자체 구축<td data-h="권장">②·③ 중 사무소가 운영할 수 있는 쪽 — 코드는 접속 대역만 보므로 제품에 매이지 않는다. 대표님이 고르지 않으면 2단이 열리지 않는다<td data-h="영향 절">§2-2<td data-h="근거"><code>프로그램 구현 노트/정식 버전 설계.md</code>:1006,859<tr><td data-h="#">D-04<td data-h="쟁점">직원 역할 구분과 비담당 사건 열람 사유 목록<td data-h="선택지">① 노무사님/직원 2역 ② 노무사님/담당 노무사/사무직원 3역 ③ 외부 회계까지 4역<td data-h="권장">② — 원 설계의 권한 매트릭스가 세 역할을 전제로 쓰여 있고, 사유 입력 목록이 없으면 비담당 열람이 사실상 차단되거나 무제한이 된다<td data-h="영향 절">§2-2 · §2-3<td data-h="근거"><code>프로그램 구현 노트/정식 버전 설계.md</code>:1007,697-703 · <code>프로그램 구현 노트/DB아카이브 구축 방식</code>:367-378<tr><td data-h="#">D-05<td data-h="쟁점">고민감 봉투 열쇠 보관 방식과 복구 조각 보관자<td data-h="선택지">① 운영자 PC 보관 ② USB 토큰 ③ 토큰 + 조각 분산 보관<td data-h="권장">③ — 열쇠 분실 시 고민감 자료 전량이 영구히 안 열리는 위험이 이미 등록돼 있고, 운영자가 2명이라 조각 분산이 성립한다<td data-h="영향 절">§2-3 · §2-7<td data-h="근거"><code>프로그램 구현 노트/정식 버전 설계.md</code>:1008,988,15<tr><td data-h="#">D-06<td data-h="쟁점">기존 자료·엑셀의 이관 범위<td data-h="선택지">① 현행 업무 자료 전량 ② 진행 중 사건만 ③ 엑셀 7탭까지 포함<td data-h="권장">③ — 엑셀이 사무소의 실제 원장이고 열 매칭이 이미 정리돼 있다. 다만 분석에 필요한 칸(직력·상병명·불승인 코드)이 비어 있어 이관 후 채우는 절차가 함께 필요하다<td data-h="영향 절">§2-3<td data-h="근거"><code>프로그램 구현 노트/정식 버전 설계.md</code>:1009 · <code>docs/16_로우데이터매칭_고객등록_판례추출.md</code>:25<tr><td data-h="#">D-07<td data-h="쟁점">실사용 전환일<td data-h="선택지">① 공모전 종료 직후 ② 인계 전달일과 합침 ③ 별도 지정<td data-h="권장">③ — 전환일이 정해져야 개발용 이름으로 남아 있는 업무 데이터베이스를 정리하는 시점이 잡힌다<td data-h="영향 절">§2-8<td data-h="근거"><code>프로그램 구현 노트/정식 버전 설계.md</code>:1010,818<tr><td data-h="#">D-08<td data-h="쟁점">사무소 다중 사용자 제품인가, 1인 로컬 제품인가<td data-h="선택지">① 1인 로컬 유지 ② 서버 다중 사용자 전환<td data-h="권장">② — 한 줄 목표가 3~5명 동시 사용을 전제하므로 1인 로컬은 목표가 아니라 경유지다. 다만 전환 전까지 화면은 두 전제를 동시에 만족해야 한다<td data-h="영향 절">§2-3 · §2-4<td data-h="근거"><code>치유대시보드/README.md</code>:37-49 · <code>PLAN.md</code>:149<tr><td data-h="#">D-09<td data-h="쟁점">업무 AI와 마케팅 AI의 자료 경계<td data-h="선택지">① 마케팅 자료만 ② 비식별 분석층까지 ③ 업무 자료까지<td data-h="권장">② — 원 설계는 AI가 분석층만 읽게 못 박았고, 지금 가동 중인 조력자는 마케팅 자료 폴더만 본다. 업무 자료를 여는 선택지는 송신 게이트 설계와 충돌한다<td data-h="영향 절">§2-6<td data-h="근거"><code>치유대시보드/README.md</code>:40 · <code>프로그램 구현 노트/정식 버전 설계.md</code>:529,701<tr><td data-h="#">D-10<td data-h="쟁점">AI의 읽기·쓰기·승인 정책<td data-h="선택지">① 읽기만 ② 읽기 + 작업 폴더 쓰기 ③ 업무 데이터 쓰기<td data-h="권장">② — 이미 값 변경은 사람이 누르는 것으로 정해져 있다. 쓰기를 작업 폴더 밖으로 넓히면 경계가 지시문에만 기대게 된다<td data-h="영향 절">§2-6<td data-h="근거"><code>치유대시보드/README.md</code>:41 · <code>docs/26_기능명세서_0.7.9-local.md</code>:467,644<tr><td data-h="#">D-11<td data-h="쟁점">첫 화면이 답해야 하는 핵심 판단<td data-h="선택지">① 오늘 눌러야 할 명단 ② 매출 파이프라인 ③ 둘 다<td data-h="권장">① — 원 설계가 「본체는 숫자판이 아니라 명단」으로 이미 못 박았다. 매출 파이프라인은 경영 화면의 몫이다<td data-h="영향 절">§2-4<td data-h="근거"><code>치유대시보드/README.md</code>:42 · <code>프로그램 구현 노트/정식 버전 설계.md</code>:444<tr><td data-h="#">D-12<td data-h="쟁점">산재·노동 소식 위젯을 구현할지 뺄지<td data-h="선택지">① 구현 ② 삭제<td data-h="권장">② — 지금은 없는 요청을 불러 오류를 「소식 없음」으로 삼키고 있다. 목표 판정식 어디에도 이 위젯이 없다<td data-h="영향 절">§2-4<td data-h="근거"><code>치유대시보드/README.md</code>:43 · <code>docs/26_기능명세서_0.7.9-local.md</code>:651<tr><td data-h="#">D-13<td data-h="쟁점">설치파일에서 아카이브를 언제·어떻게 분리할 것인가<td data-h="선택지">① 설치 후 별도 내려받기 ② 별도 매체로 전달 ③ 서버 고정 폴더에 먼저 놓고 앱은 주소만<td data-h="권장">③ — 0단의 완료 조건이 「서버 고정 폴더」이고 이 단이 4단(아카이브 화면)과 6단(AI 통로)의 전제라, 여기가 막히면 둘이 함께 막힌다<td data-h="영향 절">§2-0<td data-h="근거"><code>PLAN.md</code>:150,64 · <code>프로그램 구현 노트/정식 버전 설계.md</code>:750,754-756<tr><td data-h="#">D-14<td data-h="쟁점">공모전(기한 고정)과 서버 전환 중 무엇을 먼저 둘 것인가<td data-h="선택지">① 공모전 우선 ② 서버 전환 우선 ③ 분리 편성<td data-h="권장">① — 트랙 B만 되돌릴 수 없는 외부 기한(2026-10-18 10:00)을 갖는다. 서버 전환은 대표님 결정 7건이 안 끝나 착수 자체가 막혀 있다<td data-h="영향 절">§3 · §2-1<td data-h="근거"><code>PLAN.md</code>:151,19,148<tr><td data-h="#">D-15<td data-h="쟁점">착수 전환의 세 확인을 화면에서 받을지, 문서를 화면에 맞출지<td data-h="선택지">① 화면에 체크박스를 넣는다 ② 문서에서 세 확인을 뺀다<td data-h="권장">① — 계약·개인정보 안내·민감정보 근거는 상세 개인정보 입력을 여는 열쇠라서, 확인 없이 열리면 접수 단계 최소 수집 원칙이 무너진다<td data-h="영향 절">§2-3 · §5 <a class="idl" href="sosanggonginplan-strategy.html#R04">R04</a><td data-h="근거"><code>치유대시보드/README.md</code>:100 · <code>프로그램 구현 노트/정식 버전 설계.md</code>:470<tr><td data-h="#">D-16<td data-h="쟁점">뇌심혈관·정신질환 전용 기록 양식 2종을 만들 것인가<td data-h="선택지">① 만든다 ② 질병판정위원회 계열 공통 양식으로 둔다<td data-h="권장">① — 이 둘은 이미 진행표에서 질병판정위원회 계열로 확정됐는데 기록 양식만 없어, 사건 상세에서 빈 자리가 드러난다<td data-h="영향 절">§2-4<td data-h="근거"><code>docs/26_기능명세서_0.7.9-local.md</code>:631,380,423-433<tr><td data-h="#">D-17<td data-h="쟁점">단계별 필요 업무·일정과 광고비→착수 연결을 되살릴 것인가<td data-h="선택지">① 되살린다 ② 새로 짠다 ③ 보류<td data-h="권장">① — 성과 고리를 닫는 유일한 열쇠가 광고비와 착수를 잇는 것이고, 초안이 이미 만들어졌다가 화면판을 되돌리며 함께 빠졌다<td data-h="영향 절">§2-4 · §2-5<td data-h="근거"><code>docs/26_기능명세서_0.7.9-local.md</code>:628-629 · <code>PLAN.md</code>:85,94<tr><td data-h="#">D-18<td data-h="쟁점">인계 시연 일정<td data-h="선택지">— (외부 입력: 사무소 일정)<td data-h="권장">대표님이 사무소와 날짜를 잡아 주셔야 한다. 시연 없이 설치판만 넘기면 엑셀과 화면 칸이 어긋난 채 굳는다<td data-h="영향 절">§4<td data-h="근거"><code>docs/17_프로그램_인계계획.md</code>:235,35 · <code>docs/03_일정_제출물_체크리스트.md</code>:70<tr><td data-h="#">D-19<td data-h="쟁점">공모전 외부 입력 — 실제 팀 명단·방문 확정일·멘토링 일정·개인 설문 링크·데이터 가용 범위<td data-h="선택지">— (외부 입력)<td data-h="권장">노션·팀에서 받아야 채워진다. 이 다섯이 비면 2차·3차 보고서의 사실 칸을 지어내게 된다<td data-h="영향 절">§3<td data-h="근거"><code>flow/aim/plan.md</code>:334 · <code>PLAN.md</code>:142<tr><td data-h="#">D-20<td data-h="쟁점">사무소 검색광고 열쇠로 첫 성과 수집을 언제 돌릴 것인가<td data-h="선택지">① 즉시 ② 서버 이관 뒤<td data-h="권장">① — 광고 성과가 미리보기 값인 동안에는 매체 배분과 획득비가 전부 가정 위에 선다. 열쇠는 이미 넣혀 있다<td data-h="영향 절">§2-5<td data-h="근거"><code>docs/26_기능명세서_0.7.9-local.md</code>:647-648 · <code>PLAN.md</code>:105</tbody></table></div></div></details></section><section id="s6"><div class="eyebrow">절 6</div><h2>완성된 사항</h2><p class="lead"><code>CHANGELOG.md</code> 한 줄 기록이 원본이다. 줄에 근거 커밋 해시가 적혀 있으면 <code>git log</code> 로 제목과 바뀐 파일을 펼친다.</p><div class="empty"><b>인용 커밋 해시 0건 — 펼칠 설계 판단이 없다</b><div class="k2">완료 줄에 근거 커밋이 적혀 있지 않아 <code>git log</code> 를 부를 것이 없다. 아래는 한 줄 기록뿐이고, 왜 그렇게 만들었는지는 아직 화면에 오지 않는다.</div><div class="k2">먼저 할 일: <code>C:/Users/ddolm/orca/sosanggongin/CHANGELOG.md</code> 의 각 줄 끝에 근거 커밋 해시를 백틱으로 적는다(예 <code>`43e620d`</code>). 적는 즉시 이 절이 커밋 제목과 바뀐 파일을 펼친다.</div></div><details class="grp" id="grp-done-2026-09-제품-0-7-x" open><summary><b>2026-09 — 제품 0.7.x</b><em>21건</em></summary><div class="grpb"><ul class="done"><li>2026-09-15 — <b>계획 3파일 신설</b>: <code>PLAN.md</code>·<code>aibrain/state/STATUS.md</code>·<code>CHANGELOG.md</code> + 계획 화면 <code>docs/sosanggonginplan.html</code>. 3트랙(제품·공모전·인계) 최종 형태 확정</li><li>2026-09-15 — 화면 재배치 8커밋 — CSS 6벌 → 영역별 1벌, 업무 4화면·아카이브·마케팅 9탭·설정·경영분석 재배치</li><li>2026-09-14 — AI 작업실 꾸러미 — <code>--setting-sources project</code>·지식 8편·스킬 7개·MCP 읽기 5종</li><li>2026-09-13 — <b>새벽 자동수집 ①~⑥ 구현</b> — 데이터셋 동봉 21,953행·T0/T1/T2·지식iN 대기열·초안·화면</li><li>2026-09-13 — 마케팅 화면 재구성 계약 §1~§15 확정 · 탭 9개 재편</li><li>2026-09-13 — 렉 원인 제거 — <code>archiveStats</code> <b>163초 → 워커 1회 16초</b></li><li>2026-09-13 — 검색광고·API HUB 열쇠 연결 확인(지식iN 18,401건·검색광고 50건 실조회)</li><li>2026-09-12 — 0.7.9-local 설치본 빌드 <code>835,397,620 B</code> (⚠️ 아카이브 동봉 상태 — <code>PLAN.md</code> <a class="idl" href="sosanggonginplan-plan.html#id-ARCH-1">ARCH-1</a>)</li><li>2026-09-12 — 영업·경영·마케팅 분석 분리, 통계 함수·SVG 차트 자체 구현</li><li>2026-09-11 — 새 화면판 되돌림(<code>stash@{0}</code>) · 서식 인쇄 미리보기·HWPX 저장·양식 편집 캔버스</li><li>2026-09-11 — 중간보고서 툴파트 원고 · 기능구성도(html/pdf/png) 산출</li><li>2026-09-10 — MCP 도구 3종 · 「오늘」 화면 재작성 · 마케팅 홈</li><li>2026-09-10 — 치유대시보드 화면 명세 묶음 완성 — 화면 13폴더 + 공통규격 7문서 (실물 <code>0.7.9-local</code> 코드 기준)</li><li>2026-09-09 — 0.7.4~0.7.9-local — Claude Code 로그인 · AI 탭 · 마케팅 MCP · 엔진 파이썬 동봉</li><li>2026-09-08 — 0.7.3-local — 「상담 예정」 제거 · 달력 위젯 · 일정 반복 · 서식 PDF/인쇄</li><li>2026-09-05 — <b>사무소 요청 12건 반영</b> — 값 소실 버그·상태 자유 변경·유입 경로·일정 장소/다일·공단 관할·약정·서식 6종</li><li>2026-09-03 — <b>2단계 계정·기기·VPN 완료</b> — 퇴사 일괄차단 <code>0023</code>, <code>pnpm test:server</code> <b>623개 통과</b></li><li>2026-09-03 — UI 토큰 단일출처 · Pretendard 번들 · <code>check:css</code> 편입 · Windows 단축키 확정</li><li>2026-09-03 — 아카이브 품질 복구 <b>5/8</b> — 라벨-주문 불일치 23,510 → 0, 기각건 승인사유 0, 이유코드 최대 62.4%p</li><li>2026-09-02 — <b>정식 버전 설계 확정</b> — 서버 1대 + 클라이언트 구조, 대표 확인 7건 반영</li><li>2026-09-02 — 1단계 서버 도구 4종 완성(install/run/backup/verify), sandbox 검사 <b>7개 통과</b></li></ul></div></details><details class="grp" id="grp-done-2026-08" open><summary><b>2026-08</b><em>10건</em></summary><div class="grpb"><ul class="done"><li>2026-08-28 — <b>공공 아카이브 149,008건에서 1초 검색 달성</b></li><li>2026-08-28 — 0.6.2-local 배포 검증 기록 — <code>125,556,697 B</code> · SHA-256 · 테스트 5종</li><li>2026-08-27 — 0.6.1-local 근속기간 구조화(대표 근속 303건), Vitest <b>469건 통과</b></li><li>2026-08-27 — 0.6.0-local 로컬 전용 설치본 — PostgreSQL·Fastify 제거, 포트 미사용 검증</li><li>2026-08-26 — 테스트 배포 0.5.2-pilot 패키징(설치 exe 150MB + 예시데이터 + 사용안내)</li><li>2026-08-25 — 아카이브 검색 작업대 복원 · 초기 데이터 분리 실행 완료</li><li>2026-08-20 — 구 <code>운영/</code> 시제품 화면 13개·수집 실측 건수·lesson v1 명세 확정</li><li>2026-08-19 — <b>프로그램 인계 1단계(필요 자료)·2단계(계획) 완료</b></li><li>2026-08-17 — 설치 없는 portable exe 폐기 — 매 실행 210MB 해제 <b>26초</b> vs 설치판 <b>2.8초</b> 실측</li><li>2026-08-13 — 공모전 기초 문서 6종(브리프·자료 인덱스·일정표·인터뷰 가이드·성과측정 명세·시장 조사보고서) 작성</li></ul></div></details></section></main><noscript><style>dialog.stage{display:block;position:static;width:auto;max-height:none;margin:8px 0 0}.lv3[hidden]{display:block!important}.dlgh .x{display:none}</style><p class="note">자바스크립트가 꺼져 있다. 드릴다운 대신 9단의 세부가 모두 펼쳐진 상태로 나온다.</p></noscript><footer class="wrap">재생성 = <code>python scripts/viz/build_sosanggonginplan.py</code> · 외부 요청 0 (스크립트·폰트·그림 전부 인라인) · 손으로 고치지 않는다 — 고칠 것은 정본 파일이나 생성기에서.</footer><script>
+(function(){
+var bodyEl=document.body;
+var cur=null,curStage=null;
+function panels(d){return [].slice.call(d.querySelectorAll('.lv3'));}
+function showLevel(d,leaf){
+  var two=d.querySelector('.lv2');
+  var hit=null;
+  panels(d).forEach(function(p){var on=(p.id===leaf);p.hidden=!on;if(on)hit=p;});
+  if(two)two.hidden=!!hit;
+  if(hit)hit.scrollIntoView({block:'nearest'});
+  return !leaf||!!hit;
+}
+function closeDlg(){
+  if(!cur)return;
+  var d=cur;cur=null;curStage=null;
+  if(d.open&&d.close)d.close();
+  bodyEl.classList.remove('lock');
+}
+function openStage(id,leaf){
+  var d=document.getElementById(id);
+  if(!d||!d.showModal)return false;
+  if(cur&&cur!==d){var p=cur;cur=null;if(p.open)p.close();}
+  cur=d;curStage=id;
+  if(!d.open){d.showModal();bodyEl.classList.add('lock');}
+  showLevel(d,leaf);
+  return true;
+}
+[].forEach.call(document.querySelectorAll('dialog.stage'),function(d){
+  d.addEventListener('cancel',function(e){
+    e.preventDefault();
+    var deep=panels(d).some(function(p){return !p.hidden;});
+    if(deep){location.hash='#'+d.id;}
+    else{location.hash='#s3';}
+  });
+  d.addEventListener('click',function(e){
+    if(e.target===d){location.hash='#s3';}
+    if(e.target&&e.target.hasAttribute&&e.target.hasAttribute('data-close')){location.hash='#s3';}
+  });
+});
+function route(){
+  var h=location.hash;
+  if(!h||h.length<2){closeDlg();return;}
+  var id=h.slice(1);
+  var m=/^leaf-([^-]+)-(\d+)$/.exec(id);
+  if(m){if(openStage('stage-'+m[1],id))return;}
+  if(/^stage-/.test(id)){if(openStage(id,null))return;}
+  closeDlg();
+  var el=null;
+  try{el=document.getElementById(id);}catch(e){return;}
+  if(!el)return;
+  var n=el;
+  while(n){if(n.tagName==='DETAILS')n.open=true;n=n.parentElement;}
+  el.scrollIntoView();
+}
+route();
+window.addEventListener('hashchange',route);
+var x=document.getElementById('xall');
+if(x)x.addEventListener('click',function(){
+  var open=x.getAttribute('data-o')!=='1';
+  [].forEach.call(document.querySelectorAll('details.grp'),function(d){d.open=open;});
+  x.setAttribute('data-o',open?'1':'0');
+  x.textContent=open?'전체 접기':'전체 펼치기';
+});
+[['q4','qn4','article.rule'],['q7','qn7','table.cm tbody tr']].forEach(function(spec){
+  var q=document.getElementById(spec[0]),qn=document.getElementById(spec[1]);
+  if(!q)return;
+  var groups=[].slice.call(document.querySelectorAll('details.grp')).map(function(g){
+    return {el:g,rows:[].slice.call(g.querySelectorAll(spec[2]))};
+  }).filter(function(g){return g.rows.length;});
+  q.addEventListener('input',function(){
+    var v=q.value.trim().toLowerCase(),hit=0;
+    groups.forEach(function(g){
+      var n=0;
+      g.rows.forEach(function(r){
+        var ok=!v||r.textContent.toLowerCase().indexOf(v)>=0;
+        r.hidden=!ok;if(ok)n++;
+      });
+      hit+=n;g.el.hidden=!!v&&n===0;if(v)g.el.open=n>0;
+    });
+    qn.textContent=v?(hit+'건 일치'):'';
+  });
+});
+})();
+</script></body></html>
