@@ -81,6 +81,11 @@ def quote(dev_row: dict | None, device: str) -> dict | None:
         # 🔴 70원은 «싸다» 가 아니라 «모른다» 다. 화면이 그렇게 말해야 한다.
         "진입모름": 진입 is not None and 진입 <= FLOOR,
         "막차모름": 막차 is not None and 막차 <= FLOOR,
+        # 🔴 1위가에도 같은 규칙이 붙는다 (2026-09-20). 화면이 네 값을 나란히 내게
+        #    되면서 필요해졌다 — 여기서 내지 않으면 화면이 70 을 다시 검사하게 되고,
+        #    「70 = 모름」이라는 규칙이 두 곳에 생긴다.
+        "1위모름": 일위 is not None and 일위 <= FLOOR,
+        "하루모름": 하루 is not None and 하루 <= FLOOR,
         "끝순위": PAGE_LAST[device],
     }
 

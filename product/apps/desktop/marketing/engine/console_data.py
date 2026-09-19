@@ -1381,6 +1381,106 @@ def _performance_row(keyword: str) -> tuple[dict[str, Any] | None, bool]:
     return None, False
 
 
+def _origin_detail(keyword: str, row: dict[str, Any] | None) -> dict[str, Any]:
+    """«이 검색어가 왜 표에 있나». `scoring.classify` 의 판정을 그대로 편다.
+
+    🔴 여기서 다시 판정하지 않는다. `classify` 를 한 번 부르고, 그것이 본 것과
+       같은 토큰 목록(`STRONG_CORE_TOKENS` 등)으로 **어느 낱말에 걸렸는지만**
+       되짚는다. 판정과 설명이 갈라지면 화면이 거짓말을 한다.
+
+    수집 경로는 셋뿐이다 — 사전 조합 시드 · 네이버 연관어 확장 · 실시간 조회.
+    저장된 행이 없으면 실시간이고, 있으면 앞의 둘 중 하나다. 시드 자체였는지
+    연관어였는지는 워크북에 남지 않으므로 **단정하지 않고** 사전 매칭만 말한다.
+    """
+    from chiyu import scoring
+    from chiyu.seeds import Vocabulary
+
+    try:
+        vocab = Vocabulary.load()
+    except Exception as exc:  # noqa: BLE001 — 사전이 없으면 근거를 못 만든다
+        return {"available": False,
+                "why": f"어휘 사전을 읽지 못해 수집 근거를 만들지 못했습니다 — {exc}"}
+
+    cls = scoring.classify(keyword, vocab)
+    squashed = scoring.squash(keyword)
+    core_text = scoring._mask_false_seams(squashed)
+    tier1_text = scoring._mask_tier1_seams(squashed)
+
+    def hits(tokens, text: str) -> list[str]:
+        return [t for t in tokens if scoring.squash(t) in text]
+
+    strong = hits(scoring.STRONG_CORE_TOKENS, core_text)
+    weak = hits(scoring.WEAK_CORE_TOKENS, core_text)
+    tier1 = hits(scoring.TIER1_TOKENS, tier1_text)
+    tier2 = hits(scoring.TIER2_TOKENS, squashed)
+    tier3 = hits(scoring.TIER3_TOKENS, squashed)
+
+    # 이음매 오탐을 실제로 지웠는지. 지웠으면 그 사실이 근거의 일부다.
+    seam_masked = [seam for seam in scoring.FALSE_CORE_SEAMS if seam in squashed]
+
+    steps: list[dict[str, Any]] = []
+    steps.append({
+        "name": "제외어",
+        "value": "걸리지 않음" if cls.relevant or "제외어" not in cls.reason else cls.reason,
+        "note": f"data/stopwords.txt 의 {len(vocab.stopwords)}개를 먼저 봅니다.",
+    })
+    steps.append({
+        "name": "산재 핵심어",
+        "value": " · ".join(strong) if strong else ("약한 신호만: " + " · ".join(weak) if weak else "없음"),
+        "note": ("이 낱말이 있으면 산재 영역으로 확정합니다."
+                 if strong else
+                 "「노무사·공단·재해·보상」은 단독으로는 인정하지 않습니다 — "
+                 "임금체불·부당해고와 노무사 수험생 검색이 섞입니다."),
+    })
+    steps.append({
+        "name": "질병 · 직종",
+        "value": " · ".join(x for x in (cls.matched_disease, cls.matched_job) if x) or "없음",
+        "note": (f"질병 {len(vocab.diseases)}개(노동부 2024 질병종류별)·"
+                 f"직종 {len(vocab.jobs)}개(공단 최초요양 승인 151,753건) 사전과 대조합니다."
+                 + (f" 생활어 「{cls.matched_symptom}」로 걸렸습니다."
+                    if cls.matched_symptom else "")),
+    })
+    steps.append({
+        "name": "검색의도",
+        "value": (" · ".join(tier1) if tier1 else " · ".join(tier2) if tier2
+                  else " · ".join(tier3) if tier3 else "없음"),
+        "note": ("1단계(불승인·재심사)는 이 낱말 **과** 산재 핵심어가 함께 있어야 붙습니다."
+                 if tier1 else
+                 "2단계는 급여·절차·비용 같은 실행 낱말, 3단계는 증상·치료 같은 정보 낱말입니다."),
+    })
+    if seam_masked:
+        steps.append({
+            "name": "이음매 오탐 제거",
+            "value": " · ".join(seam_masked),
+            "note": "마「산재」활병원처럼 낱말 이음매에서 우연히 생긴 「산재」를 지우고 판정했습니다.",
+        })
+
+    volume = _clean((row or {}).get("총검색량"))
+    hidden = bool(str((row or {}).get("검색량비고") or "").strip())
+    if row is None:
+        collected = {"path": "실시간 조회",
+                     "note": "수집 표에 없어 검색광고 API 로 방금 받았습니다. 다음 수집부터 표에 들어옵니다."}
+    else:
+        collected = {"path": "사전 조합 시드 또는 네이버 연관어",
+                     "note": ("시드였는지 연관어였는지는 워크북에 남지 않아 단정하지 않습니다. "
+                              "위 「질병·직종」이 걸렸다면 그 사전에서 나온 갈래입니다.")}
+
+    return {
+        "available": True,
+        "relevant": cls.relevant,
+        "reason": cls.reason,
+        "steps": steps,
+        "collected": collected,
+        "volume_gate": {
+            "value": volume,
+            "hidden": hidden,
+            "note": ("네이버가 월 10회 미만이라 값을 가렸습니다 — 0 이 아니라 모름입니다."
+                     if hidden else
+                     "수집 필터의 최소 월간 검색량은 20회입니다(질병 롱테일은 10회)."),
+        },
+    }
+
+
 def _intent_detail(keyword: str, row: dict[str, Any] | None) -> dict[str, Any]:
     """검색의도. `analyze.INTENT_LABEL` 을 그대로 쓰고 새 라벨을 만들지 않는다.
 
@@ -2047,6 +2147,8 @@ def keyword_detail(params: dict[str, str]) -> dict[str, Any]:
         "calls": live_calls,
         "row": row,
         "intent": intent,
+        # 「이 검색어가 왜 표에 있나」 — 판정 단계를 그대로 편다(새 판정 없음).
+        "origin": _origin_detail(keyword, row),
         "verdict": _verdict(keyword, row, channel, kin, intent, report, live=live),
         "trend": _trend(keyword, refresh=bool(refresh)),
         "devices": _devices(row),
@@ -2388,8 +2490,55 @@ def _reco_rows(frame: pd.DataFrame, limit: int, *, content: bool) -> list[dict[s
             if out["score"] is not None:
                 bits.append(f"기회점수 {out['score']}")
         out["reason"] = " · ".join(bits) + "." if bits else "숫자로 댈 근거가 아직 없습니다."
+        # 🔴 `reason` 한 줄로는 «왜 이 순위인가» 를 못 말한다 (대표님 지시 2026-09-20).
+        #    점수를 다시 매기지 않고 `_score_parts` 가 이미 분해해 둔 항을 빌려,
+        #    **점수를 가장 많이 올린 항 둘**과 채널 배정 사유, 그리고 이 추천이
+        #    틀릴 수 있는 이유를 함께 낸다. 값이 없으면 그 칸을 만들지 않는다.
+        out["reasons"] = _reco_reasons(row, out, content=content)
         rows.append(out)
     return rows
+
+
+def _reco_reasons(row: dict[str, Any], out: dict[str, Any], *, content: bool) -> list[dict[str, str]]:
+    """추천 한 줄의 근거 묶음. 각 칸은 `{label, text}` 다.
+
+    🔴 **새 계산이 없다.** `_score_parts`(점수 분해)와 `채널`·`채널사유` 열을 읽어 옮긴다.
+    """
+    keyword = str(row.get("키워드") or "")
+    reasons: list[dict[str, str]] = []
+
+    parts = (_score_parts(keyword, row) or {}).get("parts") or []
+    lifted = [p for p in parts
+              if p.get("contribution") is not None and float(p["contribution"]) > 0
+              and p.get("name") != "검색량(스위트스팟)"]
+    lifted.sort(key=lambda p: float(p["contribution"]), reverse=True)
+    if lifted:
+        bits = [f"{p['name']} {p['value']}(×{p['weight']})" for p in lifted[:2]]
+        reasons.append({"label": "점수를 올린 항", "text": " · ".join(bits)})
+    elif parts:
+        reasons.append({"label": "점수를 올린 항",
+                        "text": "가산된 항이 없습니다 — 검색량만으로 오른 줄입니다."})
+
+    why = str(row.get("채널사유") or "").strip()
+    channel = str(row.get("채널") or "").strip()
+    if channel or why:
+        reasons.append({"label": "이 채널인 이유",
+                        "text": " — ".join(x for x in (channel, why) if x)})
+
+    # 반대 근거. 추천을 뒤집을 수 있는 사실을 같은 자리에 둔다.
+    against: list[str] = []
+    if out.get("hidden"):
+        against.append("검색량이 가려져 있어 수요 크기를 모릅니다")
+    if str(row.get("경쟁정도") or "").strip() == "높음":
+        against.append("검색광고 경쟁이 「높음」입니다")
+    depth = _clean(row.get("노출광고수"))
+    if depth is not None and int(depth) >= 7:
+        against.append(f"광고 자리가 {int(depth)}개로 이미 찼습니다")
+    if content and row.get("블로그문서수") is None:
+        against.append("블로그 문서 수를 세지 못해 글 경쟁을 모릅니다")
+    if against:
+        reasons.append({"label": "그래도 걸리는 것", "text": " · ".join(against) + "."})
+    return reasons
 
 
 def _tag_rows(df: pd.DataFrame, limit: int) -> list[dict[str, Any]]:

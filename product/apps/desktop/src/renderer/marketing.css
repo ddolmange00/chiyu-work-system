@@ -1174,6 +1174,18 @@
   font-size: 17px;
 }
 .professional-desk .marketing-knowledge-results>header p { color: var(--muted); margin: 3px 0 0; font-size: 11.5px; }
+/* 큐가 «무엇을 쟀고 무엇을 못 말하나». 결과 위에 늘 둔다 (2026-09-20). */
+.professional-desk .marketing-knowledge-about {
+  border-bottom: 1px solid var(--line);
+  grid-template-columns: repeat(auto-fit,minmax(15rem,1fr));
+  gap: 10px 20px;
+  margin: 0;
+  padding: 12px 0 14px 24px;
+  display: grid;
+}
+.professional-desk .marketing-knowledge-about>div { min-width: 0; }
+.professional-desk .marketing-knowledge-about dt { color: var(--muted); font-size: 11px; font-weight: 750; }
+.professional-desk .marketing-knowledge-about dd { color: var(--ink); margin: 2px 0 0; font-size: 12px; line-height: 1.55; }
 .professional-desk .marketing-knowledge-results>header>strong {
   color: var(--brand-strong);
   font-variant-numeric: tabular-nums;
@@ -2596,6 +2608,55 @@
 .professional-desk .marketing-view-ai>.ai-connect>.ai-connect-help { text-align: left; }
 /* 에이전트 탭에서는 떠 있는 막대가 같은 대화를 두 번 보여 준다 — 그 화면에서만 감춘다. */
 .professional-desk:has(.marketing-content-ai) .ai-dock { display: none; }
+
+/* ── 키워드 한 장 — 근거를 펴는 세 자리 (2026-09-20) ─────────────────
+   「왜 이 검색어가 표에 있나」·점수 항목표·요금표의 배율 한 줄. 값은 전부
+   엔진이 준 것이고 여기서는 읽는 순서만 만든다. */
+.mkc-origin { border-bottom: 1px solid var(--rule,#e3e8e6); padding: 14px 0 16px; }
+.mkc-origin-verdict { margin: 0 0 10px; color: #111; font-size: 14px; }
+.mkc-origin-steps {
+  list-style: none;
+  counter-reset: origin-step;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.mkc-origin-steps li {
+  counter-increment: origin-step;
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0,1fr);
+  gap: 2px 12px;
+  border-left: 2px solid var(--rule,#e3e8e6);
+  padding-left: 12px;
+}
+.mkc-origin-steps li::before {
+  content: counter(origin-step);
+  grid-row: 1 / span 2;
+  display: none;
+}
+.mkc-origin-name { color: var(--muted,#5f6b68); font-size: 12px; align-self: baseline; }
+.mkc-origin-value { color: #111; font-size: 13px; font-weight: 600; word-break: break-word; }
+.mkc-origin-note { grid-column: 2; color: var(--muted,#5f6b68); font-size: 12px; line-height: 1.5; }
+.mkc-origin .mkc-dl { margin-top: 12px; }
+.mkc-origin .mkc-dl dd small { display: block; color: var(--muted,#5f6b68); font-size: 12px; font-weight: 400; margin-top: 2px; }
+
+.mkc-score-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
+.mkc-score-table th, .mkc-score-table td { text-align: left; padding: 6px 8px 6px 0; vertical-align: top; }
+.mkc-score-table thead th { color: var(--muted,#5f6b68); font-weight: 500; border-bottom: 1px solid var(--rule,#e3e8e6); }
+.mkc-score-table tbody th { color: #111; font-weight: 600; white-space: nowrap; }
+.mkc-score-table tbody tr + tr th, .mkc-score-table tbody tr + tr td { border-top: 1px solid var(--rule,#e3e8e6); }
+.mkc-score-note { color: var(--muted,#5f6b68); line-height: 1.5; }
+.mkc-ratio b { color: var(--brand-strong,#176350); }
+
+@media (max-width: 720px) {
+  .mkc-origin-steps li { grid-template-columns: minmax(0,1fr); }
+  .mkc-origin-note { grid-column: 1; }
+  .mkc-score-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .mkc-score-table tbody th, .mkc-score-table tbody td { display: block; padding: 2px 0; }
+  .mkc-score-table tbody tr + tr th { border-top: 1px solid var(--rule,#e3e8e6); padding-top: 8px; }
+  .mkc-score-table tbody tr + tr td { border-top: 0; }
+}
 
 /* 모션은 상태 전환만. 움직임을 줄이도록 설정한 화면에서는 즉시 최종 상태. */
 @media (prefers-reduced-motion:reduce) {

@@ -215,6 +215,9 @@ def check_console() -> bool:
                    "verdict", "trend", "devices",
                    "score", "axes", "customer_groups", "channel", "divergence",
                    "kin", "season", "registered", "performance", "report",
+                   # 2026-09-20 — 「이 검색어가 왜 표에 있나」. 판정 단계를 편 것이라
+                   # 없으면 화면이 근거 없이 검색어를 보여 주게 된다.
+                   "origin",
                    "demo", "source")
     checks = (
         ("keyword-detail",
@@ -318,6 +321,21 @@ def check_console() -> bool:
                    if group["key"] != "tags" and not str(row.get("reason") or "").strip()]
             if bad:
                 say(f"      실패 — {name}: 근거 없는 줄 {len(bad)}건 — {bad[:3]}")
+                ok = False
+                continue
+            # 🔴 한 문장만으로는 «왜 이 순위인가»를 못 말한다(2026-09-20). 광고·글
+            #    갈래의 줄에는 근거 묶음(`reasons`)이 붙어야 하고, 각 칸은
+            #    `{label, text}` 꼴이어야 한다 — 빈 칸을 만들 바에는 칸을 만들지 않는다.
+            shapeless = [row.get("keyword")
+                         for group in groups if group["key"] in ("ads", "content")
+                         for row in (group.get("rows") or [])
+                         if not isinstance(row.get("reasons"), list)
+                         or any(not str((item or {}).get("label") or "").strip()
+                                or not str((item or {}).get("text") or "").strip()
+                                for item in (row.get("reasons") or []))]
+            if shapeless:
+                say(f"      실패 — {name}: 근거 묶음이 비거나 모양이 다른 줄 "
+                    f"{len(shapeless)}건 — {shapeless[:3]}")
                 ok = False
                 continue
         if name == "actions":

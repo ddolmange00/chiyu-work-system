@@ -1098,11 +1098,31 @@ type MarketingKnowledgePayload={
   source?:{label?:string;warning?:string;updated_at?:string|null};collected_at?:string;
 };
 
-const marketingKnowledgeQueues:Array<{id:MarketingKnowledgeCategory;label:string;description:string;source:string;criterion:string;next:string}>= [
-  {id:'overlap',label:'교차 노출',description:'통합검색과 지식iN 내부검색에 함께 나타난 질문입니다.',source:'통합검색 + 내부검색',criterion:'두 검색면 동시 노출',next:'우선 답변 후보 검토'},
-  {id:'internal',label:'지식iN 내부검색',description:'API HUB로 수집한 지식iN 질문입니다.',source:'네이버 API HUB',criterion:'질문 제목·본문 일치',next:'키워드별 질문 선별'},
-  {id:'few',label:'무답변 기회',description:'답변이 0~1개라 새 답변의 가치가 높은 질문입니다.',source:'지식iN 답변 수',criterion:'답변 0~1개',next:'답변 가치 검토'},
-  {id:'total',label:'통합검색 확인함',description:'네이버 통합검색에서 직접 확인해 등록한 결과입니다.',source:'사람이 직접 확인',criterion:'수동 등록·확인 대기',next:'확인 결과 등록'}
+// 🔴 큐 넷은 **서로 다른 것을 잰다**(`chiyu/kin3.py` 머리말). 셋의 일치율이 전부
+//    20%대라 하나를 다른 것의 대용으로 쓰면 안 된다 — 상위 5개 중 하나를 무작위로
+//    찍는 것과 같은 수치다. 그래서 큐마다 «무엇을 쟀나 · 어떻게 모았나 · 무엇을
+//    말하지 못하나»를 함께 적는다(2026-09-20 대표님 지시로 설명을 폈다).
+const marketingKnowledgeQueues:Array<{id:MarketingKnowledgeCategory;label:string;description:string;source:string;criterion:string;next:string;measures:string;limit:string}>= [
+  {id:'overlap',label:'교차 노출',
+   description:'통합검색과 지식iN 내부검색 양쪽에 오른 질문입니다. 두 면에서 다 보이므로 답변 한 건의 값이 가장 큽니다.',
+   measures:'두 검색면에 동시에 노출됨 — 노출 가능성이 가장 높은 묶음',
+   limit:'두 큐가 모두 채워져 있어야 나옵니다. 「통합검색 상위 노출」이 비어 있으면 이 큐도 0건입니다.',
+   source:'통합검색 + 내부검색',criterion:'두 검색면 동시 노출',next:'여기부터 답변합니다'},
+  {id:'total',label:'통합검색 상위 노출',
+   description:'네이버에 검색했을 때 검색 결과 화면의 지식iN 칸 맨 위에 뜨는 질문입니다. 우리가 정말 알고 싶은 그것입니다.',
+   measures:'search.naver.com 화면의 지식iN 칸 1위',
+   limit:'자동으로 못 받습니다 — search.naver.com 은 robots.txt 가 수집을 막습니다. 사람이 검색하고 브라우저가 읽는 방식(「통합검색 결과 등록」 · 북마클릿)으로만 채워집니다. 순위는 매일 바뀌므로 수집일을 함께 보십시오.',
+   source:'사람이 직접 확인 · 북마클릿',criterion:'통합검색 지식iN 칸 1위',next:'채워지면 교차 노출로 올라갑니다'},
+  {id:'internal',label:'지식iN 내부검색',
+   description:'kin.naver.com 안에서 검색했을 때 위에 뜨는 질문입니다. 지식iN 앱·사이트에서 찾아보는 사람에게 보이는 순서입니다.',
+   measures:'지식iN 내부 검색 순위',
+   limit:'통합검색 순위와는 20%만 겹칩니다(n=5 실측). 「네이버에 검색하면 이게 위에 뜬다」로 읽으면 안 됩니다 — 그건 위의 「통합검색 상위 노출」이 답합니다.',
+   source:'네이버 API HUB',criterion:'질문 제목·본문 일치',next:'키워드별 질문 선별'},
+  {id:'few',label:'무답변 기회',
+   description:'답변이 0~1개뿐인 질문입니다. 노출과는 무관하고, 내 답변이 그 글 안에서 보일 가능성을 잽니다.',
+   measures:'질문에 달린 답변 수',
+   limit:'노출을 재지 않습니다. 답변이 적어도 아무도 그 질문을 안 보면 상담으로 이어지지 않습니다 — 위 두 큐와 곱해서 보십시오.',
+   source:'지식iN 답변 수',criterion:'답변 0~1개',next:'답변 가치 검토'}
 ];
 
 function marketingKnowledgeDraftText(draft?:MarketingKnowledgeDraft){
@@ -1198,6 +1218,15 @@ function MarketingKnowledge(){
       </nav>
       <section className="marketing-knowledge-results" aria-live="polite">
         <header><div><span>{searchLabel||activeQueue.source}</span><h3>{searchLabel||activeQueue.label}</h3><p>{searchLabel?'실시간 조회 결과입니다.':activeQueue.description}</p></div><strong>{rows.length.toLocaleString()}건</strong></header>
+        {/* 🔴 큐마다 «무엇을 쟀나»와 «무엇을 말하지 못하나»를 결과 위에 늘 둔다.
+            넷이 서로 20%만 겹치므로(kin3 머리말) 이 줄이 없으면 하나를 다른 것의
+            대용으로 읽게 된다 — 실제로 그렇게 읽혀 두 번 지적받은 자리다(#023). */}
+        {!searchLabel&&<dl className="marketing-knowledge-about">
+          <div><dt>무엇을 쟀나</dt><dd>{activeQueue.measures}</dd></div>
+          <div><dt>어떻게 모으나</dt><dd>{activeQueue.source} · {activeQueue.criterion}</dd></div>
+          <div><dt>말하지 못하는 것</dt><dd>{activeQueue.limit}</dd></div>
+          <div><dt>다음 행동</dt><dd>{activeQueue.next}</dd></div>
+        </dl>}
         {loading?<div className="marketing-knowledge-empty"><RefreshCw className="spin"/><strong>지식iN 자료를 불러오는 중입니다.</strong></div>:rows.length?<div className="marketing-knowledge-list">{rows.map((row,index)=>{
           const title=row.제목??row.title??'통합검색 결과 수동 확인 대기';const tags=row.표시??(row.답변적음?['답변 적음']:row.수동수집?['수동 확인 대기']:[]);const draft=row.답변초안;
           return <article className="marketing-knowledge-row" key={`${row.링크??title}-${index}`}><div className="marketing-knowledge-rank"><b>{index+1}</b>{row.답변수!==undefined&&<small>답변 {row.답변수}</small>}</div><div className="marketing-knowledge-main"><div className="marketing-knowledge-meta">{row.검색어&&<span>{row.검색어}</span>}{tags.map(tag=><em key={tag}>{tag}</em>)}</div><h4>{title}</h4>{draft&&<details><summary>답변 초안 · {draft.유형??'검토 필요'}</summary><div>{(draft.문단??[]).map(text=><p key={text}>{text}</p>)}{draft.근거&&<p>{draft.근거}</p>}{draft.검토&&<p>{draft.검토}</p>}</div></details>}<div className="marketing-knowledge-actions">{row.링크&&<Button variant="quiet" onClick={()=>openExternal(row.링크)}>{row.수동수집?'네이버 통합검색 확인':'지식iN 열기'}</Button>}{draft&&<Button variant="quiet" onClick={()=>void copyDraft(row)}>답변 초안 복사</Button>}</div></div></article>})}</div>:<div className="marketing-knowledge-empty"><strong>{searchLabel?`${searchLabel}가 없습니다.`:`${activeQueue.label} 질문이 없습니다.`}</strong><p>{searchLabel?'다른 검색어로 다시 조회해 보세요.':activeQueue.description}</p><small>수집 기준 · {activeQueue.criterion} · 다음 행동 · {activeQueue.next}</small></div>}

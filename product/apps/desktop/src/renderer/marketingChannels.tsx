@@ -254,7 +254,14 @@ const COMPETITION_RANK: Record<string, number> = { 낮음: 1, 중간: 2, 높음:
 
 // ── 키워드 상세 대화상자 ─────────────────────────────────────────
 
-type ScorePart = { name: string; value: number | null; weight: number | null; contribution: number | null; note?: string | null };
+type ScorePart = { name: string; value: number | string | null; weight: number | null; contribution: number | null; note?: string | null };
+/** 계약 §3.1 보강(2026-09-20) — 「이 검색어가 왜 표에 있나」. 엔진이 판정을 편 것이고 화면은 옮기기만 한다. */
+type Origin = {
+  available: boolean; why?: string; relevant?: boolean; reason?: string;
+  steps?: Array<{ name: string; value: string; note: string }>;
+  collected?: { path: string; note: string };
+  volume_gate?: { value: number | null; hidden: boolean; note: string };
+};
 /** 계약 §11.1 — 엔진이 내는 결론·추이·기기. 아직 없으면(undefined) 그 자리만 사유를 적는다. */
 type Verdict = { where?: string | null; label?: string | null; reasons?: string[]; next?: string | null; basis?: string[] };
 type Trend = { available?: boolean; unit?: string; points?: Array<{ period: string; ratio: number }>; peak?: { period: string; ratio: number } | null; source?: string; warning?: string | null };
@@ -263,7 +270,8 @@ type KeywordDetail = {
   keyword: string; found: boolean; live?: boolean; row?: Record<string, unknown> | null;
   suggestions?: Array<{ keyword: string; 총검색량?: number | null; 최소노출입찰가?: number | null }>;
   intent?: { label: string; stage: number; why: string[] } | null;
-  score?: { total: number | null; grade: string | null; parts: ScorePart[] } | null;
+  origin?: Origin | null;
+  score?: { total: number | null; grade: string | null; parts: ScorePart[]; recomputed_total?: number | null; note?: string | null } | null;
   axes?: Array<{ axis: string; value: number | null }>; customer_groups?: string[];
   channel?: { route: string | null; why: string | null } | null;
   divergence?: Record<string, unknown> | null;
@@ -271,7 +279,7 @@ type KeywordDetail = {
   season?: { 계열?: string; 판정?: string; 성수기?: string | null; 최고배수?: number | null } | null;
   registered?: { in_ads: boolean; bid: number | null; group: string | null; since: string | null } | null;
   performance?: { imp: number | null; clk: number | null; cost: number | null; cpc: number | null; avg_rank: number | null } | null;
-  report?: { quote?: { 진입가: number | null; 하루진입가: number | null; 막차가: number | null; 진입모름?: boolean; 막차모름?: boolean; 끝순위?: number } | null } | null;
+  report?: { quote?: { 진입가: number | null; 하루진입가: number | null; 막차가: number | null; '1위가': number | null; 진입모름?: boolean; 막차모름?: boolean; '1위모름'?: boolean; 하루모름?: boolean; 끝순위?: number } | null } | null;
   verdict?: Verdict | null; trend?: Trend | null; devices?: Devices | null;
   demo?: boolean; source?: unknown; error?: string;
 };
@@ -370,6 +378,7 @@ export function KeywordDetailDialog({ keyword, onClose, onOpenSettings, onSwitch
   const quote = data?.report?.quote ?? null;
   const planRows = plan?.plan?.rows ?? [];
   const verdict = data?.verdict ?? null;
+  const origin = data?.origin ?? null;
   const trend = data?.trend ?? null;
   const devices = data?.devices ?? null;
   const trendPoints = (trend?.points ?? []).filter((point) => Number.isFinite(point.ratio)).map((point) => ({ label: point.period.slice(2).replace('-', '.'), value: Number(point.ratio) }));
@@ -378,13 +387,21 @@ export function KeywordDetailDialog({ keyword, onClose, onOpenSettings, onSwitch
     { label: '모바일', value: num(devices?.mobile) },
     { label: 'PC', value: num(devices?.pc) }
   ].filter((bar): bar is { label: string; value: number } => bar.value !== null);
+  // 네 값을 나란히 낸다(2026-09-20). 「1위가」가 빠져 있어서 «지금 거는 값이 맨 위
+  // 자리의 몇 분의 1인가»를 화면에서 알 수 없었다 — 이 배율이 저가 입찰 전략의 근거다.
   const bidBars = [
-    { label: '진입가', value: quote?.진입모름 ? null : num(quote?.진입가) },
-    { label: '하루진입가', value: num(quote?.하루진입가) },
-    { label: `막차가${quote?.끝순위 ? `(${quote.끝순위}위)` : ''}`, value: quote?.막차모름 ? null : num(quote?.막차가) }
+    { label: '진입가(월)', value: quote?.진입모름 ? null : num(quote?.진입가) },
+    { label: '하루진입가', value: quote?.하루모름 ? null : num(quote?.하루진입가) },
+    { label: `막차가${quote?.끝순위 ? `(${quote.끝순위}위)` : ''}`, value: quote?.막차모름 ? null : num(quote?.막차가) },
+    { label: '1위가', value: quote?.['1위모름'] ? null : num(quote?.['1위가']) }
   ];
   const knownBids = bidBars.filter((bar): bar is { label: string; value: number } => bar.value !== null);
   const unknownBids = bidBars.filter((bar) => bar.value === null).map((bar) => bar.label);
+  // 「하루진입가로 걸면 1위가의 몇 분의 1인가」. 둘 다 아는 값일 때만 낸다.
+  const dayBid = quote?.하루모름 ? null : num(quote?.하루진입가);
+  const topBid = quote?.['1위모름'] ? null : num(quote?.['1위가']);
+  const topRatio = dayBid !== null && topBid !== null && dayBid > 0 && topBid > dayBid
+    ? Math.round(topBid / dayBid) : null;
   return <div className="mkc-dialog-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="mkc-dialog" role="dialog" aria-modal="true" aria-labelledby="mkc-keyword-dialog-title" ref={frame} tabIndex={-1}>
       <header>
@@ -425,6 +442,33 @@ export function KeywordDetailDialog({ keyword, onClose, onOpenSettings, onSwitch
             : <Blank title="아직 결론을 내지 못했습니다" why={data.channel?.why ?? '엔진이 이 검색어의 결론을 내지 않았습니다.'} todo="자료가 더 쌓이면 채워집니다. 아래 값들은 지금 가진 근거 그대로입니다." />}
         </section>
 
+        {/* 「왜 이 검색어가 표에 있나」 — 판정 단계를 순서대로 편다(2026-09-20 지시).
+            엔진 `_origin_detail` 이 `scoring.classify` 를 한 번 부르고 편 것이라,
+            여기서 다시 판정하지 않는다. 화면이 판정하면 표와 설명이 갈라진다. */}
+        {origin?.available && <section className="mkc-panel mkc-origin">
+          <h4>왜 이 검색어가 표에 있나</h4>
+          <p className="mkc-origin-verdict">
+            <b>{origin.relevant ? '산재 관련으로 인정' : '산재 연관성 낮음'}</b>
+            {origin.reason ? ` — ${origin.reason}` : ''}
+          </p>
+          <ol className="mkc-origin-steps">
+            {(origin.steps ?? []).map((step) => (
+              <li key={step.name}>
+                <span className="mkc-origin-name">{step.name}</span>
+                <span className="mkc-origin-value">{step.value}</span>
+                <span className="mkc-origin-note">{step.note}</span>
+              </li>
+            ))}
+          </ol>
+          <dl className="mkc-dl">
+            {origin.collected && <div><dt>어떻게 들어왔나</dt><dd>{origin.collected.path}<small>{origin.collected.note}</small></dd></div>}
+            {origin.volume_gate && <div><dt>검색량</dt><dd>
+              {origin.volume_gate.hidden ? '가려짐(월 10회 미만)' : origin.volume_gate.value === null ? '모름' : `월 ${fmtNum(origin.volume_gate.value)}회`}
+              <small>{origin.volume_gate.note}</small></dd></div>}
+          </dl>
+        </section>}
+        {origin && origin.available === false && <Note tone="danger" title="수집 근거를 만들지 못했습니다">{origin.why ?? '어휘 사전을 읽지 못했습니다.'}</Note>}
+
         <div className="mkc-figures">
           <figure className="mkc-figure">
             <figcaption>검색 추이 <span>최근 12개월 · 상대지수</span></figcaption>
@@ -441,7 +485,7 @@ export function KeywordDetailDialog({ keyword, onClose, onOpenSettings, onSwitch
                 {devices?.mobile_share !== null && devices?.mobile_share !== undefined && <p className="mkc-foot">모바일 {fmtPct(devices.mobile_share)}</p>}</>}
           </figure>
           <figure className="mkc-figure">
-            <figcaption>입찰가 세 기준
+            <figcaption>1페이지 요금표
               <span className="segmented" role="tablist" aria-label="기기">{(['모바일', 'PC'] as const).map((value) => (
                 <button key={value} type="button" role="tab" aria-selected={device === value} className={device === value ? 'active' : ''} onClick={() => setDevice(value)}>{value}</button>
               ))}</span>
@@ -449,7 +493,8 @@ export function KeywordDetailDialog({ keyword, onClose, onOpenSettings, onSwitch
             {knownBids.length
               ? <div className="mkc-cap-bars"><Bars items={knownBids} format={won} {...(limits?.maxBid ? { cap: { value: limits.maxBid, label: `상한 ${won(limits.maxBid)}` } } : {})} /></div>
               : <Blank title="입찰 기준을 받지 못했습니다" why="네이버 추정 입찰가가 아직 없습니다." todo="「API 설정」에서 검색광고 계정을 연결하면 조회됩니다." />}
-            {unknownBids.length > 0 && <p className="mkc-foot">{unknownBids.join(' · ')} — 네이버가 모름</p>}
+            {topRatio !== null && <p className="mkc-foot mkc-ratio">하루진입가로 걸면 1위가의 <b>{topRatio}분의 1</b>입니다{quote?.끝순위 ? ` · 1페이지는 ${quote.끝순위}자리` : ''}.</p>}
+            {unknownBids.length > 0 && <p className="mkc-foot">{unknownBids.join(' · ')} — 네이버가 모름(70원은 「싸다」가 아니라 「값을 모른다」입니다)</p>}
           </figure>
         </div>
 
@@ -457,9 +502,26 @@ export function KeywordDetailDialog({ keyword, onClose, onOpenSettings, onSwitch
           <section className="mkc-panel">
             <h4>왜 이 점수인가</h4>
             {parts.length
-              ? <Bars items={parts.map((part) => ({ label: part.name, value: Number(part.contribution ?? 0), note: part.note ?? (part.weight !== null ? `가중치 ${fmtNum(part.weight, 2)}` : '') }))} format={(value) => fmtNum(value, 1)} />
+              ? <>
+                <Bars items={parts.map((part) => ({ label: part.name, value: Number(part.contribution ?? 0), note: part.note ?? (part.weight !== null ? `가중치 ${fmtNum(part.weight, 2)}` : '') }))} format={(value) => fmtNum(value, 1)} />
+                {/* 막대는 «얼마나 올렸나»만 보여 준다. 무엇이 그 값을 만들었는지(경쟁정도 「높음」·글자 수 12)는
+                    표로 따로 낸다 — 대표님 지시 2026-09-20. 값·가중치·기준은 전부 엔진이 준 것이다. */}
+                <table className="mkc-score-table">
+                  <thead><tr><th>항</th><th>이 검색어의 값</th><th>가중치</th><th>기준</th></tr></thead>
+                  <tbody>{parts.map((part) => (
+                    <tr key={part.name}>
+                      <th scope="row">{part.name}</th>
+                      <td>{part.value === null || part.value === '' ? '—' : String(part.value)}</td>
+                      <td>{part.weight === null ? <span className="muted">곱하지 않음</span> : `×${fmtNum(part.weight, 2)}`}</td>
+                      <td className="mkc-score-note">{part.note ?? '—'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </>
               : <Blank title="점수 구성을 받지 못했습니다" why="엔진이 이 검색어의 점수 항을 내지 않았습니다." todo="수집을 다시 돌리면 항이 채워집니다." />}
-            <p className="mkc-foot">점수는 줄 세우기용 자동 계산값이며 절대 기준이 아닙니다{data.score?.total !== null && data.score?.total !== undefined ? ` · 합계 ${fmtNum(data.score.total, 1)}${data.score?.grade ? ` · ${data.score.grade}` : ''}` : ''}.</p>
+            <p className="mkc-foot">점수 = 검색량 × 경쟁 × 의도 × CPC × 롱테일 × 광고밀도 × 타겟적합도{data.score?.total !== null && data.score?.total !== undefined ? ` · 합계 ${fmtNum(data.score.total, 1)}${data.score?.grade ? ` · ${data.score.grade}` : ''}` : ''}.</p>
+            <p className="mkc-foot">등급 S·A·B·C 는 <b>그날 수집분 안에서의 백분위</b>(상위 10 · 30 · 60%)입니다 — 절대 기준이 아니고, 수집 묶음이 바뀌면 같은 검색어의 등급도 바뀝니다.</p>
+            {data.score?.note && <p className="mkc-foot">{data.score.note}</p>}
           </section>
           <section className="mkc-panel">
             <h4>무엇에 걸리는 말인가</h4>
