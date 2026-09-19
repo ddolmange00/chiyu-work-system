@@ -49,9 +49,18 @@ class Settings:
     # --- 수집 동작 ---
     request_delay: float = 0.6
     max_depth: int = 1
-    hints_per_call: int = 1
+    # 🔴 1 → 5 (2026-09-13, 계약 §15.1). 키워드도구는 힌트를 **한 번에 5개까지**
+    #    받는다(`api.MAX_HINTS_PER_CALL`). 1개씩 물어서 넓은 시드 1,162개가
+    #    1,162회(0.6초 간격 = 11.6분)였다 — 같은 것을 5개씩 물으면 233회다.
+    #    받는 값은 같다(응답은 힌트마다 연관어를 돌려준다).
+    hints_per_call: int = 5
     expand_limit_per_depth: int = 200
     max_retries: int = 4
+    # 블로그 문서 수를 조회할 검색어 수 상한(계약 §15.1). 추천+롱테일 전부(2,500개
+    # 안팎)를 세면 API HUB 0.2초 x 2,500 = 8분이다. 실제로 **글로 먹을지 고르는 데
+    # 쓰이는 것은 기회점수 상위**뿐이라 그만큼만 센다. 나머지는 None(=측정 안 함)이고
+    # `divergence.attach` 가 「판정불가(문서수 없음)」으로 적는다.
+    doc_count_limit: int = 300
 
     # --- 필터 / 스코어링 ---
     min_monthly_volume: int = 20
@@ -79,8 +88,9 @@ class Settings:
             or "https://api.searchad.naver.com",
             request_delay=_env_float("REQUEST_DELAY", 0.6),
             max_depth=_env_int("MAX_DEPTH", 1),
-            hints_per_call=max(1, min(_env_int("HINTS_PER_CALL", 1), 5)),
+            hints_per_call=max(1, min(_env_int("HINTS_PER_CALL", 5), 5)),
             expand_limit_per_depth=_env_int("EXPAND_LIMIT_PER_DEPTH", 200),
+            doc_count_limit=max(0, _env_int("DOC_COUNT_LIMIT", 300)),
             min_monthly_volume=_env_int("MIN_MONTHLY_VOLUME", 20),
             max_cpc=_env_int("MAX_CPC", 15000),
             cpc_top_n=_env_int("CPC_TOP_N", 250),

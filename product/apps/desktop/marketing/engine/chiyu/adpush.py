@@ -138,6 +138,93 @@ def bid_ceiling() -> int:
     return v if v > 0 else DEFAULT_MAX_BID
 MAX_DAILY_BUDGET = 10_000  # 대상 광고그룹의 일예산이 이보다 크면 거부
 # 기본값이다. 실제 상한은 `month_ceiling()` 이 정한다 (위 주석 참조).
+# 입찰 기준. 무엇을 입찰가로 걸 것인가 — 사무소가 화면에서 고른다(2026-09-12).
+#
+# 🔴 왜 기본이 「하루진입가」인가. 지금까지 기본값이던 「진입가」는 `exposure-minimum-bid`
+#    의 period=MONTH 값이고, 실측 40개 전수에서 DAY 보다 비쌌다(중앙값 모바일 1.41배 ·
+#    PC 2.64배). 사무소 계정 실측에서도 예측 97,290원짜리가 실제 200원으로 1.8위를
+#    유지했다. 한 달 기준값을 그대로 걸면 살 수 있는 검색어 수가 줄어든다.
+BID_BASES = ("진입가", "하루진입가", "막차가")
+DEFAULT_BID_BASIS = "하루진입가"
+
+
+def bid_basis() -> str:
+    """입찰가로 걸 값의 이름. `CHIYU_BID_BASIS` 로 바꾼다(화면 설정이 넣어 준다)."""
+    _ensure_env()
+    raw = os.getenv("CHIYU_BID_BASIS", "").strip()
+    return raw if raw in BID_BASES else DEFAULT_BID_BASIS
+
+
+def monthly_budget() -> int | None:
+    """이 달에 쓰기로 한 돈. 없으면 None — 없는 값을 지어내지 않는다."""
+    _ensure_env()
+    raw = os.getenv("CHIYU_MONTHLY_BUDGET", "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+# 조회 상한. 네이버 API 는 호출 수에 제한이 있고, 같은 검색어를 하루에 몇 번씩 다시
+# 묻는 것은 시간도 호출 수도 버리는 일이다. 사무소가 화면에서 정한다(2026-09-12).
+DEFAULT_KEYWORD_CACHE_HOURS = 24
+# 🔴 2026-09-13 기본을 30 → 300 으로 올린다 (계약 §13.4).
+#    30 은 「하루에 서른 개쯤 새로 보겠지」라는 짐작이었고, 실제로는 **팝업 상세를
+#    여는 것마다 이 카운터를 태운다.** 대표님 화면에서 「폐암산재」 상세가
+#    `found:false` 로 뜬 것이 그 결과다 — 수집 표에 없는 검색어를 실시간으로
+#    받아야 하는데 상한이 먼저 닫혔다. 「검색하면 없으면 검색해서 불러와라」가
+#    되려면 상한이 도구를 잠그는 자리에 있으면 안 된다.
+#    이 값은 여전히 상한이고, 금고가 `CHIYU_KEYWORD_LOOKUPS_PER_DAY` 로 덮는다.
+DEFAULT_KEYWORD_LOOKUPS_PER_DAY = 300
+
+
+def _positive_env(name: str, default: int, ceiling: int) -> int:
+    """`.env`·앱 설정에서 읽는 양수. 못 읽으면 기본값 — 지어내지 않는다."""
+    _ensure_env()
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    if value <= 0:
+        return default
+    return min(value, ceiling)
+
+
+def keyword_cache_hours() -> int:
+    """실시간 조회 결과를 몇 시간 동안 다시 쓰나. `CHIYU_KEYWORD_CACHE_HOURS`."""
+    return _positive_env("CHIYU_KEYWORD_CACHE_HOURS", DEFAULT_KEYWORD_CACHE_HOURS, 720)
+
+
+def keyword_lookups_per_day() -> int:
+    """하루에 새로 조회할 수 있는 검색어 수. `CHIYU_KEYWORD_LOOKUPS_PER_DAY`.
+
+    🔴 이 상한은 **새 조회**만 센다. 보관해 둔 값을 다시 보는 것은 세지 않는다 —
+       그러면 "오늘은 더 못 본다"가 되어 도구가 잠긴다.
+    """
+    return _positive_env("CHIYU_KEYWORD_LOOKUPS_PER_DAY", DEFAULT_KEYWORD_LOOKUPS_PER_DAY, 1000)
+
+
+# 「답변 적은 글」의 기준. 몇 개 이하면 «내 답이 묻히지 않는다» 로 볼 것인가.
+#
+# 🔴 2026-09-12 기본을 2 → 5 로 올린다. 2 로 잡으면 후보가 거의 안 나온다 —
+#    답변 수는 조회 창(50건) 안에서 센 **하한**이라 실제로는 더 많을 수 있는데,
+#    그 하한이 2 이하인 글만 고르면 문이 지나치게 좁다. 5 면 「이미 여럿이 답해
+#    묻히는 글」은 여전히 걸러지면서 답할 자리가 실제로 남는다.
+#    코드에 박지 않고 사무소가 화면에서 고친다 — 표본이 쌓이면 바뀔 값이다.
+DEFAULT_KIN_FEW_ANSWER_MAX = 5
+
+
+def kin_few_answer_max() -> int:
+    """「답변 적은 글」로 볼 답변 수 상한. `CHIYU_KIN_FEW_ANSWER_MAX`."""
+    return _positive_env("CHIYU_KIN_FEW_ANSWER_MAX", DEFAULT_KIN_FEW_ANSWER_MAX, 50)
+
+
 DEFAULT_MAX_MONTH_COST = 100_000
 
 
@@ -186,6 +273,61 @@ LOG = output_dir() / "광고등록_로그.jsonl"
 
 class GuardFailed(RuntimeError):
     """계정·한도 검사에 걸렸다. 이 예외가 나면 아무것도 등록되지 않은 상태다."""
+
+
+# ── 0) 최종 URL(랜딩) — 계약 §14.2 ──────────────────────────────────────
+def normalize_links(raw: object) -> dict | None:
+    """`{"pc": url, "mobile": url}` 를 네이버 `AdKeyword.links` 모양으로 바꾼다.
+
+    apidoc 의 필드는 `links.pc.final` · `links.mobile.final` 이라 보내는 모양은
+    `{"pc": {"final": url}, "mobile": {"final": url}}` 다.
+
+    🔴 **UTM 조립과 `{keyword}` 치환은 앱(금고 `buildTrackedUrl`)이 한다.**
+       엔진은 받은 문자열을 **그대로** 보낸다 — 여기서 한 번 더 만지면 같은
+       키워드가 화면과 광고에서 다른 URL 을 갖는다(소스 이원화). 대신 스킴만
+       본다: `http(s)://` 가 아니면 거절한다. 엉뚱한 스킴(`javascript:`·
+       `file:`·오타 `htp://`)이 그대로 광고에 걸리면 클릭이 전부 죽는데,
+       그 사실은 **돈이 나간 뒤에야** 드러난다.
+
+    이미 `{"pc": {"final": url}}` 모양으로 정규화된 값도 그대로 받는다 —
+    `plan()` 이 넣어 둔 값을 `push()` 가 **다시 검사**하기 때문이다(호출자가
+    손으로 조립한 `plan_result` 를 믿지 않는 이 파일의 규칙과 같다).
+
+    반환: 보낼 것이 없으면 `None`, 있으면 위 모양의 dict.
+    예외: `ValueError` — 호출자(`serve.py`)가 400 으로 바꿔 돌려준다.
+    """
+    if raw is None or raw == "" or raw == {}:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"links 는 {{pc, mobile}} 객체여야 합니다: {raw!r}")
+    unknown = [k for k in raw if k not in ("pc", "mobile")]
+    if unknown:
+        raise ValueError(f"links 에 모르는 칸이 있습니다: {', '.join(map(str, unknown))}")
+    out: dict[str, dict[str, str]] = {}
+    for key in ("pc", "mobile"):
+        value = raw.get(key)
+        if isinstance(value, dict):          # 이미 정규화된 모양
+            value = value.get("final")
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"links.{key} 는 문자열이어야 합니다: {value!r}")
+        url = value.strip()
+        if not url:
+            continue
+        if not url.lower().startswith(("http://", "https://")):
+            raise ValueError(
+                f"links.{key} 는 http:// 또는 https:// 로 시작해야 합니다: {url!r}")
+        out[key] = {"final": url}
+    return out or None
+
+
+def link_urls(links: dict | None) -> dict[str, str]:
+    """`normalize_links` 결과에서 사람이 읽을 URL 만 뽑는다(로그·원장용)."""
+    if not links:
+        return {}
+    return {key: value["final"] for key, value in links.items()
+            if isinstance(value, dict) and value.get("final")}
 
 
 # ── 1) 계정 진단 — 안전장치 7번 ──────────────────────────────────────────
@@ -379,7 +521,7 @@ def list_adgroups(client) -> list[dict]:
 # ── 3) 등록 계획 — 여기까지는 절대 돈이 안 나간다 ────────────────────────
 def plan(adtbl, existing: list[str] | None = None,
          max_keywords: int = MAX_KEYWORDS, max_bid: int | None = None,
-         max_month_cost: int | None = None) -> dict:
+         max_month_cost: int | None = None, links: object = None) -> dict:
     """무엇을 얼마에 등록할지 계산한다. **미리보기 전용이다.**
 
     입찰가는 `최소노출입찰가`(진입가)를 쓴다. 예상CPC 는 1위 노출가라
@@ -405,6 +547,8 @@ def plan(adtbl, existing: list[str] | None = None,
     max_keywords = min(int(max_keywords), MAX_KEYWORDS)
     if max_keywords < 1:
         max_keywords = 0
+    # 계약 §14.2. 안 주면 예전 그대로(광고그룹의 URL 을 따른다).
+    링크 = normalize_links(links)
 
     have = {str(x).replace(" ", "") for x in (existing or [])}
     rows, skipped = [], []
@@ -439,13 +583,18 @@ def plan(adtbl, existing: list[str] | None = None,
         if month_cost_val <= 0:
             skipped.append({"키워드": kw, "사유": "월최대비용 없음"})
             continue
-        rows.append({
+        row = {
             "키워드": kw,
             "입찰가": bid,
             "월검색": int(r.get("총검색량") or 0),
             "월최대비용": month_cost_val,
             "근거": f"월 {int(r.get('총검색량') or 0):,}회 검색 · 진입가 {bid:,}원",
-        })
+        }
+        if 링크:
+            # 보낼 모양 그대로 싣는다. 화면(확인창)도 이 값을 보여 준다.
+            row["links"] = 링크
+            row["최종URL"] = link_urls(링크)
+        rows.append(row)
 
     month_cost = sum(x["월최대비용"] for x in rows)
     over = month_cost > max_month_cost
@@ -459,6 +608,9 @@ def plan(adtbl, existing: list[str] | None = None,
         #    만들면 "상한(5,000원)을 넘었습니다" 옆에 "> 상한 3,000원"이
         #    나란히 뜬다 — 실제로 그렇게 나갔다 (2026-08-23).
         "max_bid": max_bid,
+        # 계약 §14.2 — 확인창·원장이 최종 URL 을 바로 읽게 계획에도 같이 낸다.
+        "links": 링크,
+        "최종URL": link_urls(링크),
         "요청상한": 요청상한,
         "상한깎임": 요청상한 > max_bid,
         "한도초과": over,
@@ -514,13 +666,27 @@ def push(client, adgroup_id: str, plan_result: dict, *,
     if len(rows) > MAX_KEYWORDS:
         raise GuardFailed(f"등록 개수 {len(rows)}개가 상한 {MAX_KEYWORDS}개를 넘습니다.")
 
-    body = [{
-        "nccAdgroupId": adgroup_id,
-        "keyword": x["키워드"],
-        "bidAmt": int(x["입찰가"]),
-        "useGroupBidAmt": False,
-        "userLock": True,          # ⭐ 안전장치 1 — 일시중지 상태로 등록
-    } for x in rows]
+    # 🔴 최종 URL 도 `plan_result` 를 믿지 않고 **여기서 다시 검사한다**
+    #    (위 금액 검사와 같은 이유 — `plan_result` 는 호출자가 조립할 수 있다).
+    #    계약 §14.2: 없으면 예전 그대로 광고그룹 URL 을 따른다.
+    body, urls = [], []
+    for x in rows:
+        try:
+            링크 = normalize_links(x.get("links"))
+        except ValueError as exc:
+            raise GuardFailed(
+                f"최종 URL 이 올바르지 않습니다 — {x.get('키워드')}: {exc}") from exc
+        item = {
+            "nccAdgroupId": adgroup_id,
+            "keyword": x["키워드"],
+            "bidAmt": int(x["입찰가"]),
+            "useGroupBidAmt": False,
+            "userLock": True,      # ⭐ 안전장치 1 — 일시중지 상태로 등록
+        }
+        if 링크:
+            item["links"] = 링크
+        body.append(item)
+        urls.append(link_urls(링크))
 
     # 🔴 HIGH (2026-08-22). API 호출과 로그 기록 사이에 예외가 나면(응답 JSON
     # 파싱 실패 등 — api.py 의 `response.json()` 은 무방비) 등록은 나갔는데
@@ -537,6 +703,10 @@ def push(client, adgroup_id: str, plan_result: dict, *,
         "등록예정수": len(rows),
         "키워드": [x["키워드"] for x in rows],
         "월최대비용": actual_cost,
+        # 계약 §14.2 — **어느 URL 로 걸었는지**를 남긴다. 이 값이 없으면
+        # 나중에 유입이 안 잡힐 때 «UTM 을 안 붙였나, 붙였는데 틀렸나»를
+        # 가릴 방법이 없다(원장은 이 로그로만 복원된다).
+        "최종URL": {x["키워드"]: u for x, u in zip(rows, urls) if u},
     })
 
     created = client._request("POST", "/ncc/keywords",
@@ -558,12 +728,23 @@ def push(client, adgroup_id: str, plan_result: dict, *,
     kw_log = []
     for i, x in enumerate(rows):
         c = created[i] if i < len(created) else {}
-        kw_log.append({
+        entry = {
             "키워드": x["키워드"],
             "nccKeywordId": c.get("nccKeywordId"),
             "bidAmt": c.get("bidAmt"),
             "userLock": c.get("userLock"),
-        })
+        }
+        # 보낸 값을 적되, 응답이 URL 을 돌려주면 **응답 쪽**을 믿는다.
+        # 🔴 여기는 **등록이 이미 나간 뒤**다. 응답 모양이 예상과 달라도
+        #    예외를 던지면 등록은 됐는데 로그가 안 남는다 — 보낸 값으로 적는다.
+        보낸URL = urls[i] if i < len(urls) else {}
+        try:
+            받은URL = link_urls(normalize_links(c.get("links")))
+        except (ValueError, TypeError, AttributeError):
+            받은URL = {}
+        if 받은URL or 보낸URL:
+            entry["최종URL"] = 받은URL or 보낸URL
+        kw_log.append(entry)
 
     record = {
         "시각": datetime.now().isoformat(timespec="seconds"),

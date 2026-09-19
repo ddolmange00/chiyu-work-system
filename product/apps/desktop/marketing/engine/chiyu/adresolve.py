@@ -141,7 +141,7 @@ def resolve(workbook: Path | str, picked: list[str], *,
             cap: int = 3_000, budget: int = 90_000,
             device: str | None = None,
             devfile: Path | str | None = None,
-            basis: str = "진입가") -> tuple[pd.DataFrame, list[dict]]:
+            basis: str | None = None) -> tuple[pd.DataFrame, list[dict]]:
     """고른 검색어 → (등록 가능한 표, 버려진 것 + 이유).
 
     Args:
@@ -166,6 +166,11 @@ def resolve(workbook: Path | str, picked: list[str], *,
                1페이지» 로 읽으면 안 된다 — **평균**이라 밀리는 검색이 있다.
                어느 것을 걸지는 사무소가 고른다 (설계 원칙 1).
 
+    basis 를 주지 않으면 **화면에서 고른 기준**을 쓴다(`CHIYU_BID_BASIS`).
+    2026-09-12 부터 기본은 「하루진입가」다 — 한 달 기준값은 실측 40개 전수에서
+    하루 기준보다 비쌌고(모바일 1.41배·PC 2.64배), 사무소 계정에서는 예측
+    97,290원짜리가 실제 200원으로 평균 1.8위를 유지했다.
+
     🔴 **기기를 주고도 그 기기 값이 없으면 그 검색어는 뺀다.** 모바일 값을
        PC 자리에 그대로 두면 «PC 그룹에 PC 가격으로 걸었다» 고 믿으면서 실제로는
        모바일 가격을 거는 일이 생긴다. 조용히 틀리느니 빼고 이유를 말한다.
@@ -174,6 +179,10 @@ def resolve(workbook: Path | str, picked: list[str], *,
         (rows, dropped). `rows` 는 `adpush.plan()` 이 요구하는 열
         (`키워드`·`진입가`·`총검색량`·`월최대비용`)을 갖는다.
     """
+    if basis is None:
+        from . import adpush
+        basis = adpush.bid_basis()
+
     want = {_squash(k): str(k) for k in picked if str(k).strip()}
     if not want:
         return pd.DataFrame(), []

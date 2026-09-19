@@ -67,6 +67,8 @@ try {
   New-Item -ItemType Directory -Path $MarketingRoot -Force | Out-Null
   Copy-Item -LiteralPath (Join-Path $DesktopRoot 'marketing\engine') -Destination $MarketingRoot -Recurse
   Copy-Item -LiteralPath (Join-Path $DesktopRoot 'marketing\frontend') -Destination $MarketingRoot -Recurse
+  # 작업실 꾸러미(계약 §16.1). 빠지면 AI 가 지침 없는 폴더에서 돈다 — engine·frontend 와 같이 넣는다.
+  Copy-Item -LiteralPath (Join-Path $DesktopRoot 'marketing\agent-kit') -Destination $MarketingRoot -Recurse
   # venv 는 만든 PC 의 시스템 파이썬을 참조한다(pyvenv.cfg home). 그대로 넣으면 사무소 PC 에
   # 같은 파이썬이 없을 때 표준 라이브러리를 찾지 못한다. 그래서 독립 런타임을 넣는다.
   Copy-Item -LiteralPath (Join-Path $ProductRoot '.runtime\marketing-embedded') -Destination (Join-Path $MarketingRoot 'runtime') -Recurse

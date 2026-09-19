@@ -1,9 +1,10 @@
 import { app } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { backup as backupSqlite, DatabaseSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
 // 공공 아카이브 조회는 서버와 같은 코드를 쓴다. 두 벌로 두면 화면마다 다른 결과가 나온다.
 import {
   archiveFacetBundleRows, archiveFacetRows, archiveReasonFacetRows, archiveSummaryRow, countArchiveRows, detectArchiveCapabilities, mergeArchiveFacets,
@@ -18,6 +19,9 @@ import {
 import { decryptLocalValue, encryptLocalValue, type LocalKeyProvider } from './localCrypto.js';
 // 분석 계산은 금고를 모르는 순수 함수로 둔다. 같은 자료면 같은 답이 나오고 시험으로 잠근다.
 import * as stats from './analytics.js';
+// GA4 는 서명·파싱·저장이 모두 금고 밖 일이라 따로 둔다. 금고는 캐시 표와 요청 순서만 맡는다.
+import * as ga4 from './ga4.js';
+import { aggregateArchiveRows, ARCHIVE_STATS_QUERY, finalizeArchiveStats, type ArchiveRawStats, type ArchiveRow as ArchiveStatsRow } from './archiveStatsWorker.js';
 
 export type LocalVaultPaths = {
   root: string;
@@ -40,6 +44,8 @@ export interface LocalVault {
   request(operation: string, payload?: Record<string, unknown>): Promise<unknown>;
   status(): LocalVaultStatus;
   backup(): Promise<{ path: string; size: number }>;
+  /** 공개 판례 집계를 워커로 미리 해 둔다(보관이 없을 때만). 메인 스레드를 막지 않는다. */
+  warmArchiveStats(): void;
   close(): void;
 }
 
@@ -86,11 +92,99 @@ const PAYMENT_KINDS = ['착수금', '분할금', '잔금', '성공보수', '기�
 const OPEN_STATUSES = new Set(['new', 'consulted', 'engagement_review']);
 const LOST_STATUSES = new Set(['not_engaged', 'closed']);
 const CONSULTED_STATUSES = new Set(['consulted', 'engagement_review', 'converted']);
+// 돈으로 사는 매체만 배분 대상이다. 「지인소개·영업·워킹」은 예산을 넣는 곳이 아니라
+// 성과를 비교하는 유입 경로다. 후보에 넣으면 「지인소개에 6만원」 같은 말이 안 되는 제안이 나온다.
+//
+// 최소 집행 단위는 매체가 정한 값이라 기준값 화면의 입력칸으로 만들지 않는다.
+// 당근 검색광고 일 500원 · 밴드 소셜광고 최소 30만원 · 플레이스는 노출당 0.5원이라 사실상 하한이 없다(2026-09-12 확인).
+// 이 크기 이하의 판례 파일은 메인에서 바로 센다(수십 ms). 4.4GB 설치본은 워커로(한 번 16초).
+const SYNC_ARCHIVE_LIMIT_BYTES = 64 * 1024 * 1024;
+const CHANNEL_MIN_UNIT: Record<string, number> = { 온라인: 10_000, 당근: 15_000, 밴드: 300_000, 플레이스: 10_000, 지하철: 30_000, 홍보: 30_000 };
+const PAID_CHANNELS = new Set(Object.keys(CHANNEL_MIN_UNIT));
+const DEFAULT_MIN_UNIT = 10_000;
+// 매체 종류 사전값 — 「문의 의도가 의뢰에 얼마나 가까운가」다. 성과 표본이 없을 때 탐색 몫을
+// 나누는 가중의 한 축이고(다른 축은 실제 들어온 문의 수), 성과가 쌓이면 자리를 내준다.
+// 근거 = 마케팅 플레이북 §10「검색 의도별 채널」 — 검색광고(파워링크)는 거래형 의도가 직접 닿아
+// 최고 구간까지 쓰는 채널, 플레이스는 지역형 의도, 당근은 읍면동 타깃·리드폼(§11), 밴드는 인지도용
+// CPM, 지하철·홍보는 유입 경로를 매체별로 잴 수단이 없는 오프라인이다. 코드가 지어낸 순위가 아니라
+// 플레이북의 의도-채널 대응을 0~1 로 옮긴 값이며, 실측이 쌓이면 효율이 이 값을 덮는다.
+const CHANNEL_PRIOR: Record<string, number> = { 온라인: 1.0, 플레이스: 0.8, 당근: 0.6, 밴드: 0.4, 지하철: 0.3, 홍보: 0.3 };
+const DEFAULT_CHANNEL_PRIOR = 0.3;
+// 지역·소셜 매체가 정한 최소 집행 단위와 운영 규칙(2026-09-13 조사 · docs/31 §9).
+// 코드가 정하는 값이 아니라 매체가 정한 값이라 기준값 화면의 입력칸으로 만들지 않는다.
+const CHANNEL_RESULT_CHANNELS = ['당근', '밴드', '플레이스광고', '기타'] as const;
+const CHANNEL_RESULT_RULES = {
+  당근: { minDaily: 500, unit: 'CPC', note: '검색광고 일 500원·디스플레이 5,000원부터, 읍면동 타깃, 리드폼 목표 가능' },
+  밴드: { minCpm: 1_000, unit: 'CPM', note: '지역 타깃 시 최소 CPM 1,000원, 수정 후 1일 재최적화' },
+  플레이스광고: { minBid: 50, maxBid: 5_000, dailyCap: 100_000, unit: 'CPC' }
+} as const;
+const CHANNEL_RESULT_MIN_UNIT: Record<string, number> = { 당근: 500, 밴드: 1_000, 플레이스광고: 50, 기타: 0 };
+// 네이버 D-플레이스 리포트(2022). 우리 자료가 얇을 때 기울기를 견줄 바깥 기준이다.
+const PLACE_REFERENCE = { callsPer100Reviews: 2, directionsPer100Reviews: 5, source: '네이버 D-플레이스 리포트(2022)' } as const;
+
+/**
+ * 주 시작일을 월요일로 맞춘다. 사무소가 주 중간 날짜를 골라도 같은 주는 한 줄이어야 한다.
+ * 날짜만 다루므로 UTC 로 계산한다(시간대가 끼면 하루씩 밀린다).
+ */
+function mondayOf(value: unknown, field = '주 시작일'): string {
+  const text = String(value ?? '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw new LocalVaultError('VALIDATION_FAILED', `${field}은(는) 2026-09-07 처럼 적어 주세요.`);
+  const date = new Date(`${text}T00:00:00.000Z`);
+  if (!Number.isFinite(date.getTime())) throw new LocalVaultError('VALIDATION_FAILED', `${field}을(를) 날짜로 읽지 못했습니다.`);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return date.toISOString().slice(0, 10);
+}
+
+/** 월요일에서 주 단위로 움직인 날짜. */
+function weekShift(monday: string, weeks: number): string {
+  const date = new Date(`${monday}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - weeks * 7);
+  return date.toISOString().slice(0, 10);
+}
+
+/** 날짜 칸(YYYY-MM-DD). 기간은 시간까지 필요 없다. */
+function dayString(value: unknown, field: string): string {
+  const text = String(value ?? '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw new LocalVaultError('VALIDATION_FAILED', `${field}은(는) 2026-09-07 처럼 적어 주세요.`);
+  if (!Number.isFinite(new Date(`${text}T00:00:00.000Z`).getTime())) throw new LocalVaultError('VALIDATION_FAILED', `${field}을(를) 날짜로 읽지 못했습니다.`);
+  return text;
+}
+
+/** 셀 수 있는 값. 음수·소수를 받지 않는다 — 조회수 -3 은 오타지 자료가 아니다. */
+function countValue(value: unknown, field: string, max = 100_000_000): number {
+  if (value === undefined || value === null || String(value).trim() === '') return 0;
+  const number = Number(String(value).replace(/[,\s]/g, ''));
+  if (!Number.isInteger(number) || number < 0 || number > max) {
+    throw new LocalVaultError('VALIDATION_FAILED', `${field}은(는) 0 이상의 정수로 적어 주세요.`);
+  }
+  return number;
+}
 // 가정값은 사무소가 넣는다. 모르는 값을 지어내지 않는다 — 비워 두면 그 계산은 「가정 필요」로 선다.
 // 획득비 목표 15% 는 「착수 1건 획득비는 기대 수임료의 10~20%」라는 업계 벤치마크의 가운데다.
 // 착수율 사전값 30%·강도 10 은 「표본이 없을 때 가상의 10건만큼만 믿는 출발점」이다.
 type AnalysisAssumptions = { avgRetainer: number | null; avgContingency: number | null; targetAcquisitionShare: number; clickToInquiry: number | null; engagePriorMean: number; engagePriorStrength: number };
+// 마케팅 기준값. 코드에 박지 않는다 — 사무소 사정은 달마다 바뀌고, 박아 두면 설치본을 다시 구워야 한다.
+// 입찰 기준(bidBasis)은 엔진 adresolve 가 이미 받는 세 가지다. 무엇을 걸지는 사무소가 고른다.
+// 2026-09-12 실측: 사무소 계정 90일 집행 10,129원 · 실제 클릭 단가 99원 · 한 달 기준 진입가는 하루 기준보다
+// 모바일 1.41배 · PC 2.64배 비쌌다. 그래서 기본을 「하루진입가」로 둔다.
+type MarketingLimits = {
+  monthlyBudget: number; maxBid: number; maxMonthCost: number;
+  bidBasis: '진입가' | '하루진입가' | '막차가';
+  exploreShare: number; concentration: number; moveRate: number; minShare: number;
+  fixedMarketingCost: number; officeFixedCost: number | null; reserveMonths: number; reserveNow: number | null;
+  blogHoursPerWeek: number; kinAnswersPerWeek: number; kinFewAnswerMax: number;
+  keywordCacheHours: number; keywordLookupsPerDay: number;
+};
 const defaultAssumptions: AnalysisAssumptions = { avgRetainer: null, avgContingency: null, targetAcquisitionShare: 0.15, clickToInquiry: null, engagePriorMean: 0.3, engagePriorStrength: 10 };
+// 40만원은 지금 현수막에 나가는 돈이다. 새 돈이 아니라 옮기는 돈이라 0단계 기본값으로 둔다.
+const defaultLimits: MarketingLimits = {
+  monthlyBudget: 400_000, maxBid: 3_000, maxMonthCost: 400_000, bidBasis: '하루진입가',
+  exploreShare: 0.35, concentration: 1.5, moveRate: 0.3, minShare: 0.05,
+  fixedMarketingCost: 400_000, officeFixedCost: null, reserveMonths: 3, reserveNow: null,
+  blogHoursPerWeek: 3, kinAnswersPerWeek: 5, kinFewAnswerMax: 5,
+  // 하루 조회 상한 300 — 검색광고 API 는 호출당 요금이 없고(속도 제한만), 30 은 상세 팝업 열다 보면 오전에 잠겼다(2026-09-13).
+  keywordCacheHours: 24, keywordLookupsPerDay: 300
+};
 type SalesRecord = {
   id: string; name: string; source: string; sourceDetail: string | null; keyword: string | null; campaign: string | null; status: string;
   receivedAt: string; firstResponseAt: string | null; consulted: boolean; converted: boolean; convertedAt: string | null;
@@ -186,6 +280,19 @@ const schema = `
     operation TEXT NOT NULL, request_key TEXT NOT NULL, response_enc TEXT NOT NULL, created_at TEXT NOT NULL,
     PRIMARY KEY(operation, request_key)
   );
+  CREATE TABLE IF NOT EXISTS limit_advice(
+    advice_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, field TEXT NOT NULL,
+    current_value TEXT NOT NULL, suggested_value TEXT NOT NULL,
+    evidence TEXT NOT NULL, calculation TEXT NOT NULL, confidence TEXT NOT NULL,
+    counter TEXT NOT NULL, revisit TEXT NOT NULL, sample_size INTEGER NOT NULL,
+    decision TEXT NOT NULL DEFAULT 'pending', decided_at TEXT, decided_reason TEXT
+  );
+  CREATE INDEX IF NOT EXISTS limit_advice_idx ON limit_advice(decision, created_at DESC);
+  CREATE TABLE IF NOT EXISTS marketing_limit_log(
+    log_id TEXT PRIMARY KEY, changed_at TEXT NOT NULL, actor TEXT NOT NULL,
+    field TEXT NOT NULL, before_value TEXT, after_value TEXT NOT NULL, reason TEXT
+  );
+  CREATE INDEX IF NOT EXISTS marketing_limit_log_idx ON marketing_limit_log(changed_at DESC);
   CREATE TABLE IF NOT EXISTS payment(
     payment_id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES case_record(case_id), direction TEXT NOT NULL, kind TEXT NOT NULL,
     amount INTEGER NOT NULL, paid_at TEXT NOT NULL, memo_enc TEXT, created_at TEXT NOT NULL, deleted_at TEXT, delete_reason TEXT
@@ -193,6 +300,24 @@ const schema = `
   CREATE INDEX IF NOT EXISTS payment_case_idx ON payment(case_id, paid_at);
   CREATE TABLE IF NOT EXISTS channel_cost(
     month TEXT NOT NULL, source TEXT NOT NULL, amount INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(month, source)
+  );
+  -- 스마트플레이스는 공개 통계 API 가 없다(2026-09-13 조사). 사무소가 주 단위로 옮겨 적는다.
+  CREATE TABLE IF NOT EXISTS place_weekly(
+    week_start TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, saves INTEGER NOT NULL DEFAULT 0,
+    directions INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0, new_reviews INTEGER NOT NULL DEFAULT 0,
+    photo_reviews INTEGER NOT NULL DEFAULT 0, posts INTEGER NOT NULL DEFAULT 0,
+    top_keywords TEXT, note TEXT, updated_at TEXT NOT NULL
+  );
+  -- 당근·밴드도 광고 API 가 없다. 집행 결과를 기간 단위로 받아 CPL·CTR 을 낸다.
+  CREATE TABLE IF NOT EXISTS channel_results(
+    id TEXT PRIMARY KEY, channel TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL,
+    spend INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0,
+    leads INTEGER NOT NULL DEFAULT 0, note TEXT, updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS channel_results_idx ON channel_results(channel, period_start DESC);
+  -- GA4 응답 보관. 같은 자료를 한 시간 안에 다시 부르지 않는다(구글 호출 한도와 대기 시간).
+  CREATE TABLE IF NOT EXISTS ga4_cache(
+    days INTEGER PRIMARY KEY, fetched_at TEXT NOT NULL, payload TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS audit_log(
     audit_id TEXT PRIMARY KEY, action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT NOT NULL,
@@ -252,6 +377,68 @@ function optionalString(value: unknown, max = 4000): string | undefined {
   const text = String(value ?? '').trim();
   return text ? text.slice(0, max) : undefined;
 }
+// 같은 매체를 두 표가 다른 이름으로 적는다: 집행 결과 표는 「플레이스광고」, 비용 표·배분은 「플레이스」다.
+// 반응 모델은 한 매체를 한 줄로 봐야 하므로 **읽을 때만** 한 이름으로 모은다(표의 값은 그대로 둔다).
+const CHANNEL_RESULT_TO_MODEL: Record<string, string> = { 플레이스광고: '플레이스' };
+// 랜딩 URL 과 UTM(계약 §14.2). 네이버 유입은 utm 이 없으면 GA4 에서 (direct) 로 섞인다.
+type MarketingTracking = { landingUrl: string; source: string; medium: string; campaign: string; termFromKeyword: boolean; content: string };
+const defaultTracking: MarketingTracking = { landingUrl: '', source: 'naver', medium: 'cpc', campaign: 'powerlink', termFromKeyword: true, content: '' };
+/** 미리보기에 쓰는 보기 검색어. 한글이 어떻게 인코딩되는지 화면에서 바로 보이게 한다. */
+const TRACKING_SAMPLE_KEYWORD = '회전근개파열 산재';
+
+/**
+ * 검색어 하나의 최종 URL. 순수 함수라 화면·엔진 중계·시험이 같은 문자열을 본다.
+ *
+ * 🔴 이미 쿼리가 있으면 `&` 로 잇는다. 값은 전부 encodeURIComponent — 한글 검색어가 그대로 들어가면
+ *    네이버가 링크를 잘라 버린다.
+ * 🔴 조각(#)이 있으면 그 **앞**에 붙인다. 뒤에 붙이면 브라우저가 쿼리로 읽지 않아 utm 이 조용히 사라진다.
+ * 🔴 랜딩 URL 이 없으면 null 이다. 빈 문자열을 돌려주면 화면이 「붙였다」고 착각한다.
+ */
+export function buildTrackedUrl(landingUrl: string, keyword: string, tracking: Omit<MarketingTracking, 'landingUrl'> = defaultTracking): string | null {
+  const base = String(landingUrl ?? '').trim();
+  if (!base) return null;
+  const term = String(keyword ?? '').trim();
+  const parameters: Array<[string, string]> = [];
+  if (tracking.source) parameters.push(['utm_source', tracking.source]);
+  if (tracking.medium) parameters.push(['utm_medium', tracking.medium]);
+  if (tracking.campaign) parameters.push(['utm_campaign', tracking.campaign]);
+  if (tracking.termFromKeyword && term) parameters.push(['utm_term', term]);
+  if (tracking.content) parameters.push(['utm_content', tracking.content]);
+  if (!parameters.length) return base;
+  const hash = base.indexOf('#');
+  const head = hash >= 0 ? base.slice(0, hash) : base;
+  const tail = hash >= 0 ? base.slice(hash) : '';
+  const query = parameters.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
+  const joiner = head.includes('?') ? (/[?&]$/.test(head) ? '' : '&') : '?';
+  return `${head}${joiner}${query}${tail}`;
+}
+
+/** KST 달력의 이번 달(YYYY-MM). 저장값이 UTC 라 9시간을 더해 자른다(kstMonthKey 와 같은 기준). */
+function kstMonthNow(): string {
+  return new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7);
+}
+
+/** 「YYYY-MM」에서 몇 달 앞으로. 30일 빼기로 구하면 달 경계에서 틀린다. */
+function monthShift(month: string, back: number): string {
+  const year = Number(month.slice(0, 4));
+  const index = Number(month.slice(5, 7)) - 1 - Math.round(back);
+  return new Date(Date.UTC(year, index, 1)).toISOString().slice(0, 7);
+}
+
+/** 범위 안의 비율·배수. 기준값 저장·배분 실험·배분 시뮬레이터가 같은 문장으로 거절해야 한다. */
+function rangeValue(value: unknown, field: string, low: number, high: number): number {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < low || number > high) throw new LocalVaultError('VALIDATION_FAILED', `${field}는 ${low}~${high} 사이로 적어 주세요.`);
+  return number;
+}
+
+/** 범위 안의 금액. 위와 같은 이유로 한 곳에 둔다. */
+function moneyInRange(value: unknown, field: string, max: number): number {
+  const number = optionalMoney(value, field) ?? 0;
+  if (number < 0 || number > max) throw new LocalVaultError('VALIDATION_FAILED', `${field}는 0~${max.toLocaleString('ko-KR')}원 사이로 적어 주세요.`);
+  return number;
+}
+
 /**
  * 접수 날짜. 화면은 「2026-09-08」처럼 날짜만 준다. 날짜만 오면 그 날 0시로 읽는다.
  * 어제 받은 문의를 오늘 입력하는 일이 있어 손으로 고칠 수 있어야 한다.
@@ -560,7 +747,7 @@ class SqliteLocalVault implements LocalVault {
   private lastBackupAt: string | null;
   private closed = false;
 
-  constructor(private readonly paths: LocalVaultPaths, private readonly key: Buffer) {
+  constructor(private readonly paths: LocalVaultPaths, private readonly key: Buffer, private readonly ga4Store: ga4.Ga4Store | null = null) {
     this.db = new DatabaseSync(paths.database);
     this.db.exec(schema);
     this.db.prepare("INSERT OR IGNORE INTO local_meta(key,value) VALUES('schema_version','1')").run();
@@ -646,6 +833,46 @@ class SqliteLocalVault implements LocalVault {
         if (next !== String(row.repeat_json)) this.db.prepare('UPDATE calendar_event SET repeat_json=? WHERE event_id=?').run(next, String(row.event_id));
       }
       this.db.prepare("UPDATE local_meta SET value='8' WHERE key='schema_version'").run();
+    });
+    // 마케팅 기준값 이력(2026-09-12). 값은 local_meta 에 두고, 바뀐 자취만 따로 쌓는다.
+    if (version < 9) this.transaction(() => {
+      this.db.exec(`CREATE TABLE IF NOT EXISTS marketing_limit_log(
+        log_id TEXT PRIMARY KEY, changed_at TEXT NOT NULL, actor TEXT NOT NULL,
+        field TEXT NOT NULL, before_value TEXT, after_value TEXT NOT NULL, reason TEXT
+      ); CREATE INDEX IF NOT EXISTS marketing_limit_log_idx ON marketing_limit_log(changed_at DESC);`);
+      this.db.prepare("UPDATE local_meta SET value='9' WHERE key='schema_version'").run();
+    });
+    // 근거 산출 모델(2026-09-12). 권고 한 건과 그 결말을 남긴다. 기각 사유가 남아야
+    // 다음 권고 때 같은 말을 되풀이하지 않는다.
+    if (version < 10) this.transaction(() => {
+      this.db.exec(`CREATE TABLE IF NOT EXISTS limit_advice(
+        advice_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, field TEXT NOT NULL,
+        current_value TEXT NOT NULL, suggested_value TEXT NOT NULL,
+        evidence TEXT NOT NULL, calculation TEXT NOT NULL, confidence TEXT NOT NULL,
+        counter TEXT NOT NULL, revisit TEXT NOT NULL, sample_size INTEGER NOT NULL,
+        decision TEXT NOT NULL DEFAULT 'pending', decided_at TEXT, decided_reason TEXT
+      ); CREATE INDEX IF NOT EXISTS limit_advice_idx ON limit_advice(decision, created_at DESC);`);
+      this.db.prepare("UPDATE local_meta SET value='10' WHERE key='schema_version'").run();
+    });
+    // 매체 원장(2026-09-13 계약 §2). 플레이스·당근·밴드는 공개 통계 API 가 없어 사무소가
+    // 손으로 옮겨 적는다. GA4 는 응답을 보관해 같은 자료를 되묻지 않는다.
+    if (version < 11) this.transaction(() => {
+      this.db.exec(`CREATE TABLE IF NOT EXISTS place_weekly(
+        week_start TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, saves INTEGER NOT NULL DEFAULT 0,
+        directions INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0, new_reviews INTEGER NOT NULL DEFAULT 0,
+        photo_reviews INTEGER NOT NULL DEFAULT 0, posts INTEGER NOT NULL DEFAULT 0,
+        top_keywords TEXT, note TEXT, updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS channel_results(
+        id TEXT PRIMARY KEY, channel TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL,
+        spend INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0,
+        leads INTEGER NOT NULL DEFAULT 0, note TEXT, updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS channel_results_idx ON channel_results(channel, period_start DESC);
+      CREATE TABLE IF NOT EXISTS ga4_cache(
+        days INTEGER PRIMARY KEY, fetched_at TEXT NOT NULL, payload TEXT NOT NULL
+      );`);
+      this.db.prepare("UPDATE local_meta SET value='11' WHERE key='schema_version'").run();
     });
   }
 
@@ -2013,11 +2240,7 @@ class SqliteLocalVault implements LocalVault {
   private saveAnalysisAssumptions(payload: Record<string, unknown>): Record<string, unknown> {
     const body = objectValue(payload.body);
     const money = (value: unknown, field: string): number | null => value === null || value === '' || value === undefined ? null : optionalMoney(value, field) ?? null;
-    const ratio = (value: unknown, field: string, low: number, high: number): number => {
-      const number = Number(value);
-      if (!Number.isFinite(number) || number < low || number > high) throw new LocalVaultError('VALIDATION_FAILED', `${field}는 ${low}~${high} 사이로 적어 주세요.`);
-      return number;
-    };
+    const ratio = rangeValue;
     const current = this.analysisAssumptions();
     const next: AnalysisAssumptions = {
       avgRetainer: 'avgRetainer' in body ? money(body.avgRetainer, '평균 착수금') : current.avgRetainer,
@@ -2165,6 +2388,248 @@ class SqliteLocalVault implements LocalVault {
     return { paymentId: id, deleted: true };
   }
 
+  /** 마케팅 기준값. 없는 칸은 기본값으로 채워 읽는다. */
+  private marketingLimits(): MarketingLimits {
+    const raw = (this.db.prepare("SELECT value FROM local_meta WHERE key='marketing_limits'").get() as Record<string, unknown> | undefined)?.value;
+    const limits = { ...defaultLimits, ...parseJson<Partial<MarketingLimits>>(raw, {}) };
+    // 옛 기본값 30 이 저장돼 있고 사무소가 그 칸을 손댄 적이 없으면 새 기본값을 쓴다.
+    // 30 은 상세 팝업 몇 번에 잠기는 값이었다(2026-09-13). 직접 바꾼 값(이력 있음)은 존중한다.
+    if (limits.keywordLookupsPerDay === 30) {
+      const touched = this.db.prepare("SELECT 1 FROM marketing_limit_log WHERE field='keywordLookupsPerDay' LIMIT 1").get();
+      if (!touched) limits.keywordLookupsPerDay = defaultLimits.keywordLookupsPerDay;
+    }
+    return limits;
+  }
+
+  /**
+   * 기준값을 고친다. 덮어쓰되 **바뀐 칸마다 이력을 남긴다.**
+   * 지난달 성과를 읽으려면 그때 상한이 얼마였는지 알아야 한다.
+   */
+  private saveMarketingLimits(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const reason = optionalString(body.reason, 300) ?? null;
+    const current = this.marketingLimits();
+    const money = moneyInRange;
+    const ratio = rangeValue;
+    const count = (value: unknown, field: string, low: number, high: number): number => {
+      const number = Number(value);
+      if (!Number.isInteger(number) || number < low || number > high) throw new LocalVaultError('VALIDATION_FAILED', `${field}는 ${low}~${high} 사이 정수로 적어 주세요.`);
+      return number;
+    };
+    const next: MarketingLimits = {
+      monthlyBudget: 'monthlyBudget' in body ? money(body.monthlyBudget, '월 마케팅 예산', 100_000_000) : current.monthlyBudget,
+      maxBid: 'maxBid' in body ? money(body.maxBid, '입찰가 상한', 1_000_000) : current.maxBid,
+      maxMonthCost: 'maxMonthCost' in body ? money(body.maxMonthCost, '월 최대비용', 100_000_000) : current.maxMonthCost,
+      bidBasis: 'bidBasis' in body ? ((): MarketingLimits['bidBasis'] => {
+        const value = String(body.bidBasis ?? '');
+        if (value !== '진입가' && value !== '하루진입가' && value !== '막차가') throw new LocalVaultError('VALIDATION_FAILED', '입찰 기준은 진입가·하루진입가·막차가 중에서 고르세요.');
+        return value;
+      })() : current.bidBasis,
+      exploreShare: 'exploreShare' in body ? ratio(body.exploreShare, '탐색 비율', 0, 0.8) : current.exploreShare,
+      concentration: 'concentration' in body ? ratio(body.concentration, '집중 지수', 0.5, 4) : current.concentration,
+      moveRate: 'moveRate' in body ? ratio(body.moveRate, '이동률', 0.05, 1) : current.moveRate,
+      minShare: 'minShare' in body ? ratio(body.minShare, '최소 잔류 비율', 0, 0.3) : current.minShare,
+      fixedMarketingCost: 'fixedMarketingCost' in body ? money(body.fixedMarketingCost, '마케팅 고정비', 100_000_000) : current.fixedMarketingCost,
+      officeFixedCost: 'officeFixedCost' in body ? (body.officeFixedCost === null || body.officeFixedCost === '' ? null : money(body.officeFixedCost, '사무소 고정비', 100_000_000)) : current.officeFixedCost,
+      reserveMonths: 'reserveMonths' in body ? ratio(body.reserveMonths, '유보 목표 개월', 0, 24) : current.reserveMonths,
+      reserveNow: 'reserveNow' in body ? (body.reserveNow === null || body.reserveNow === '' ? null : money(body.reserveNow, '현재 유보', 10_000_000_000)) : current.reserveNow,
+      blogHoursPerWeek: 'blogHoursPerWeek' in body ? ratio(body.blogHoursPerWeek, '주당 블로그 시간', 0, 40) : current.blogHoursPerWeek,
+      kinAnswersPerWeek: 'kinAnswersPerWeek' in body ? count(body.kinAnswersPerWeek, '주당 지식iN 답변', 0, 200) : current.kinAnswersPerWeek,
+      kinFewAnswerMax: 'kinFewAnswerMax' in body ? count(body.kinFewAnswerMax, '답변 적은 글 기준', 1, 50) : current.kinFewAnswerMax,
+      keywordCacheHours: 'keywordCacheHours' in body ? count(body.keywordCacheHours, '키워드 보관 시간', 1, 720) : current.keywordCacheHours,
+      keywordLookupsPerDay: 'keywordLookupsPerDay' in body ? count(body.keywordLookupsPerDay, '하루 조회 상한', 1, 1000) : current.keywordLookupsPerDay
+    };
+    // 🔴 두 겹 상한을 스스로 풀지 못하게 한다. 입찰가 상한은 오타 방어이고, 돈을 실제로 막는 것은 월 최대비용이다.
+    if (next.maxMonthCost > 0 && next.monthlyBudget > next.maxMonthCost) {
+      throw new LocalVaultError('VALIDATION_FAILED', '월 예산이 월 최대비용보다 큽니다. 최대비용을 먼저 올려 주세요.');
+    }
+    const at = nowIso();
+    const changes: Array<{ field: string; before: unknown; after: unknown }> = [];
+    for (const key of Object.keys(next) as Array<keyof MarketingLimits>) {
+      if (current[key] !== next[key]) changes.push({ field: key, before: current[key], after: next[key] });
+    }
+    this.transaction(() => {
+      this.db.prepare("INSERT INTO local_meta(key,value) VALUES('marketing_limits',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(next));
+      const write = this.db.prepare('INSERT INTO marketing_limit_log(log_id,changed_at,actor,field,before_value,after_value,reason) VALUES(?,?,?,?,?,?,?)');
+      for (const change of changes) {
+        write.run(randomUUID(), at, ownerName, change.field, change.before === null ? null : String(change.before), String(change.after), reason);
+      }
+      if (changes.length) this.audit('marketing.limits_saved', 'local_meta', 'marketing_limits');
+    });
+    return { ...next, changed: changes.length, changedAt: at };
+  }
+
+  /** 기준값이 언제 어떻게 바뀌었나. 성과를 읽을 때 함께 본다. */
+  /**
+   * 권고 한 건을 받는다. **여덟 칸이 다 차야 저장한다.**
+   *
+   * 「상한을 올리세요」만 있는 권고는 채택 여부를 판단할 수 없다. 무엇을 보고
+   * 그렇게 말하는지, 틀렸다면 어떻게 아는지까지 함께 받는다. 한 칸이라도 비면
+   * 저장하지 않고 무엇이 없는지 말한다 — 조용히 반쪽짜리를 남기지 않는다.
+   */
+  private saveLimitAdvice(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const limits = this.marketingLimits() as unknown as Record<string, unknown>;
+    const field = requiredString(body.field, '대상값', 60);
+    if (!(field in limits)) throw new LocalVaultError('VALIDATION_FAILED', `기준값에 없는 칸입니다: ${field}`);
+    const text = (value: unknown, label: string, max = 600): string => {
+      const found = optionalString(value, max) ?? '';
+      if (!found.trim()) throw new LocalVaultError('VALIDATION_FAILED', `${label} 칸이 비어 있습니다. 여덟 칸을 모두 채워야 권고로 올립니다.`);
+      return found.trim();
+    };
+    const sample = Number(body.sampleSize);
+    if (!Number.isInteger(sample) || sample < 0) throw new LocalVaultError('VALIDATION_FAILED', '표본 수를 정수로 적어 주세요.');
+    const row = {
+      adviceId: randomUUID(), createdAt: nowIso(), field,
+      currentValue: String(limits[field] ?? ''),
+      suggestedValue: text(body.suggestedValue, '권고값', 200),
+      evidence: text(body.evidence, '근거자료'),
+      calculation: text(body.calculation, '계산'),
+      confidence: text(body.confidence, '확신도'),
+      counter: text(body.counter, '반대근거'),
+      revisit: text(body.revisit, '재검토 시점', 200),
+      sampleSize: sample
+    };
+    this.transaction(() => {
+      this.db.prepare(`INSERT INTO limit_advice(advice_id,created_at,field,current_value,suggested_value,evidence,calculation,confidence,counter,revisit,sample_size)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(row.adviceId, row.createdAt, row.field, row.currentValue, row.suggestedValue,
+        row.evidence, row.calculation, row.confidence, row.counter, row.revisit, row.sampleSize);
+      this.audit('marketing.advice_created', 'limit_advice', row.adviceId);
+    });
+    return row;
+  }
+
+  /** 권고 목록. 기본은 아직 답하지 않은 것만 — 화면이 밀린 카드를 먼저 보여 준다. */
+  private limitAdvice(payload: Record<string, unknown>): Record<string, unknown> {
+    const decision = optionalString(payload.decision, 20) ?? 'pending';
+    const limit = Math.min(Math.max(Number(payload.limit ?? 20) || 20, 1), 200);
+    const rows = decision === 'all'
+      ? this.db.prepare('SELECT * FROM limit_advice ORDER BY created_at DESC LIMIT ?').all(limit) as Record<string, unknown>[]
+      : this.db.prepare('SELECT * FROM limit_advice WHERE decision=? ORDER BY created_at DESC LIMIT ?').all(decision, limit) as Record<string, unknown>[];
+    return { items: rows, limits: this.marketingLimits() };
+  }
+
+  /**
+   * 권고를 채택하거나 기각한다. **채택해도 값을 여기서 바꾸지 않는다** —
+   * 기준값 저장은 사람이 누르는 한 통로뿐이다. 여기서는 결말만 적는다.
+   */
+  private decideLimitAdvice(payload: Record<string, unknown>): Record<string, unknown> {
+    const id = requiredString(payload.id, '권고 ID');
+    const decision = requiredString(payload.decision, '판정', 20);
+    if (decision !== 'accepted' && decision !== 'rejected') throw new LocalVaultError('VALIDATION_FAILED', '채택 또는 기각만 적을 수 있습니다.');
+    const reason = optionalString(payload.reason, 300) ?? null;
+    if (decision === 'rejected' && !reason) throw new LocalVaultError('VALIDATION_FAILED', '기각 사유를 적어 주세요. 다음 권고 때 같은 말을 되풀이하지 않기 위해 씁니다.');
+    const at = nowIso();
+    const result = this.db.prepare("UPDATE limit_advice SET decision=?, decided_at=?, decided_reason=? WHERE advice_id=? AND decision='pending'")
+      .run(decision, at, reason, id);
+    if (Number(result.changes ?? 0) < 1) throw new LocalVaultError('NOT_FOUND', '이미 답한 권고이거나 찾을 수 없습니다.');
+    this.audit(`marketing.advice_${decision}`, 'limit_advice', id);
+    return { adviceId: id, decision, decidedAt: at, reason };
+  }
+
+  private marketingLimitHistory(payload: Record<string, unknown>): Record<string, unknown> {
+    const limit = Math.min(Math.max(Number(payload.limit ?? 50) || 50, 1), 500);
+    const rows = this.db.prepare('SELECT changed_at, actor, field, before_value, after_value, reason FROM marketing_limit_log ORDER BY changed_at DESC, rowid DESC LIMIT ?').all(limit) as Record<string, unknown>[];
+    return { items: rows, current: this.marketingLimits() };
+  }
+
+  /**
+   * 이번 달 매체 배분 제안.
+   *
+   * 성과(문의·착수)는 `marketingAnalytics` 가 이미 센다. 여기서는 그 값에
+   * **전환율 하한**과 지난달 지출·최소 단위를 붙여 `allocateBudget` 에 넘긴다.
+   * 계산은 순수 함수에 두어 시험할 수 있게 하고, 금고는 자료를 모으는 일만 한다.
+   *
+   * 🔴 상담 1건 가치를 모르면 효율을 지어내지 않는다. 대신 **문의당 비용**으로 순위를 매긴다
+   *    — 그래서 비용을 적은 매체는 가치가 없어도 균등(n빵)에서 빠진다. 비용도 문의도 없는
+   *    매체만 탐색으로 가고, 탐색 안에서도 문의 실적과 매체 사전값(CHANNEL_PRIOR)으로 가중한다.
+   *
+   * 🔴 `overrides` 는 **실험용이라 저장하지 않는다**(계약 §12.2). 화면의 슬라이더가
+   *    「이 값이면 어떻게 나뉘나」를 물어보는 통로다. 기준값을 실제로 바꾸는 길은
+   *    `saveMarketingLimits` 하나뿐이라야 이력이 남는다 — 여기서 저장하면 그 이력이 끊긴다.
+   *    돌려주는 `limits` 는 **이번 계산에 실제로 쓴 값**이라 막대와 숫자가 어긋나지 않는다.
+   */
+  private budgetPlan(payload: Record<string, unknown>): Record<string, unknown> {
+    const stored = this.marketingLimits();
+    const overrides = objectValue(payload.overrides);
+    // 범위는 `saveMarketingLimits` 와 같다. 저장하지 않는다고 해서 아무 값이나 받으면
+    // 화면이 저장 못 할 배분을 보여 주게 된다.
+    const ratio = rangeValue;
+    const money = moneyInRange;
+    const limits: MarketingLimits = {
+      ...stored,
+      monthlyBudget: 'monthlyBudget' in overrides ? money(overrides.monthlyBudget, '월 마케팅 예산', 100_000_000) : stored.monthlyBudget,
+      exploreShare: 'exploreShare' in overrides ? ratio(overrides.exploreShare, '탐색 비율', 0, 0.8) : stored.exploreShare,
+      moveRate: 'moveRate' in overrides ? ratio(overrides.moveRate, '이동률', 0.05, 1) : stored.moveRate
+    };
+    // 「같은 값을 넣었다」와 「안 넣었다」는 다르다 — 화면은 실험 중인지를 이 깃발로 안다.
+    const overridesApplied = ['monthlyBudget', 'exploreShare', 'moveRate'].some((field) => field in overrides);
+    const assumptions = this.analysisAssumptions();
+    const days = Math.max(0, Math.round(Number(payload.days ?? 90)) || 0);
+    const marketing = this.marketingAnalytics({ days, adSpend: payload.adSpend ?? 0 }) as {
+      sources: Array<{ name: string; n: number; converted: number; cost: number | null; cpl: number | null; rate: { low: number }; }>;
+    };
+    const grouped = this.groupConversions(this.salesRecords(), (item) => item.source, assumptions);
+    const undecidedBy = new Map(grouped.rows.map((row) => [row.name, row.undecided] as const));
+
+    // 지난달 실제 지출. 옮길 수 있는 폭(이동률)을 재는 기준이다.
+    // 🔴 30일 빼기로 구하면 달 경계에서 틀린다 — 3월 31일의 30일 전은 3월 1일이라 이번 달이 나온다.
+    //    달력상 전월을 직접 만든다(KST 기준).
+    const nowKst = new Date(Date.now() + 9 * 3_600_000);
+    const lastMonthKey = `${nowKst.getUTCFullYear()}-${String(nowKst.getUTCMonth()).padStart(2, '0')}` === `${nowKst.getUTCFullYear()}-00`
+      ? `${nowKst.getUTCFullYear() - 1}-12`
+      : `${nowKst.getUTCFullYear()}-${String(nowKst.getUTCMonth()).padStart(2, '0')}`;
+    const lastMonth = new Map<string, number>();
+    for (const row of this.db.prepare('SELECT source, amount FROM channel_cost WHERE month=?').all(lastMonthKey) as Record<string, unknown>[]) {
+      lastMonth.set(String(row.source), Number(row.amount ?? 0));
+    }
+
+    // 상담 1건 기대가치. 이 사무소는 착수금이 없어 성공보수만으로 계산한다.
+    const consultValue = assumptions.avgContingency === null ? null
+      : Math.round(assumptions.avgContingency * (grouped.prior.mean ?? 0));
+
+    // 🔴 문의가 없으면 성과 표가 비어 배분도 빈 채로 끝난다. 그러면 화면이 「배분할 매체가 없다」만
+    //    말하게 되는데, 사무소가 알아야 하는 것은 「아직 아무 매체도 켜지 않았다」와 그래서 얼마씩
+    //    시험해 볼 수 있는지다. 그래서 후보 매체를 항상 깔아 둔다 — 어떤 매체가 후보인지는
+    //    계산이 아니라 사무소 사정이라 금고가 정한다.
+    const candidates = new Map<string, { n: number; converted: number; cost: number | null; cpl: number | null; low: number }>();
+    for (const name of Object.keys(CHANNEL_MIN_UNIT)) candidates.set(name, { n: 0, converted: 0, cost: null, cpl: null, low: 0 });
+    for (const row of marketing.sources) {
+      // 광고로 살 수 없는 경로는 배분하지 않는다. 성과 비교는 마케팅 분석 표가 따로 한다.
+      if (!PAID_CHANNELS.has(row.name)) continue;
+      candidates.set(row.name, { n: row.n, converted: row.converted, cost: row.cost, cpl: row.cpl, low: row.rate?.low ?? 0 });
+    }
+    const sources = [...candidates.entries()].map(([name, cell]) => ({ name, ...cell }));
+
+    const inputs = sources.map((row) => ({
+      name: row.name,
+      n: row.n,
+      converted: row.converted,
+      floor: row.low,
+      undecided: undecidedBy.get(row.name) ?? row.n === 0,
+      lastMonth: lastMonth.get(row.name) ?? 0,
+      cpl: row.cpl,
+      // 비용은 cpl 과 따로 넘긴다 — 문의당 비용을 전체 평균 쪽으로 당기려면 문의 수와 지출이
+      // 각각 필요하다(cpl 은 이미 나눈 값이라 표본 크기를 잃는다).
+      cost: row.cost,
+      prior: CHANNEL_PRIOR[row.name] ?? DEFAULT_CHANNEL_PRIOR,
+      minUnit: CHANNEL_MIN_UNIT[row.name] ?? DEFAULT_MIN_UNIT,
+      enabled: true
+    }));
+    const plan = stats.allocateBudget(inputs, {
+      total: limits.monthlyBudget, exploreShare: limits.exploreShare, concentration: limits.concentration,
+      moveRate: limits.moveRate, minShare: limits.minShare, consultValue,
+      // 문의당 비용을 당길 때 쓰는 강도. 착수율 수축과 같은 값을 쓴다 — 설정 한 칸이 두 곳을
+      // 같이 움직여야 화면의 「사전값 강도」가 거짓말을 하지 않는다.
+      priorStrength: assumptions.engagePriorStrength
+    });
+    return {
+      ...plan, days, lastMonthKey, consultValue,
+      assumptionsNeeded: consultValue === null ? ['평균 성공보수'] : [],
+      limits, overridesApplied
+    };
+  }
+
   private channelCosts(): Record<string, unknown> {
     return { items: this.db.prepare('SELECT month,source,amount,updated_at FROM channel_cost ORDER BY month DESC, source').all() };
   }
@@ -2181,6 +2646,295 @@ class SqliteLocalVault implements LocalVault {
       this.audit('channel_cost.saved', 'channel_cost', `${month}:${source}`);
     });
     return { month, source, amount: amount > 0 ? Math.round(amount) : 0 };
+  }
+
+  // ── 플레이스 주간 기록 ───────────────────────────────────────
+  // 스마트플레이스는 공개 통계 API 가 없다(2026-09-13 조사). 그래서 사무소가 주 단위로
+  // 옮겨 적고, 우리는 그 줄을 추이·회귀로 읽는다. 빠진 주를 세어 「몇 주 밀렸다」고 말한다.
+
+  private placeWeekly(): Record<string, unknown> {
+    const items = this.db.prepare('SELECT * FROM place_weekly ORDER BY week_start DESC').all() as Record<string, unknown>[];
+    const filled = new Set(items.map((row) => String(row.week_start)));
+    // 이번 주는 아직 끝나지 않았다. 지난 월요일부터 8주를 센다.
+    const lastMonday = weekShift(mondayOf(localDayKeyOf(new Date())), 1);
+    let missingWeeks = 0;
+    for (let back = 0; back < 8; back++) if (!filled.has(weekShift(lastMonday, back))) missingWeeks += 1;
+
+    const ordered = [...items].reverse();
+    const number = (row: Record<string, unknown>, key: string): number => Number(row[key] ?? 0) || 0;
+    const reviewsOf = (row: Record<string, unknown>): number => number(row, 'new_reviews') + number(row, 'photo_reviews');
+    const series = {
+      weeks: ordered.map((row) => String(row.week_start)),
+      views: ordered.map((row) => number(row, 'views')),
+      calls: ordered.map((row) => number(row, 'calls')),
+      directions: ordered.map((row) => number(row, 'directions')),
+      saves: ordered.map((row) => number(row, 'saves')),
+      // 리뷰는 글 리뷰와 사진 리뷰를 합한 그 주의 새 리뷰 수다.
+      reviews: ordered.map(reviewsOf)
+    };
+    // 그 주의 새 리뷰(x) 와 그 주의 전화(y). 서로 다른 x 가 셋 미만이면 식을 내지 않는다.
+    const fit = stats.linearFit(ordered.map((row) => [reviewsOf(row), number(row, 'calls')] as const));
+    return {
+      items, latest: items[0] ?? null, missingWeeks, series,
+      reviewCallFit: fit ? { n: fit.n, slope: fit.slope, intercept: fit.intercept, r2: fit.r2 } : null,
+      reference: PLACE_REFERENCE
+    };
+  }
+
+  private savePlaceWeekly(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const weekStart = mondayOf(body.week_start ?? body.weekStart);
+    const row = {
+      week_start: weekStart,
+      views: countValue(body.views, '조회'),
+      saves: countValue(body.saves, '저장'),
+      directions: countValue(body.directions, '길찾기'),
+      calls: countValue(body.calls, '전화'),
+      new_reviews: countValue(body.new_reviews ?? body.newReviews, '새 리뷰'),
+      photo_reviews: countValue(body.photo_reviews ?? body.photoReviews, '사진 리뷰'),
+      posts: countValue(body.posts, '소식 글'),
+      top_keywords: optionalString(body.top_keywords ?? body.topKeywords, 500) ?? null,
+      note: optionalString(body.note, 1000) ?? null,
+      updated_at: nowIso()
+    };
+    this.transaction(() => {
+      this.db.prepare(`INSERT INTO place_weekly(week_start,views,saves,directions,calls,new_reviews,photo_reviews,posts,top_keywords,note,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(week_start) DO UPDATE SET views=excluded.views,saves=excluded.saves,directions=excluded.directions,
+          calls=excluded.calls,new_reviews=excluded.new_reviews,photo_reviews=excluded.photo_reviews,posts=excluded.posts,
+          top_keywords=excluded.top_keywords,note=excluded.note,updated_at=excluded.updated_at`)
+        .run(row.week_start, row.views, row.saves, row.directions, row.calls, row.new_reviews, row.photo_reviews,
+          row.posts, row.top_keywords, row.note, row.updated_at);
+      this.audit('place_weekly.saved', 'place_weekly', weekStart);
+    });
+    return row;
+  }
+
+  private deletePlaceWeekly(payload: Record<string, unknown>): Record<string, unknown> {
+    const weekStart = mondayOf(payload.week_start ?? payload.weekStart);
+    const result = this.db.prepare('DELETE FROM place_weekly WHERE week_start=?').run(weekStart);
+    if (Number(result.changes ?? 0) < 1) throw new LocalVaultError('NOT_FOUND', '그 주의 기록을 찾지 못했습니다.');
+    this.audit('place_weekly.deleted', 'place_weekly', weekStart);
+    return { deleted: true };
+  }
+
+  // ── 지역·소셜 매체 결과 ──────────────────────────────────────
+  // 당근·밴드도 광고 API 가 없다. 집행 결과를 기간 단위로 받아 CTR(윌슨 구간)·CPC·CPL 을 낸다.
+  // 🔴 분모가 0 이면 비율을 만들지 않는다(null). 0원·0클릭을 「0원짜리 리드」로 적지 않는다.
+
+  private channelResults(payload: Record<string, unknown>): Record<string, unknown> {
+    const channel = optionalString(payload.channel, 40);
+    const rows = (channel
+      ? this.db.prepare('SELECT * FROM channel_results WHERE channel=? ORDER BY period_start DESC, id').all(channel)
+      : this.db.prepare('SELECT * FROM channel_results ORDER BY period_start DESC, id').all()) as Record<string, unknown>[];
+    const items = rows.map((row) => {
+      const spend = Number(row.spend ?? 0) || 0;
+      const clicks = Number(row.clicks ?? 0) || 0;
+      const leads = Number(row.leads ?? 0) || 0;
+      return {
+        ...row,
+        ctr: stats.wilson(clicks, Number(row.impressions ?? 0) || 0),
+        cpc: clicks > 0 ? Math.round(spend / clicks) : null,
+        cpl: leads > 0 ? Math.round(spend / leads) : null
+      };
+    });
+    const grouped = new Map<string, { spend: number; impressions: number; clicks: number; leads: number }>();
+    for (const row of rows) {
+      const name = String(row.channel);
+      const cell = grouped.get(name) ?? { spend: 0, impressions: 0, clicks: 0, leads: 0 };
+      cell.spend += Number(row.spend ?? 0) || 0;
+      cell.impressions += Number(row.impressions ?? 0) || 0;
+      cell.clicks += Number(row.clicks ?? 0) || 0;
+      cell.leads += Number(row.leads ?? 0) || 0;
+      grouped.set(name, cell);
+    }
+    const byChannel = [...grouped.entries()].map(([name, cell]) => ({
+      channel: name, ...cell,
+      ctr: stats.wilson(cell.clicks, cell.impressions),
+      cpl: cell.leads > 0 ? Math.round(cell.spend / cell.leads) : null,
+      minUnit: CHANNEL_RESULT_MIN_UNIT[name] ?? 0,
+      rule: (CHANNEL_RESULT_RULES as Record<string, { note?: string; unit: string }>)[name]?.note
+        ?? (name === '플레이스광고' ? 'CPC 50~5,000원, 하루 상한 100,000원' : '매체가 정한 최소 단위가 확인되지 않은 항목입니다.')
+    })).sort((left, right) => right.spend - left.spend || left.channel.localeCompare(right.channel));
+    return { items, byChannel, rules: CHANNEL_RESULT_RULES };
+  }
+
+  private saveChannelResult(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const channel = requiredString(body.channel, '매체', 40);
+    if (!(CHANNEL_RESULT_CHANNELS as readonly string[]).includes(channel)) {
+      throw new LocalVaultError('VALIDATION_FAILED', `매체는 ${CHANNEL_RESULT_CHANNELS.join('·')} 중에서 고르세요.`);
+    }
+    const periodStart = dayString(body.period_start ?? body.periodStart, '시작일');
+    const periodEnd = dayString(body.period_end ?? body.periodEnd, '종료일');
+    if (periodEnd < periodStart) throw new LocalVaultError('VALIDATION_FAILED', '종료일이 시작일보다 빠릅니다.');
+    const clicks = countValue(body.clicks, '클릭');
+    const impressions = countValue(body.impressions, '노출');
+    // 클릭이 노출보다 많을 수는 없다. 옮겨 적다 두 칸을 바꿔 넣으면 CTR 이 1을 넘는다.
+    if (impressions > 0 && clicks > impressions) throw new LocalVaultError('VALIDATION_FAILED', '클릭이 노출보다 많습니다. 두 칸을 바꿔 적지 않았는지 확인해 주세요.');
+    const row = {
+      id: optionalString(body.id, 64) ?? randomUUID(),
+      channel, period_start: periodStart, period_end: periodEnd,
+      spend: optionalMoney(body.spend, '지출') ?? 0,
+      impressions, clicks,
+      leads: countValue(body.leads, '리드'),
+      note: optionalString(body.note, 1000) ?? null,
+      updated_at: nowIso()
+    };
+    this.transaction(() => {
+      this.db.prepare(`INSERT INTO channel_results(id,channel,period_start,period_end,spend,impressions,clicks,leads,note,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET channel=excluded.channel,period_start=excluded.period_start,period_end=excluded.period_end,
+          spend=excluded.spend,impressions=excluded.impressions,clicks=excluded.clicks,leads=excluded.leads,
+          note=excluded.note,updated_at=excluded.updated_at`)
+        .run(row.id, row.channel, row.period_start, row.period_end, row.spend, row.impressions, row.clicks, row.leads, row.note, row.updated_at);
+      this.audit('channel_result.saved', 'channel_results', row.id);
+    });
+    return row;
+  }
+
+  private deleteChannelResult(payload: Record<string, unknown>): Record<string, unknown> {
+    const id = requiredString(payload.id, '기록 ID', 64);
+    const result = this.db.prepare('DELETE FROM channel_results WHERE id=?').run(id);
+    if (Number(result.changes ?? 0) < 1) throw new LocalVaultError('NOT_FOUND', '그 기록을 찾지 못했습니다.');
+    this.audit('channel_result.deleted', 'channel_results', id);
+    return { deleted: true };
+  }
+
+  /**
+   * 이번 달 예산 페이스. 「빠르게 쓰고 있나」는 남은 돈이 아니라 오늘까지 썼어야 할 돈과 견준다.
+   *
+   * 🔴 달력 기준이다. 30일 빼기로 구하면 달 경계에서 틀린다(budgetPlan 과 같은 이유).
+   * 🔴 엔진 광고비가 데모 값이면 더하지 않는다 — 안 쓴 돈을 쓴 것으로 세면 페이스가 거짓이 된다.
+   *    화면이 데모임을 알면 `adSpend:null` 로 부른다.
+   */
+  private budgetPacing(payload: Record<string, unknown>): Record<string, unknown> {
+    const limits = this.marketingLimits();
+    const nowKst = new Date(Date.now() + 9 * 3_600_000);
+    const year = nowKst.getUTCFullYear();
+    const monthIndex = nowKst.getUTCMonth();
+    const month = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+    const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+    const daysElapsed = nowKst.getUTCDate();
+
+    const notes: string[] = [];
+    const byChannel = new Map<string, number>();
+    for (const row of this.db.prepare('SELECT source, amount FROM channel_cost WHERE month=?').all(month) as Record<string, unknown>[]) {
+      byChannel.set(String(row.source), (byChannel.get(String(row.source)) ?? 0) + (Number(row.amount ?? 0) || 0));
+    }
+    // 집행 기간이 달을 걸치면 시작일이 든 달에 센다. 한 건을 두 달에 나눠 세면 합이 맞지 않는다.
+    const resultRows = this.db.prepare('SELECT channel, spend FROM channel_results WHERE substr(period_start,1,7)=?').all(month) as Record<string, unknown>[];
+    for (const row of resultRows) {
+      byChannel.set(String(row.channel), (byChannel.get(String(row.channel)) ?? 0) + (Number(row.spend ?? 0) || 0));
+    }
+    if (resultRows.length) notes.push('매체 결과는 집행 시작일이 이번 달인 건만 셉니다.');
+
+    const demoExcluded = payload.adSpend === null;
+    const adSpend = demoExcluded ? 0 : Math.max(0, Math.round(Number(payload.adSpend ?? 0)) || 0);
+    if (demoExcluded) notes.push('검색광고 비용은 엔진이 아직 실측이 아니라 더하지 않았습니다.');
+    else if (adSpend > 0) byChannel.set('검색광고', (byChannel.get('검색광고') ?? 0) + adSpend);
+
+    const spent = [...byChannel.values()].reduce((sum, value) => sum + value, 0);
+    const paced = stats.pacing(limits.monthlyBudget, spent, daysElapsed, daysInMonth);
+    if (limits.monthlyBudget <= 0) notes.push('월 예산이 0원이라 페이스를 견줄 기준선이 없습니다. 기준값 화면에서 예산을 적어 주세요.');
+    if (!byChannel.size) notes.push('이번 달에 기록된 지출이 아직 없습니다.');
+    return {
+      month, budget: limits.monthlyBudget, spent,
+      byChannel: [...byChannel.entries()].map(([channel, value]) => ({ channel, spent: value }))
+        .sort((left, right) => right.spent - left.spent || left.channel.localeCompare(right.channel)),
+      daysElapsed, daysInMonth, ...paced, demoExcluded, notes
+    };
+  }
+
+  // ── GA4 ────────────────────────────────────────────────────
+  // 🔴 서비스 계정 JSON 은 화면으로 돌려주지 않는다. 여기서 돌려주는 것은 설정 여부와 계정 메일뿐이다.
+  // 🔴 미설정·실패를 빈 객체로 감추지 않는다. 왜 비었는지를 `error` 에 적어 화면이 그대로 말하게 한다.
+
+  private ga4LastFetchedAt(): string | null {
+    const row = this.db.prepare('SELECT fetched_at FROM ga4_cache ORDER BY fetched_at DESC LIMIT 1').get() as Record<string, unknown> | undefined;
+    return row ? String(row.fetched_at) : null;
+  }
+
+  private async ga4Config(): Promise<Record<string, unknown>> {
+    const blank = { configured: false, propertyId: '', serviceAccountEmail: null, lastFetchedAt: this.ga4LastFetchedAt() };
+    if (!this.ga4Store) return { ...blank, error: 'GA4 설정 저장소를 열지 못했습니다. 프로그램을 다시 실행해 주세요.' };
+    try {
+      const credentials = await this.ga4Store.load();
+      if (!credentials) return { ...blank, error: 'GA4 속성 ID 와 서비스 계정 JSON 을 아직 넣지 않았습니다.' };
+      return {
+        configured: true, propertyId: credentials.propertyId,
+        serviceAccountEmail: credentials.serviceAccount.client_email,
+        lastFetchedAt: blank.lastFetchedAt, error: null
+      };
+    } catch (error) {
+      return { ...blank, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /** 저장하고 바로 하루치를 불러 연결을 확인한다. 확인에 실패해도 값은 지우지 않고 사유를 돌려준다. */
+  private async saveGa4Config(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (!this.ga4Store) throw new LocalVaultError('GA4_STORE_UNAVAILABLE', 'GA4 설정 저장소를 열지 못했습니다. 프로그램을 다시 실행해 주세요.');
+    const body = objectValue(payload.body ?? payload);
+    let saved: ga4.Ga4Credentials;
+    try {
+      saved = await this.ga4Store.save({
+        propertyId: ga4.normalizePropertyId(body.propertyId),
+        serviceAccount: ga4.parseServiceAccount(body.serviceAccountJson ?? body.serviceAccount)
+      });
+    } catch (error) {
+      throw new LocalVaultError('VALIDATION_FAILED', error instanceof Error ? error.message : String(error));
+    }
+    this.audit('ga4.config_saved', 'ga4', saved.propertyId);
+    const base = { configured: true, propertyId: saved.propertyId, serviceAccountEmail: saved.serviceAccount.client_email };
+    try {
+      await ga4.fetchReport(saved, 1);
+      // 자격이 바뀌었으면 예전 응답은 남의 속성 자료일 수 있다. 캐시를 비운다.
+      this.db.prepare('DELETE FROM ga4_cache').run();
+      return { ...base, lastFetchedAt: null, error: null };
+    } catch (error) {
+      return { ...base, lastFetchedAt: this.ga4LastFetchedAt(), error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  private async clearGa4Config(): Promise<Record<string, unknown>> {
+    if (this.ga4Store) await this.ga4Store.clear();
+    this.db.prepare('DELETE FROM ga4_cache').run();
+    this.audit('ga4.config_cleared', 'ga4', 'ga4');
+    return { cleared: true };
+  }
+
+  private async ga4Report(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const days = Number(payload.days) === 90 ? 90 : 28;
+    const refresh = payload.refresh === true;
+    const empty = {
+      configured: false, fetchedAt: null, cached: false, days,
+      channels: [], landing: [], daily: [], totals: { sessions: 0, engaged: 0, conversions: 0 }, thresholded: false
+    };
+    if (!this.ga4Store) return { ...empty, error: 'GA4 설정 저장소를 열지 못했습니다. 프로그램을 다시 실행해 주세요.' };
+    let credentials: ga4.Ga4Credentials | null = null;
+    try { credentials = await this.ga4Store.load(); }
+    catch (error) { return { ...empty, error: error instanceof Error ? error.message : String(error) }; }
+    if (!credentials) return { ...empty, error: 'GA4 속성 ID 와 서비스 계정 JSON 을 아직 넣지 않았습니다. 웹 유입 화면에서 연결해 주세요.' };
+
+    const cached = this.db.prepare('SELECT fetched_at, payload FROM ga4_cache WHERE days=?').get(days) as Record<string, unknown> | undefined;
+    const fresh = cached && Date.now() - new Date(String(cached.fetched_at)).getTime() < 3_600_000;
+    if (cached && fresh && !refresh) {
+      return { configured: true, fetchedAt: String(cached.fetched_at), cached: true, days, ...parseJson<Record<string, unknown>>(cached.payload, {}), error: null };
+    }
+    try {
+      const data = await ga4.fetchReport(credentials, days);
+      const fetchedAt = nowIso();
+      this.db.prepare('INSERT INTO ga4_cache(days,fetched_at,payload) VALUES(?,?,?) ON CONFLICT(days) DO UPDATE SET fetched_at=excluded.fetched_at,payload=excluded.payload')
+        .run(days, fetchedAt, JSON.stringify(data));
+      return { configured: true, fetchedAt, cached: false, days, ...data, error: null };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      // 부른 것이 실패했다고 있던 자료를 지우지 않는다. 대신 「언제 것인지」와 실패 사유를 함께 준다.
+      if (cached) {
+        return { configured: true, fetchedAt: String(cached.fetched_at), cached: true, days, ...parseJson<Record<string, unknown>>(cached.payload, {}), error: reason };
+      }
+      return { ...empty, configured: true, error: reason };
+    }
   }
 
   private marketingAnalytics(payload: Record<string, unknown>): Record<string, unknown> {
@@ -2218,6 +2972,226 @@ class SqliteLocalVault implements LocalVault {
       share: sources.filter((row) => row.n > 0).map((row) => ({ label: row.name, count: row.n })),
       totals: { inquiries: records.length, converted: totalConverted, cost: totalCost || null, cpl: totalCost && records.length ? totalCost / records.length : null, cpsc: totalCost && totalConverted ? totalCost / totalConverted : null },
       assumptions
+    };
+  }
+
+  // ── 매체 반응 모델 · 배분 시뮬레이터 (계약 §14.1) ──────────────
+  //
+  // 금고는 계산하지 않는다. 「어느 달에 어느 매체로 얼마를 썼고, 그 달 그 경로로 문의가 몇 건
+  // 왔나」를 모아 `analytics.fitChannelResponses` / `simulateResponseAllocation` 에 넘기고 답을
+  // 그대로 돌려준다. 그래서 모델을 고칠 때 금고를 열 일이 없고, 시험이 숫자만으로 값을 잠근다.
+  //
+  // 🔴 **이번 달은 계수 추정에서 뺀다.** 달이 아직 안 끝나 지출도 문의도 덜 찼는데 그대로 넣으면
+  //    체감 곡선이 「적게 써도 잘 나온다」 쪽으로 기운다. 이번 달 지출은 한계 ROI 와 증감의
+  //    기준(currentSpend)으로만 쓴다.
+  // 🔴 **한 매체를 두 표가 다른 이름으로 적는다.** 집행 결과 표는 「플레이스광고」, 비용 표와
+  //    배분은 「플레이스」다. 모델은 한 매체를 한 줄로 봐야 하므로 읽을 때 한 이름으로 모은다
+  //    (표의 값은 건드리지 않는다).
+
+  private responseInputs(payload: Record<string, unknown>): {
+    channels: stats.ResponseChannel[];
+    excluded: Array<{ channel: string; why: string }>;
+    months: string[];
+    currentMonth: string;
+    lastMonth: string;
+    assumptions: AnalysisAssumptions;
+    dataQuality: { months: number; channelsWithData: number; monthsWithSpend: number; inquiries: number };
+    notes: string[];
+  } {
+    const months = Math.min(Math.max(Math.round(Number(payload.months ?? 12)) || 12, 3), 36);
+    const currentMonth = kstMonthNow();
+    const lastMonth = monthShift(currentMonth, 1);
+    // 끝난 달만 본다. 최근 달이 뒤에 오게 늘어놓는다.
+    const window = Array.from({ length: months }, (_unused, index) => monthShift(currentMonth, months - index));
+    const notes: string[] = [];
+
+    const spend = new Map<string, Map<string, number>>();
+    const addSpend = (channel: string, month: string, amount: number): void => {
+      if (!(amount > 0)) return;
+      const byMonth = spend.get(channel) ?? new Map<string, number>();
+      byMonth.set(month, (byMonth.get(month) ?? 0) + amount);
+      spend.set(channel, byMonth);
+    };
+    for (const row of this.db.prepare('SELECT month, source, amount FROM channel_cost').all() as Record<string, unknown>[]) {
+      addSpend(String(row.source), String(row.month), Number(row.amount ?? 0) || 0);
+    }
+    // 집행 기간이 달을 걸치면 시작일이 든 달에 센다(budgetPacing 과 같은 규칙 — 한 건을 두 달에 나눠 세지 않는다).
+    for (const row of this.db.prepare('SELECT channel, period_start, spend FROM channel_results').all() as Record<string, unknown>[]) {
+      const name = String(row.channel);
+      addSpend(CHANNEL_RESULT_TO_MODEL[name] ?? name, String(row.period_start).slice(0, 7), Number(row.spend ?? 0) || 0);
+    }
+    // 검색광고비는 엔진이 안다. 화면이 실측일 때만 넘기고(미리보기 값이면 null), 이번 달 온라인 지출에 붙인다.
+    const demoExcluded = payload.adSpend === null;
+    const adSpend = demoExcluded ? 0 : Math.max(0, Math.round(Number(payload.adSpend ?? 0)) || 0);
+    const adChannel = optionalString(payload.adChannel, 40) ?? '온라인';
+    if (demoExcluded) notes.push('검색광고 비용은 엔진이 아직 실측이 아니라 더하지 않았습니다.');
+    else if (adSpend > 0) {
+      addSpend(adChannel, currentMonth, adSpend);
+      notes.push(`검색광고 비용 ${adSpend.toLocaleString('ko-KR')}원은 이번 달 ${adChannel} 지출로 더했습니다(이번 달은 계수 추정에 넣지 않습니다).`);
+    }
+
+    const records = this.salesRecords();
+    const assumptions = this.analysisAssumptions();
+    const grouped = this.groupConversions(records, (item) => item.source, assumptions);
+    const inquiries = new Map<string, Map<string, number>>();
+    for (const item of records) {
+      const month = kstMonthKey(item.receivedAt);
+      if (!month) continue;
+      const byMonth = inquiries.get(item.source) ?? new Map<string, number>();
+      byMonth.set(month, (byMonth.get(month) ?? 0) + 1);
+      inquiries.set(item.source, byMonth);
+    }
+
+    const channels = Object.keys(CHANNEL_MIN_UNIT).map((name) => {
+      const spendByMonth = spend.get(name) ?? new Map<string, number>();
+      const inquiryByMonth = inquiries.get(name) ?? new Map<string, number>();
+      const points = window
+        .map((month) => ({ month, spend: Math.round(spendByMonth.get(month) ?? 0), inquiries: inquiryByMonth.get(month) ?? 0 }))
+        .filter((point) => point.spend > 0 || point.inquiries > 0);
+      const row = grouped.rows.find((item) => item.name === name);
+      return {
+        channel: name,
+        points,
+        prior: CHANNEL_PRIOR[name] ?? DEFAULT_CHANNEL_PRIOR,
+        // 착수율은 groupConversions 하나에서만 나온다(마케팅·영업 화면이 다른 수를 말하지 않게).
+        intakeRate: row ? row.shrunk : grouped.prior.mean,
+        intakeInterval: { low: row?.rate.low ?? null, high: row?.rate.high ?? null },
+        fee: assumptions.avgRetainer,
+        lastSpend: Math.round(spendByMonth.get(lastMonth) ?? 0),
+        currentSpend: Math.round(spendByMonth.get(currentMonth) ?? 0),
+        minUnit: CHANNEL_MIN_UNIT[name] ?? DEFAULT_MIN_UNIT
+      };
+    });
+
+    // 모델 밖 — 돈으로 사는 매체가 아닌 유입 경로와, 예산 매체 목록에 없는 이름.
+    const excluded: Array<{ channel: string; why: string }> = [];
+    for (const row of grouped.rows) {
+      if (PAID_CHANNELS.has(row.name) || row.n <= 0) continue;
+      excluded.push({ channel: row.name, why: `문의 ${row.n}건이 왔지만 돈을 넣는 매체가 아니라 유입 경로입니다. 성과 비교는 마케팅 분석 표에서 합니다.` });
+    }
+    for (const name of spend.keys()) {
+      if (PAID_CHANNELS.has(name) || excluded.some((row) => row.channel === name)) continue;
+      excluded.push({ channel: name, why: `예산 매체 목록(${Object.keys(CHANNEL_MIN_UNIT).join('·')})에 없는 이름이라 배분에서 뺐습니다.` });
+    }
+
+    const withSpend = channels.filter((channel) => channel.points.some((point) => point.spend > 0));
+    const monthsWithSpend = new Set<string>();
+    for (const channel of channels) for (const point of channel.points) if (point.spend > 0) monthsWithSpend.add(point.month);
+    const inquiryTotal = channels.reduce((sum, channel) => sum + channel.points.reduce((count, point) => count + point.inquiries, 0), 0);
+
+    notes.push(`이번 달(${currentMonth})은 아직 끝나지 않아 곡선 추정에서 뺐습니다. 끝난 ${window.length}개 달만 썼습니다.`);
+    if (assumptions.avgRetainer === null) {
+      notes.push('착수금(평균 착수금)을 적지 않아 매출은 계산하지 않았습니다 — 문의·착수까지만 봅니다. 기준값 화면에서 적으면 매출과 ROI 가 함께 나옵니다.');
+    }
+    if (assumptions.avgContingency !== null) {
+      notes.push(`성공보수 ${assumptions.avgContingency.toLocaleString('ko-KR')}원은 확률을 곱하지 않습니다 — 착수 1건당 추가 기대(가정)로 따로 봅니다.`);
+    }
+    if (!withSpend.length) notes.push('매체별 지출을 적은 달이 없습니다. 「채널 비용」에 지난 달부터 적어 주세요 — 한 달만 있어도 곡선이 섭니다.');
+
+    return {
+      channels, excluded, months: window, currentMonth, lastMonth, assumptions,
+      dataQuality: { months: window.length, channelsWithData: withSpend.length, monthsWithSpend: monthsWithSpend.size, inquiries: inquiryTotal },
+      notes
+    };
+  }
+
+  /** 매체별 반응 곡선. 계산은 순수 함수가 하고 금고는 자료를 모으는 일만 한다. */
+  private channelModel(payload: Record<string, unknown>): Record<string, unknown> {
+    const input = this.responseInputs(payload);
+    const fitted = stats.fitChannelResponses(input.channels, { priorStrength: input.assumptions.engagePriorStrength });
+    const notes = [...input.notes];
+    if (fitted.some((fit) => fit.bFitted === false)) {
+      notes.push(`가정: b=${stats.RESPONSE_ELASTICITY}(응답 탄력성 관행값, 0.5~0.8 의 가운데). 한 매체에 문의가 있는 지출 달이 ${stats.RESPONSE_ELASTICITY_MIN_MONTHS}개 쌓이면 그 매체만 실측 회귀로 바꿉니다.`);
+    }
+    return {
+      fitted, excluded: input.excluded, months: input.months,
+      currentMonth: input.currentMonth, lastMonth: input.lastMonth,
+      assumptions: { fee: input.assumptions.avgRetainer, contingency: input.assumptions.avgContingency, b: stats.RESPONSE_ELASTICITY },
+      dataQuality: input.dataQuality, notes
+    };
+  }
+
+  /**
+   * 예산을 넣었을 때의 최적 배분과 기대치. **저장하지 않는다** — 슬라이더가 「이 값이면
+   * 어떻게 되나」를 물어보는 통로다(budgetPlan 의 overrides 와 같은 규율).
+   */
+  private simulateAllocation(payload: Record<string, unknown>): Record<string, unknown> {
+    const limits = this.marketingLimits();
+    const input = this.responseInputs(payload);
+    const budget = 'budget' in payload ? moneyInRange(payload.budget, '총예산', 100_000_000) : limits.monthlyBudget;
+    const moveRate = 'moveRate' in payload ? rangeValue(payload.moveRate, '이동률', 0.05, 1) : limits.moveRate;
+    const lock = Array.isArray(payload.lock) ? payload.lock.map((item) => String(item).slice(0, 40)) : [];
+    let spends: Record<string, number> | undefined;
+    if (payload.spends !== undefined && payload.spends !== null) {
+      spends = {};
+      for (const [channel, value] of Object.entries(objectValue(payload.spends))) {
+        spends[String(channel).slice(0, 40)] = moneyInRange(value, `${channel} 지출`, 100_000_000);
+      }
+    }
+    const fitted = stats.fitChannelResponses(input.channels, { priorStrength: input.assumptions.engagePriorStrength });
+    const result = stats.simulateResponseAllocation(fitted, {
+      budget, moveRate, exploreShare: limits.exploreShare, lock, spends
+    });
+    return {
+      ...result,
+      notes: [...input.notes, ...result.notes],
+      fitted, excluded: input.excluded, dataQuality: input.dataQuality,
+      // 이번 계산에 실제로 쓴 값. 막대와 숫자가 어긋나지 않게 그대로 돌려준다.
+      limits: { monthlyBudget: budget, exploreShare: limits.exploreShare, moveRate },
+      assumptions: { fee: input.assumptions.avgRetainer, contingency: input.assumptions.avgContingency, b: stats.RESPONSE_ELASTICITY },
+      overridesApplied: 'budget' in payload || 'moveRate' in payload
+    };
+  }
+
+  // ── 랜딩 URL 과 UTM (계약 §14.2) ────────────────────────────────
+  // 네이버 유입은 utm 을 붙이지 않으면 GA4 에서 (direct) 로 섞인다. 규약을 한 줄에 저장하고,
+  // 최종 URL 은 순수 함수 하나(`buildTrackedUrl`)가 만든다 — 화면·엔진 중계·시험이 같은 문자열을 본다.
+
+  private marketingTracking(): Record<string, unknown> {
+    const raw = (this.db.prepare("SELECT value FROM local_meta WHERE key='marketing_tracking'").get() as Record<string, unknown> | undefined)?.value;
+    const tracking: MarketingTracking = { ...defaultTracking, ...parseJson<Partial<MarketingTracking>>(raw, {}) };
+    return {
+      ...tracking,
+      configured: tracking.landingUrl !== '',
+      sampleKeyword: TRACKING_SAMPLE_KEYWORD,
+      preview: buildTrackedUrl(tracking.landingUrl, TRACKING_SAMPLE_KEYWORD, tracking)
+    };
+  }
+
+  private saveMarketingTracking(payload: Record<string, unknown>): Record<string, unknown> {
+    const body = objectValue(payload.body);
+    const current = { ...defaultTracking, ...parseJson<Partial<MarketingTracking>>(
+      (this.db.prepare("SELECT value FROM local_meta WHERE key='marketing_tracking'").get() as Record<string, unknown> | undefined)?.value, {}) };
+    const tag = (value: unknown, field: string, fallback: string): string => {
+      const text = String(value ?? '').trim().slice(0, 80);
+      // 공백·따옴표가 섞이면 GA4 에서 다른 캠페인으로 쪼개진다. 빈 값은 허용(그 칸을 안 붙인다).
+      if (text && !/^[\w.\-]+$/.test(text)) throw new LocalVaultError('VALIDATION_FAILED', `${field}는 영문·숫자·-_. 로만 적어 주세요.`);
+      return field === 'utm_content' ? text : (text || fallback);
+    };
+    const landingUrl = ((): string => {
+      const text = String(body.landingUrl ?? current.landingUrl ?? '').trim().slice(0, 2000);
+      if (!text) return '';
+      if (!/^https?:\/\//i.test(text)) throw new LocalVaultError('VALIDATION_FAILED', '랜딩 URL 은 http:// 또는 https:// 로 시작해야 합니다.');
+      try { new URL(text); } catch { throw new LocalVaultError('VALIDATION_FAILED', '랜딩 URL 을 주소로 읽지 못했습니다. 주소창의 값을 그대로 붙여 넣어 주세요.'); }
+      return text;
+    })();
+    const next: MarketingTracking = {
+      landingUrl,
+      source: 'source' in body ? tag(body.source, 'utm_source', defaultTracking.source) : current.source,
+      medium: 'medium' in body ? tag(body.medium, 'utm_medium', defaultTracking.medium) : current.medium,
+      campaign: 'campaign' in body ? tag(body.campaign, 'utm_campaign', defaultTracking.campaign) : current.campaign,
+      termFromKeyword: 'termFromKeyword' in body ? body.termFromKeyword === true : current.termFromKeyword,
+      content: 'content' in body ? tag(body.content, 'utm_content', '') : current.content
+    };
+    this.transaction(() => {
+      this.db.prepare("INSERT INTO local_meta(key,value) VALUES('marketing_tracking',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(next));
+      this.audit('marketing.tracking_saved', 'local_meta', 'marketing_tracking');
+    });
+    return {
+      ...next,
+      configured: next.landingUrl !== '',
+      sampleKeyword: TRACKING_SAMPLE_KEYWORD,
+      preview: buildTrackedUrl(next.landingUrl, TRACKING_SAMPLE_KEYWORD, next)
     };
   }
 
@@ -2302,47 +3276,101 @@ class SqliteLocalVault implements LocalVault {
   }
 
   private archiveStatsCache: Record<string, unknown> | null = null;
+  private archiveStatsWorker: Worker | null = null;
+  private archiveStatsWorkerError: string | null = null;
 
-  /** 공개 판례 판정 통계 — 질병판정위원회 단계의 인정/불인정만 센다. 마케팅 판단용 집계이고 개별 사건 예측이 아니다. */
+  private publicArchiveBytes(): number {
+    try { return statSync(this.paths.publicArchive).size; } catch { return 0; }
+  }
+
+  /** 판례 DB 파일의 서명. 파일이 바뀌면(설치본 갱신) 보관한 집계를 버린다. */
+  private publicArchiveSignature(): string {
+    try { const info = statSync(this.paths.publicArchive); return `${info.size}:${Math.round(info.mtimeMs)}`; }
+    catch { return 'missing'; }
+  }
+
+  /**
+   * 공개 판례 판정 통계 — 질병판정위원회 단계의 인정/불인정만 센다. 마케팅 판단용 집계이고 개별 사건 예측이 아니다.
+   *
+   * 🔴 여기서 판례 DB 를 훑지 않는다. 2026-09-13 실측: 4.4GB 를 32번 스캔하며 메인 프로세스를 163초 붙잡아
+   *    모든 클릭이 멈췄다. 집계는 `archiveStatsWorker` 가 한 번 하고 결과를 `local_meta` 에 서명과 함께 보관한다.
+   *    보관이 없으면 「집계 중」을 돌려주고 워커를 띄운다 — 화면은 `pending` 을 보고 다시 묻는다.
+   */
   private archiveStats(): Record<string, unknown> {
     if (this.archiveStatsCache) return this.archiveStatsCache;
-    try {
-      const base = "FROM archive_item WHERE procedure_stage='jilbyung' AND outcome IN ('인정','불인정')";
-      const byDisease = (this.publicDb.prepare(`SELECT disease_id AS id, SUM(outcome='인정') AS k, COUNT(*) AS n ${base} AND disease_id IS NOT NULL GROUP BY disease_id`).all() as Record<string, unknown>[])
-        .map((row) => ({ diseaseId: String(row.id), ...stats.wilson(Number(row.k), Number(row.n)) })).sort((left, right) => right.n - left.n);
-      const bins = [[1, 12], [12, 36], [36, 60], [60, 120], [120, 240], [240, 100_000]] as const;
-      const tenureQuery = this.publicDb.prepare(`SELECT AVG(tenure_months) AS m, SUM(outcome='인정') AS k, COUNT(*) AS n ${base} AND disease_id=? AND tenure_months>=? AND tenure_months<?`);
-      const tenureFits = byDisease.filter((row) => row.n >= 300).slice(0, 5).map((row) => {
-        const rows = bins.map(([from, to]) => {
-          const found = tenureQuery.get(row.diseaseId, from, to) as Record<string, unknown>;
-          return { from, to, months: Number(found.m ?? 0), k: Number(found.k ?? 0), n: Number(found.n ?? 0) };
-        }).filter((entry) => entry.n > 0);
-        // x = log2(근속 연수). 근속이 두 배가 될 때 인정 오즈가 몇 배가 되나로 읽는다.
-        const fit = stats.logisticFit(rows.map((entry) => ({ x: Math.log2(Math.max(entry.months / 12, 1 / 12)), k: entry.k, n: entry.n })));
-        return { diseaseId: row.diseaseId, n: rows.reduce((sum, entry) => sum + entry.n, 0), bins: rows.map((entry) => ({ ...entry, years: entry.months / 12, rate: stats.wilson(entry.k, entry.n) })), fit, oddsPerDoubling: fit ? Math.exp(fit.b1) : null };
-      });
-      const bodyParts = (this.publicDb.prepare(`SELECT body_part AS part, SUM(outcome='인정') AS k, COUNT(*) AS n ${base} AND body_part IS NOT NULL AND body_part<>'' GROUP BY body_part ORDER BY n DESC LIMIT 10`).all() as Record<string, unknown>[])
-        .map((row) => ({ part: String(row.part), ...stats.wilson(Number(row.k), Number(row.n)) }));
-      const span = this.publicDb.prepare(`SELECT MIN(substr(decided_on,1,4)) AS first, MAX(substr(decided_on,1,4)) AS last ${base}`).get() as Record<string, unknown>;
-      this.archiveStatsCache = {
-        available: true, stage: '질병판정위원회', byDisease, tenureFits, bodyParts, span: { from: span.first ?? null, to: span.last ?? null },
-        note: '질병판정위원회 판정의 집계입니다. 어느 질병군 검색어에 돈과 글을 쓸지 정하는 데만 씁니다. 개별 사건의 승인 가능성이 아닙니다.'
-      };
-    } catch {
-      this.archiveStatsCache = { available: false, reason: '공개 아카이브에서 판정 통계를 읽지 못했습니다.' };
+    const signature = this.publicArchiveSignature();
+    const stored = (this.db.prepare("SELECT value FROM local_meta WHERE key='archive_stats_cache'").get() as Record<string, unknown> | undefined)?.value;
+    const saved = parseJson<{ signature?: string; raw?: ArchiveRawStats }>(stored, {});
+    if (saved.signature === signature && saved.raw) {
+      this.archiveStatsCache = finalizeArchiveStats(saved.raw);
+      return this.archiveStatsCache;
     }
-    return this.archiveStatsCache;
+    // 작은 판례 파일(시험용 표본·초기 설치)은 한 번 훑는 데 몇십 ms 라 그 자리에서 센다. 큰 파일만 워커로.
+    if (this.publicArchiveBytes() <= SYNC_ARCHIVE_LIMIT_BYTES) {
+      try {
+        const raw = aggregateArchiveRows(this.publicDb.prepare(ARCHIVE_STATS_QUERY).iterate() as Iterable<ArchiveStatsRow>);
+        this.db.prepare("INSERT OR REPLACE INTO local_meta(key,value) VALUES('archive_stats_cache',?)").run(JSON.stringify({ signature, raw, computedAt: new Date().toISOString(), ms: null }));
+        this.archiveStatsCache = finalizeArchiveStats(raw);
+        return this.archiveStatsCache;
+      } catch {
+        return { available: false, reason: '공개 아카이브에서 판정 통계를 읽지 못했습니다.' };
+      }
+    }
+    this.warmArchiveStats();
+    if (this.archiveStatsWorkerError) return { available: false, reason: `공개 아카이브에서 판정 통계를 읽지 못했습니다 — ${this.archiveStatsWorkerError}` };
+    return { available: false, pending: true, reason: '공개 판례를 집계하는 중입니다 — 한 번만 하고 보관합니다. 끝나면 자동으로 채워집니다.' };
+  }
+
+  /** 앱이 켜지면 부른다. 보관이 없을 때만 워커를 한 번 띄운다(메인 스레드는 건드리지 않는다). */
+  warmArchiveStats(): void {
+    if (this.archiveStatsCache || this.archiveStatsWorker) return;
+    if (this.publicArchiveBytes() <= SYNC_ARCHIVE_LIMIT_BYTES) { this.archiveStats(); return; }
+    const signature = this.publicArchiveSignature();
+    const stored = (this.db.prepare("SELECT value FROM local_meta WHERE key='archive_stats_cache'").get() as Record<string, unknown> | undefined)?.value;
+    if (parseJson<{ signature?: string }>(stored, {}).signature === signature) return;
+    let worker: Worker;
+    try {
+      worker = new Worker(path.join(__dirname, 'archiveStatsWorker.js'), { workerData: { publicArchive: this.paths.publicArchive } });
+    } catch (error) {
+      this.archiveStatsWorkerError = error instanceof Error ? error.message : String(error);
+      return;
+    }
+    this.archiveStatsWorker = worker;
+    worker.once('message', (message: { ok: boolean; raw?: ArchiveRawStats; error?: string; ms?: number }) => {
+      if (message.ok && message.raw) {
+        this.db.prepare("INSERT OR REPLACE INTO local_meta(key,value) VALUES('archive_stats_cache',?)").run(JSON.stringify({ signature, raw: message.raw, computedAt: new Date().toISOString(), ms: message.ms ?? null }));
+        this.archiveStatsCache = finalizeArchiveStats(message.raw);
+        this.archiveStatsWorkerError = null;
+      } else {
+        this.archiveStatsWorkerError = message.error ?? '집계 워커가 결과를 내지 않았습니다.';
+      }
+      this.archiveStatsWorker = null;
+    });
+    worker.once('error', (error) => { this.archiveStatsWorkerError = error.message; this.archiveStatsWorker = null; });
+    worker.once('exit', () => { if (this.archiveStatsWorker === worker) this.archiveStatsWorker = null; });
   }
 
   /**
    * AI 에이전트가 읽는 사무소 지표. 이름·연락처·사건명·메모·열린 문의 목록을 넣지 않는다(docs/12 §4-2 분석층).
    * 집계 수와 비율, 금액 합계만 담는다.
    */
-  private analysisSnapshot(payload: Record<string, unknown>): Record<string, unknown> {
+  private async analysisSnapshot(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     const sales = this.salesAnalytics({}) as Record<string, any>;
     const marketing = this.marketingAnalytics({ days: 0, adSpend: payload.adSpend ?? 0 }) as Record<string, any>;
     const management = this.managementAnalytics({ adSpend: payload.adSpend ?? 0 }) as Record<string, any>;
     const archive = this.archiveStats() as Record<string, any>;
+    const place = this.placeWeekly() as Record<string, any>;
+    const channels = this.channelResults({}) as Record<string, any>;
+    // GA4 는 여기서 바깥으로 나가지 않는다. 이 파일은 자주 다시 쓰이고, 그때마다 구글을 부르면
+    // 호출 한도를 쓴다. 보관된 응답이 있으면 그것을, 없으면 「아직 없다」를 적는다.
+    const ga4Cache = this.db.prepare('SELECT fetched_at, payload FROM ga4_cache WHERE days=28').get() as Record<string, unknown> | undefined;
+    const ga4Payload = ga4Cache ? parseJson<Record<string, any>>(ga4Cache.payload, {}) : null;
+    let ga4Configured = false;
+    let ga4Reason: string | null = 'GA4 를 아직 연결하지 않았습니다.';
+    try {
+      const credentials = await this.ga4Store?.load();
+      if (credentials) { ga4Configured = true; ga4Reason = ga4Payload ? null : '연결은 했지만 아직 보고서를 한 번도 받지 않았습니다.'; }
+    } catch (error) { ga4Reason = error instanceof Error ? error.message : String(error); }
     return {
       generatedAt: new Date().toISOString(),
       note: '이름·연락처·사건명·메모를 넣지 않은 사무소 집계입니다. 표본 수(n)와 구간(low~high)을 함께 읽어야 합니다.',
@@ -2355,7 +3383,29 @@ class SqliteLocalVault implements LocalVault {
       },
       management: { totals: management.totals, months: management.months, aging: management.aging, stageAging: management.stageAging, deadlineLoad: management.deadlineLoad, feeByDisease: management.feeByDisease, acquisition: management.acquisition },
       archive: archive.available ? { stage: archive.stage, span: archive.span, byDisease: archive.byDisease, bodyParts: archive.bodyParts, tenureFits: archive.tenureFits.map((item: any) => ({ diseaseId: item.diseaseId, n: item.n, oddsPerDoubling: item.oddsPerDoubling, fit: item.fit, bins: item.bins })), note: archive.note } : archive,
-      assumptions: this.analysisAssumptions()
+      // 매체 원장. 여기도 집계만 — 플레이스 메모는 사무소가 쓴 자유 문장이라 넣지 않는다.
+      place: {
+        latest: place.latest
+          ? { week_start: place.latest.week_start, views: place.latest.views, saves: place.latest.saves,
+              directions: place.latest.directions, calls: place.latest.calls, new_reviews: place.latest.new_reviews,
+              photo_reviews: place.latest.photo_reviews, posts: place.latest.posts, top_keywords: place.latest.top_keywords }
+          : null,
+        missingWeeks: place.missingWeeks, reviewCallFit: place.reviewCallFit, reference: place.reference
+      },
+      channelResults: { byChannel: channels.byChannel },
+      ga4: {
+        configured: ga4Configured,
+        fetchedAt: ga4Cache ? String(ga4Cache.fetched_at) : null,
+        totals: ga4Payload?.totals ?? null,
+        channels: (ga4Payload?.channels ?? []).slice(0, 5),
+        ...(ga4Reason ? { reason: ga4Reason } : {})
+      },
+      pacing: this.budgetPacing({ adSpend: payload.adSpend ?? null }),
+      assumptions: this.analysisAssumptions(),
+      limits: this.marketingLimits(),
+      limitChanges: (this.marketingLimitHistory({ limit: 20 }) as { items: unknown[] }).items,
+      // 지난번에 기각된 권고와 사유. 같은 말을 다시 올리지 않기 위해 AI 가 먼저 읽는다.
+      rejectedAdvice: (this.limitAdvice({ decision: 'rejected', limit: 20 }) as { items: unknown[] }).items
     };
   }
 
@@ -2418,6 +3468,28 @@ class SqliteLocalVault implements LocalVault {
       case 'deletePayment': return this.deletePayment(payload);
       case 'channelCosts': return this.channelCosts();
       case 'saveChannelCost': return this.saveChannelCost(payload);
+      case 'marketingLimits': return this.marketingLimits();
+      case 'saveMarketingLimits': return this.saveMarketingLimits(payload);
+      case 'marketingLimitHistory': return this.marketingLimitHistory(payload);
+      case 'budgetPlan': return this.budgetPlan(payload);
+      case 'budgetPacing': return this.budgetPacing(payload);
+      case 'channelModel': return this.channelModel(payload);
+      case 'simulateAllocation': return this.simulateAllocation(payload);
+      case 'marketingTracking': return this.marketingTracking();
+      case 'saveMarketingTracking': return this.saveMarketingTracking(payload);
+      case 'placeWeekly': return this.placeWeekly();
+      case 'savePlaceWeekly': return this.savePlaceWeekly(payload);
+      case 'deletePlaceWeekly': return this.deletePlaceWeekly(payload);
+      case 'channelResults': return this.channelResults(payload);
+      case 'saveChannelResult': return this.saveChannelResult(payload);
+      case 'deleteChannelResult': return this.deleteChannelResult(payload);
+      case 'ga4Config': return this.ga4Config();
+      case 'saveGa4Config': return this.saveGa4Config(payload);
+      case 'clearGa4Config': return this.clearGa4Config();
+      case 'ga4Report': return this.ga4Report(payload);
+      case 'limitAdvice': return this.limitAdvice(payload);
+      case 'saveLimitAdvice': return this.saveLimitAdvice(payload);
+      case 'decideLimitAdvice': return this.decideLimitAdvice(payload);
       case 'analysisAssumptions': return this.analysisAssumptions();
       case 'saveAnalysisAssumptions': return this.saveAnalysisAssumptions(payload);
       case 'localVaultStatus': return this.status();
@@ -2431,12 +3503,16 @@ class SqliteLocalVault implements LocalVault {
   }
 }
 
-export async function openLocalVault(input: { userData: string; documents: string; publicArchive: string; keyProvider: LocalKeyProvider }): Promise<LocalVault> {
+export async function openLocalVault(input: {
+  userData: string; documents: string; publicArchive: string; keyProvider: LocalKeyProvider;
+  /** GA4 자격 저장소. 운영체제 암호화 저장소를 쓰므로 메인 프로세스가 만들어 넘긴다(시험에서는 없어도 된다). */
+  ga4Store?: ga4.Ga4Store;
+}): Promise<LocalVault> {
   const root = path.join(path.resolve(input.userData), '개인금고');
   const backups = path.join(path.resolve(input.documents), '치유 업무자료', '백업');
   const paths: LocalVaultPaths = { root, database: path.join(root, 'chiyu-local.sqlite3'), keyVault: path.join(root, 'local-key.vault'), backups, publicArchive: path.resolve(input.publicArchive) };
   if (!existsSync(paths.publicArchive)) throw new LocalVaultError('PUBLIC_ARCHIVE_MISSING', `공공 아카이브 파일을 찾지 못했습니다: ${paths.publicArchive}`);
   await mkdir(root, { recursive: true }); await mkdir(backups, { recursive: true });
   const key = await input.keyProvider.loadOrCreateKey();
-  try { return new SqliteLocalVault(paths, key); } catch (error) { key.fill(0); throw error; }
+  try { return new SqliteLocalVault(paths, key, input.ga4Store ?? null); } catch (error) { key.fill(0); throw error; }
 }

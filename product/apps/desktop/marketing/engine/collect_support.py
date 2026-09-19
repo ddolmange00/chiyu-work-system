@@ -246,7 +246,16 @@ def main() -> int:
     say = lambda m: print(m, flush=True)
 
     rec = pd.read_excel(KW, sheet_name="추천키워드")
-    gold = rec[rec["사분면"].astype(str).str.startswith("1_")].nlargest(12, "괴리도")
+    # 🔴 「사분면」·「괴리도」는 발굴 때 블로그 문서 수(API HUB)를 받았을 때만 생기는 열이다.
+    #    동봉 데이터셋(2026-09-01)과 API HUB 없이 만든 표에는 없어서 여기서 KeyError 로 죽었다
+    #    (2026-09-13 실사고, 시연 금고 23:18 「블로그 순위·지식iN 종료코드 1」). 없으면
+    #    기회점수 상위로 대신 고르고 **그렇게 골랐다고 말한다.**
+    if "사분면" in rec.columns and "괴리도" in rec.columns:
+        gold = rec[rec["사분면"].astype(str).str.startswith("1_")].nlargest(12, "괴리도")
+    else:
+        say("[안내] 이 발굴표에는 사분면·괴리도 열이 없습니다(블로그 문서 수 없이 만든 표). "
+            "블로그 중복 확인 대상은 기회점수 상위 12개로 고릅니다.")
+        gold = rec.nlargest(12, "기회점수")
 
     try:
         hub = NaverHubClient.from_env()

@@ -30,6 +30,8 @@ import argparse
 import json
 import os
 import secrets
+import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -65,19 +67,30 @@ PORT = 8765  # main() 이 실제 포트로 덮어쓴다
 #
 #    `why` 에 옛 섹션 번호(16~19번, 3·11번)를 적어 뒀는데 **번호도 지웠다.**
 #    이제 기능 이름으로 적는다.
+# 🔴 **순서 = 가벼운 것부터** (2026-09-13, 대표님 "수집이 왜 이렇게 오래 걸리냐").
+#    전에는 `keywords`(20분)가 맨 앞이었다. 자동 최신화는 이 순서대로 하나씩
+#    돌므로, 3분이면 끝나는 지식iN 자료가 **20분을 기다린 뒤에야** 화면에 떴다.
+#    오래 걸리는 것을 먼저 세울 이유가 없다 — 작업마다 산출 파일이 따로라
+#    하나가 끝나는 즉시 `freshness()` 가 그 줄을 「최신」으로 바꾼다.
 TASKS = {
-    "keywords": {"name": "키워드 발굴", "cmd": [sys.executable, "run.py"],
-                 "file": None,
-                 "why": "광고 탭 전체와 글감의 원재료. API 호출이 많아 월 1회 권장",
-                 "minutes": 20},
-    "support": {"name": "블로그 순위·지식iN", "cmd": [sys.executable, "collect_support.py"],
-                "file": "작성지원.json",
-                "why": "「지난 글 성적표」·「대표 검색어」. 순위는 매일 바뀐다",
-                "minutes": 5},
     "kin3": {"name": "지식iN 3부류", "cmd": [sys.executable, "collect_kin3.py"],
              "file": "지식iN_3부류.json",
              "why": "지식iN 탭 전체. kin.naver.com 을 1.2초 간격으로 부른다",
              "minutes": 3},
+    # 🔴 지식iN «답변 대기열» (계약 §15.3). `kin3` 가 «어떤 글이 있나»를 모으면
+    #    이쪽은 **오늘 답할 질문 30개**를 본문까지 읽어 줄 세운다. 둘을 한 작업으로
+    #    합치지 않는 이유는 주기와 실패 성질이 다르기 때문이다 — 대기열은
+    #    kin.naver.com 본문을 1.2초 간격으로 읽어 8분이 걸리고, API HUB 키가 없어도
+    #    (Exa 공용 통로·저장물만으로) 반쯤은 선다.
+    "kin_queue": {"name": "지식iN 답변 대기열",
+                  "cmd": [sys.executable, "collect_kin_queue.py"],
+                  "file": "지식iN_답변대기.json",
+                  "why": "「오늘 답할 질문」. 질문 본문·답변 수를 읽어 상위 30개를 세운다",
+                  "minutes": 8},
+    "support": {"name": "블로그 순위·지식iN", "cmd": [sys.executable, "collect_support.py"],
+                "file": "작성지원.json",
+                "why": "「지난 글 성적표」·「대표 검색어」. 순위는 매일 바뀐다",
+                "minutes": 5},
     "device": {"name": "기기별 진입가", "cmd": [sys.executable, "collect_device.py"],
                "file": "기기별_진입가.json",
                "why": "PC 와 모바일은 다른 경매다. 104개 중 63개가 30% 이상 갈린다",
@@ -90,6 +103,22 @@ TASKS = {
              "file": "성과_추세.json",
              "why": "「성과」 탭. 지난달 실적을 회수한다 — 월초에 한 번",
              "minutes": 2},
+    # 🔴 `keywords` 를 둘로 갈랐다 (2026-09-13). **발굴과 재측정은 주기가 다르다.**
+    #    매일 달라지는 것은 «어떤 검색어가 있나»(발굴)가 아니라 «그 값이 얼마나»
+    #    (진입가·검색량)다. 그래서 매일은 실제로 쓰는 것만 다시 잰다 —
+    #    등급 S·A + 지금 광고에 올라간 검색어(실측 2,247개, 호출 540회).
+    #    전수 발굴은 `auto.keywords_days`(기본 30일)마다 `keywords` 가 한다.
+    "keywords_daily": {"name": "쓰는 검색어 값 갱신",
+                       "cmd": [sys.executable, "run.py", "--daily"],
+                       "file": "키워드_일일갱신.json",
+                       "why": "등급 S·A 와 등록 광고의 진입가·검색량만 다시 잰다. "
+                              "진입가는 경매라 하루면 달라진다",
+                       "minutes": 7},
+    "keywords": {"name": "키워드 발굴(전수)", "cmd": [sys.executable, "run.py"],
+                 "file": None,
+                 "why": "새 검색어를 캐낸다. 21,953개를 전수로 다시 재므로 20분 넘게 "
+                        "걸린다 — 그래서 30일에 한 번이다(설치본에 동봉된 표로 시작한다)",
+                 "minutes": 20},
     "html": {"name": "대시보드 다시 그리기", "cmd": [sys.executable, "build_html.py"],
              "file": "치유_대시보드.html", "why": "API 안 씀. 공짜라 자주 돌려도 된다",
              "minutes": 1},
@@ -105,8 +134,62 @@ TASKS = {
 #    일별로 쌓아 두면 추세가 촘촘해지고, 안 받으면 그날치는 영영 못 채운다.
 #    `kin3` 는 kin.naver.com 을 검색어 수만큼 부른다(1.2초 간격, 약 3분).
 #    지식iN 질문은 매일 바뀌므로 매일 받는 것이 맞다.
+# 자동 최신화 기본값(계약 §10.1). `daily` 는 **달력상 오늘**, `keywords`(전수
+# 발굴)만 `keywords_days` 로 따로 센다 —
+# 🔴 키워드 발굴은 API 호출이 많고 20분 걸린다. 매일 돌리면 호출 한도를 그것이
+#    다 먹고, 사무소가 실제로 쓰는 실시간 조회가 상한에 막힌다. 그래서 30일이다
+#    (2026-09-13, 7→30 — 설치본이 발굴표를 동봉하므로 첫 표를 만들려고 돌 일이 없고,
+#    «어떤 검색어가 있나»는 달 단위로도 거의 안 바뀐다).
+#    대신 **실제로 쓰는 검색어만** 다시 재는 `keywords_daily` 가 매일 돈다.
+#
+# 🔴 `v` 는 이 기본값의 판이다 (2026-09-13). 설정 파일은 한 번 저장되면 그 뒤로
+#    기본값이 바뀌어도 따라오지 않는다 — 실제로 `keywords_daily` 를 만들어도
+#    이미 저장된 `daily` 목록에는 영영 안 들어갔다. 판이 오르면 `auto_conf()` 가
+#    **자동 목록을 새 기본값으로 한 번 맞춘다**(사람이 끈 `enabled` 는 안 건드린다).
+# 🔴 판 4 (2026-09-13, 계약 §15.2): 지식iN 답변 대기열(`kin_queue`)을 자동 목록에
+#    넣는다. 판이 오르면 `auto_conf()` 가 목록만 새 기본값으로 맞춘다.
+AUTO_VERSION = 4
+
+DEFAULT_AUTO = {"enabled": True,
+                "daily": ["kin3", "kin_queue", "support", "device", "perf", "keywords_daily"],
+                "keywords_days": 30,
+                "v": AUTO_VERSION}
+# 판 2 까지의 발굴 주기 기본값. 저장된 값이 이것이면 사람이 정한 값이 아니라 옛 기본값이다.
+_OLD_KEYWORDS_DAYS = 7
+
+# 새벽 초안 개수의 허용 범위(계약 §15.2). 0 이면 초안을 만들지 않는다.
+DRAFTS_MIN = 0
+DRAFTS_MAX = 30
+COLLECTOR_MODES = ("local", "server")
+
 DEFAULT_CONF = {"enabled": True, "time": "07:00",
-                "tasks": ["support", "kin3", "device", "perf", "html"]}
+                "tasks": ["kin3", "kin_queue", "support", "device", "perf",
+                          "keywords_daily", "html"],
+                # 🔴 누가 수집하나 (계약 §15.2). `local` = 이 컴퓨터가 직접 모은다
+                #    (1인 사무소). `server` = 24시간 서버 한 대가 새벽에 모으고
+                #    나머지 컴퓨터는 **읽기만** 한다 — 여러 명이 같은 아카이브를
+                #    보면서 저마다 네이버를 부르면 한도를 나눠 먹고 잠금이 엉킨다.
+                "collector": "local",
+                # collector=="server" 일 때 수집하는 컴퓨터의 이름(`host_name()`).
+                "server_host": "",
+                # 새벽에 만들 지식iN 답변 초안 개수(앱이 Claude 로 만든다).
+                "drafts": 10,
+                "auto": DEFAULT_AUTO}
+
+# 🔴 화면 탭 ↔ 그 탭이 실제로 읽는 산출물의 작업. **화면이 이 표를 하드코딩하지
+#    않게** `freshness()` 응답에 그대로 실어 보낸다 — 탭을 열 때 「이 탭 자료만」
+#    최신화할 수 있어야 하고, 목록이 두 군데 적히면 화면과 서버가 갈라진다.
+#    「지식iN 기회」는 `kin-opportunities` 가 자체 수집·캐시하므로 여기 없다.
+TAB_TASKS = {
+    "summary": ["kin3", "kin_queue", "support", "device", "perf", "keywords_daily"],
+    "keywords": ["keywords_daily"],
+    "ads": ["device", "perf"],
+    # 지식iN 탭은 **대기열을 읽는다**(계약 §15.3). 맨 앞이 오늘 답할 질문이다.
+    "knowledge": ["kin_queue", "kin3", "support"],
+    "place": [],
+    "local": [],
+    "web": [],
+}
 
 _jobs: dict[str, dict] = {}
 _lock = threading.Lock()
@@ -166,6 +249,44 @@ def _structure_cached(client):
     with _cache_lock:
         _struct_cache[키] = (now, ents)
     return ents
+
+
+def warm_console_cache() -> None:
+    """서버가 뜨자마자 **화면 첫 진입이 부르는 무거운 계산**을 미리 돌려 둔다.
+
+    🔴 왜 (2026-09-13, 대표님 "첫 화면이 렉이 걸린다"). 「오늘」 화면 하나가
+       33,551행 워크북을 훑는 `build_ops.compute()` 를 부르고, 추천·알림이 같은
+       표를 또 훑는다. 캐시는 이미 있지만 **첫 사람이 그 비용을 전부 낸다** —
+       그리고 그 첫 사람이 늘 사무소다.
+
+    ⚠️ 잠금을 새로 만들지 않는다. 데우는 중에 진짜 요청이 오면 **기다리지 않고**
+       자기 계산을 한다(둘 다 같은 `lru_cache` 에 앉는다). 예열이 요청을 막으면
+       그것은 예열이 아니라 지연이다.
+
+    실패해도 조용히 넘어간다 — 캐시는 있으면 좋은 것이지 필수가 아니다.
+    """
+    sys.path.insert(0, str(ROOT))
+    started = time.monotonic()
+    try:
+        import console_data
+    except Exception as exc:                           # noqa: BLE001
+        print(f"[예열] 콘솔 모듈을 못 읽었습니다 — {type(exc).__name__}: {exc}")
+        return
+    단계 = (("오늘", console_data.today_payload),
+            ("운영표", console_data._ops_data),
+            ("추천", console_data.recommendations),
+            ("알림", console_data.alerts))
+    걸린 = []
+    for 이름, fn in 단계:
+        t0 = time.monotonic()
+        try:
+            fn()
+        except Exception as exc:                       # noqa: BLE001
+            걸린.append(f"{이름} 실패({type(exc).__name__})")
+            continue
+        걸린.append(f"{이름} {time.monotonic() - t0:.1f}초")
+    print(f"[예열] 화면 캐시 준비 완료 {time.monotonic() - started:.1f}초 — "
+          + " · ".join(걸린))
 
 
 def warm_ad_cache() -> None:
@@ -234,11 +355,64 @@ def load_conf() -> dict:
 
 
 def save_conf(c: dict) -> dict:
+    """`DEFAULT_CONF` 에 있는 키만 받아 저장한다(부분 갱신).
+
+    🔴 새 키는 **값도 본다** (계약 §15.2). `collector` 에 오타가 들어가면
+       `is_collector()` 가 거짓이 되어 **아무 컴퓨터도 수집하지 않는다** —
+       화면에는 「서버가 수집합니다」만 뜨고 자료는 영영 오늘 것이 안 된다.
+       초안 개수도 마찬가지다: 음수·300 같은 값이 그대로 저장되면 새벽에
+       Claude 를 300번 부른다.
+    """
     cur = load_conf()
-    cur.update({k: v for k, v in c.items() if k in DEFAULT_CONF})
+    받은 = {k: v for k, v in c.items() if k in DEFAULT_CONF}
+    if "collector" in 받은:
+        mode = str(받은["collector"] or "").strip()
+        받은["collector"] = mode if mode in COLLECTOR_MODES else DEFAULT_CONF["collector"]
+    if "server_host" in 받은:
+        받은["server_host"] = str(받은["server_host"] or "").strip()
+    if "drafts" in 받은:
+        try:
+            drafts = int(받은["drafts"])
+        except (TypeError, ValueError):
+            drafts = DEFAULT_CONF["drafts"]
+        받은["drafts"] = max(DRAFTS_MIN, min(drafts, DRAFTS_MAX))
+    cur.update(받은)
     CONF.parent.mkdir(parents=True, exist_ok=True)
     CONF.write_text(json.dumps(cur, ensure_ascii=False, indent=1), encoding="utf-8")
     return cur
+
+
+def is_collector(conf: dict | None = None) -> bool:
+    """이 컴퓨터가 **수집하는 쪽**인가 (계약 §15.2).
+
+    `collector == "local"` 이면 이 컴퓨터가 직접 모은다. `"server"` 면 설정에 적힌
+    `server_host` 와 이 컴퓨터 이름이 같을 때만 모으고, 나머지는 읽기만 한다.
+
+    ⚠️ `server` 인데 `server_host` 가 비어 있으면 **아무도 수집하지 않는다.**
+       그 상태를 조용히 「내가 수집한다」로 바꾸지 않는다 — 두 대가 동시에
+       네이버를 부르는 것보다, 상태줄이 「서버 수집이 오늘 없음」을 말하는 편이 낫다.
+    """
+    c = conf if conf is not None else load_conf()
+    if str(c.get("collector") or "local") != "server":
+        return True
+    return host_name() == str(c.get("server_host") or "").strip()
+
+
+def collector_state(conf: dict | None = None) -> dict:
+    """상태줄이 읽는 수집 주체 정보(계약 §15.2 의 `freshness().collector`)."""
+    c = conf if conf is not None else load_conf()
+    return {"mode": str(c.get("collector") or "local"),
+            "server_host": str(c.get("server_host") or "").strip(),
+            "is_collector": is_collector(c),
+            "host": host_name()}
+
+
+def collector_reason(conf: dict | None = None) -> str:
+    """수집 주체가 아닐 때 화면에 그대로 나가는 한국어 사유."""
+    c = conf if conf is not None else load_conf()
+    server = str(c.get("server_host") or "").strip()
+    이름 = f"서버({server})" if server else "수집 담당 컴퓨터(설정에 이름이 비어 있습니다)"
+    return f"{이름}가 수집합니다 — 이 컴퓨터는 읽기만 합니다."
 
 
 # ── 상태 ────────────────────────────────────────────────────────────────
@@ -349,9 +523,27 @@ def _stream(cmd: list[str], job: dict, timeout: int = 3600) -> int:
             del job["log"][:-60]                 # 로그가 무한정 자라지 않게
         if time.monotonic() - started > timeout:
             pr.kill()
-            job["log"].append(f"[중단] {timeout}초를 넘겨 종료했습니다.")
+            job["log"].append(f"[중단] 상한 {timeout // 60}분 초과로 중단했습니다.")
             return 1
+    if time.monotonic() - started > timeout:
+        # 출력이 끊긴 채 매달린 경우. 위 루프는 줄이 와야 도는데, 줄이 안 오면
+        # 영영 안 돈다. 끝난 뒤 한 번 더 본다.
+        pr.kill()
+        job["log"].append(f"[중단] 상한 {timeout // 60}분 초과로 중단했습니다.")
+        return 1
     return pr.wait()
+
+
+def task_timeout(key: str) -> int:
+    """이 작업에 줄 최대 시간(초) = `TASKS[key]['minutes']` × 3.
+
+    🔴 왜 (2026-09-13). 상한이 작업과 무관하게 3,600초였다. 3분짜리 지식iN 수집이
+       어딘가에서 멈추면 **한 시간을 통째로 먹고**, 그동안 잠금이 걸려 있어 다른
+       사람도 수집하지 못한다. 예상 시간의 3배면 느린 날을 견디면서도 멈춘 것은
+       빨리 잡는다.
+    """
+    minutes = int((TASKS.get(key) or {}).get("minutes") or 10)
+    return max(60, minutes * 3 * 60)
 
 
 def run_task(key: str, rebuild: bool = True) -> str:
@@ -375,13 +567,13 @@ def run_task(key: str, rebuild: bool = True) -> str:
         try:
             # 이제 모든 작업이 스크립트다. 함수형(`cmd is None`)이던
             # 계절·축은 화면에서 빠지면서 갱신 목록에서도 뺐다.
-            rc = _stream(TASKS[key]["cmd"], job)
+            rc = _stream(TASKS[key]["cmd"], job, timeout=task_timeout(key))
             if rc != 0:
                 job["log"].append(f"[오류] 종료코드 {rc}")
                 job["state"] = "failed"
                 return
             # 데이터가 바뀌었으면 HTML 도 다시 그려야 화면에 반영된다.
-            if rebuild and key in ("keywords", "support", "kin3", "perf"):
+            if rebuild and key in ("keywords", "keywords_daily", "support", "kin3", "perf"):
                 job["log"].append("대시보드 다시 그리는 중…")
                 _stream([sys.executable, "build_html.py"], job, timeout=900)
             job["state"] = "done"
@@ -411,6 +603,25 @@ def _wait_task(key: str, timeout: int = 3600) -> str:
     return "timeout"
 
 
+def _wait_collection(owner: str, timeout: int = 2 * 3600, every: int = 20) -> str:
+    """`auto_refresh` 가 시작한 수집이 끝날 때까지 기다린다.
+
+    🔴 `auto_refresh` 는 스레드를 띄우고 **바로 돌아온다.** 그래서 새벽 스케줄러가
+       그 자리에서 요약을 예열하면 **수집 전 자료로** 데운다 — 예열이 오히려
+       낡은 값을 굳힌다. 끝난 것은 **잠금이 지워졌는가**로 안다(수집을 끝낸 쪽이
+       기록을 쓰고 잠금을 지운다).
+
+    Returns: `"done"`(잠금이 풀림) · `"timeout"`(상한까지 안 풀림).
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(every)
+        lock = read_lock()
+        if not lock or str(lock.get("owner") or "") != owner:
+            return "done"
+    return "timeout"
+
+
 def scheduler() -> None:
     """일 1회. 매분 확인하고 설정된 시각과 맞으면 돌린다.
 
@@ -425,27 +636,719 @@ def scheduler() -> None:
             today = datetime.now().strftime("%Y-%m-%d")
             if c.get("enabled") and now == c.get("time") and last != today:
                 last = today
-                # 🔴 **순서대로, 하나씩 끝날 때까지 기다린다** (2026-08-26).
-                #
-                #    전에는 `run_task()` 를 2초 간격으로 던지기만 했다.
-                #    `run_task` 는 스레드를 띄우고 바로 돌아오므로 세 작업이
-                #    **동시에** 돌았고, 맨 뒤의 `html`(다시 그리기)이
-                #    **앞 작업이 끝나기 전에** 화면을 그렸다 — 새 데이터를
-                #    받아 놓고 낡은 화면을 내보내는 셈이다.
-                #    게다가 `build_html.py` 가 둘 이상 겹쳐 돌 수 있었다.
-                for t in c.get("tasks") or []:
-                    if t not in TASKS:
-                        continue
-                    # 맨 뒤 `html` 이 한 번에 그리므로 개별 재빌드는 끈다.
-                    run_task(t, rebuild=False)
-                    상태 = _wait_task(t)
-                    if 상태 != "done":
-                        # 하나가 실패해도 나머지는 계속한다. 다만 로그에 남긴다.
-                        _jobs.setdefault(t, {}).setdefault("log", []).append(
-                            f"[자동 갱신] 상태 {상태} — 다음 작업으로 넘어갑니다")
-        except Exception:                              # noqa: BLE001
-            pass
+                # 🔴 수집 주체가 아니면 새벽에도 돌지 않는다 (계약 §15.2).
+                #    여러 대가 같은 아카이브를 보는 사무소에서 전부가 06:00 에
+                #    깨어나면 한도를 나눠 먹고 잠금을 서로 빼앗는다.
+                if not is_collector(c):
+                    print(f"[새벽 자동수집] {collector_reason(c)}")
+                    time.sleep(60)          # 같은 분에 두 번 판정하지 않는다
+                    continue
+                # 🔴 **순서대로, 하나씩 끝날 때까지 기다린다** (2026-08-26 교훈).
+                #    던져 놓고 돌아오면 `html`(다시 그리기)이 앞 작업보다 먼저
+                #    끝나 **새 데이터를 받아 놓고 낡은 화면**을 내보낸다.
+                #    그 순서 지키기는 이제 `_run_lanes` 안에 있다.
+                # 🔴 자동 최신화와 **같은 경로**로 돈다 (계약 §15.2).
+                #    전에는 `_run_lanes` 를 직접 불렀다 — 그러면 잠금도,
+                #    `수집_기록.json` 도 남지 않아 **새벽에 누가 무엇을 받았는지**
+                #    화면이 알 수 없었고, 같은 아카이브를 보는 다른 컴퓨터는
+                #    「오늘 수집 없음」으로 읽고 자기도 돌았다.
+                #    `force=True` 는 새벽에는 오늘 것이 아직 없어도, 있어도
+                #    한 번은 다시 받는다는 뜻이다(사람이 누른 「지금 최신화」와 같다).
+                결과 = auto_refresh(by="새벽 자동수집", force=True)
+                시작 = 결과.get("started") or []
+                if not 시작:
+                    print(f"[새벽 자동수집] 돌리지 않았습니다 — {결과.get('reason') or '사유 없음'}")
+                else:
+                    print(f"[새벽 자동수집] {len(시작)}개 시작 — {', '.join(시작)}")
+                    _wait_collection(owner="새벽 자동수집")
+                    # 끝나면 화면 첫 진입이 부르는 무거운 계산을 미리 돌려 둔다.
+                    warm_console_cache()
+        except Exception as exc:                       # noqa: BLE001
+            # 🔴 **조용히 넘기지 않는다.** 예전에는 `pass` 였다 — 새벽 수집이
+            #    매일 같은 자리에서 터져도 엔진 로그에 한 줄도 남지 않았다.
+            #    여기서 죽으면 안 되므로(다음 날도 돌아야 한다) 잡되, 사유는 적는다.
+            print(f"[새벽 자동수집] 실패 — {type(exc).__name__}: {exc}")
         time.sleep(30)
+
+
+# ── 자동 최신화와 공유 아카이브 (계약 §10.1) ────────────────────────────
+#
+# 원리: **아카이브 폴더가 공유 저장소다.** 최신 여부를 따로 기록하지 않고
+# 산출물 파일의 mtime 으로 판정한다. 기록을 따로 두면 파일과 기록이 갈라지고,
+# 그때 화면은 「최신」이라 말하면서 낡은 값을 보여 준다.
+#
+# 여러 명이 같은 폴더(OneDrive·네트워크 드라이브)를 보면 한 명이 최신화한 것을
+# 나머지가 그대로 읽는다. 그래서 **잠금도 폴더 안 파일**이다 — 프로세스 안의
+# 변수로 걸면 다른 컴퓨터가 그것을 볼 수 없어 둘이 동시에 네이버를 부른다.
+
+LOCK_FILE = OUT / "수집_잠금.json"
+RUN_FILE = OUT / "수집_기록.json"
+
+# 잠금을 죽은 것으로 보는 시간. 가장 긴 작업(키워드 발굴 20분)의 몇 배를 둔다 —
+# 짧게 잡으면 정상 수집 중인 남의 잠금을 빼앗아 둘이 같이 돈다.
+LOCK_STALE_HOURS = 3
+DAILY_THRESHOLD_HOURS = 24
+
+# 잠금 소유자가 살아 있다는 신호를 얼마마다 남기나 / 얼마나 끊기면 죽은 것으로 보나.
+# 🔴 3시간 규칙(`LOCK_STALE_HOURS`)은 **다른 컴퓨터의 잠금에 heartbeat 가 없을 때만**
+#    쓰는 최후의 잣대다. heartbeat 가 있으면 10분으로 훨씬 빨리 판정한다.
+HEARTBEAT_EVERY = 60
+HEARTBEAT_STALE_SECONDS = 600
+
+# 이 엔진이 언제 떴나. 잠금에 적어 두면 「같은 컴퓨터의 **옛** 엔진이 남긴 것」을
+# 사람이 봐도 알 수 있다.
+ENGINE_STARTED_AT = datetime.now().isoformat(timespec="seconds")
+
+# 어느 인증값이 있어야 도는가. 없으면 **부르지 않고 사유를 남긴다** —
+# 인증 없이 부르면 실패 로그만 쌓이고 화면은 「수집 중」으로 보인다.
+# 🔴 이 표는 «어느 인증값이 필요한가»인 동시에 **«어느 줄에서 도는가»**다
+#    (`_run_lanes`). 새 작업을 여기 안 적으면 인증 확인을 건너뛸 뿐 아니라
+#    자기만의 세 번째 줄이 생겨 **같은 API 를 두 줄이 동시에 두드린다**
+#    (2026-09-13 검증에서 실제로 잡혔다 — keywords_daily 가 device 와 겹쳐 돌았다).
+# 인증값은 필요 없지만 **같은 서비스 줄**에서 차례로 돌아야 하는 작업.
+TASK_LANE = {"kin_queue": "apiHub"}
+TASK_CREDENTIAL = {
+    "keywords": "searchAds", "keywords_daily": "searchAds",
+    "device": "searchAds", "perf": "searchAds",
+    "support": "apiHub", "kin3": "apiHub",
+}
+CREDENTIAL_LABEL = {"searchAds": "검색광고 API 인증값", "apiHub": "네이버 API HUB 인증값"}
+
+
+def host_name() -> str:
+    try:
+        return socket.gethostname()
+    except OSError:
+        return "알 수 없는 컴퓨터"
+
+
+def auto_conf() -> dict:
+    """`대시보드설정.json` 의 `auto`. 없으면 기본값을 만들어 **저장한다**.
+
+    🔴 `load_conf()` 가 아니라 **파일을 직접** 읽는다. `load_conf` 는
+       `DEFAULT_CONF` 를 덮어 돌려주므로 파일에 `auto` 가 없어도 있는 것처럼
+       보이고, 그러면 「없으면 만들어 저장」이 영영 일어나지 않는다
+       (2026-09-13 실측 — 설정 파일의 `auto` 키가 계속 None 이었다).
+    """
+    raw = _read_json_file(CONF) or {}
+    stored = raw.get("auto")
+    merged = {**DEFAULT_AUTO, **(stored if isinstance(stored, dict) else {})}
+    merged["enabled"] = bool(merged.get("enabled", True))
+
+    # 판이 낮으면 **자동 목록만** 새 기본값으로 맞춘다. 켬·끔과 발굴 주기는
+    # 사람이 정한 값이라 건드리지 않는다.
+    #
+    # 🔴 판은 **저장된 것**에서 읽는다 — `merged` 에서 읽으면 기본값의 판이
+    #    이미 섞여 들어와 «옛 설정도 최신판» 이 된다(2026-09-13 검증에서 잡음:
+    #    이관이 한 번도 일어나지 않았다).
+    try:
+        version = int((stored or {}).get("v") or 0) if isinstance(stored, dict) else 0
+    except (TypeError, ValueError):
+        version = 0
+    if version < AUTO_VERSION:
+        merged["daily"] = list(DEFAULT_AUTO["daily"])
+        # 발굴 주기는 사람이 정한 값이면 두고, **옛 기본값 그대로면** 새 기본값으로 올린다.
+        if version < 3 and merged.get("keywords_days") in (None, _OLD_KEYWORDS_DAYS):
+            merged["keywords_days"] = DEFAULT_AUTO["keywords_days"]
+        merged["v"] = AUTO_VERSION
+
+    merged["daily"] = [k for k in (merged.get("daily") or []) if k in TASKS and k != "html"]
+    try:
+        merged["keywords_days"] = max(1, int(merged.get("keywords_days")))
+    except (TypeError, ValueError):
+        merged["keywords_days"] = DEFAULT_AUTO["keywords_days"]
+    if stored != merged:
+        save_conf({"auto": merged})
+    if version < AUTO_VERSION:
+        # 시각 지정 스케줄러가 도는 목록도 같은 판이어야 한다 — 여기만 고치면
+        # 자동 최신화는 새 작업을 돌리는데 07:00 스케줄러는 옛 목록을 돈다.
+        tasks = [k for k in (raw.get("tasks") or []) if k in TASKS]
+        want = [k for k in DEFAULT_CONF["tasks"] if k in TASKS]
+        if tasks != want:
+            save_conf({"tasks": want})
+    return merged
+
+
+def seed_workbook(out: Path | None = None) -> Path | None:
+    """아카이브에 발굴표가 없으면 **설치본에 동봉된 표**를 심는다. 심은 경로를 돌려준다.
+
+    🔴 전에는 표가 없으면 전수 발굴(20분)을 먼저 돌렸다. 이제 그 자리는 동봉본이 맡고,
+       전수 발굴은 동봉본조차 없을 때만 남는다(`_run_lanes`).
+    - 심은 파일의 시각은 **이름의 날짜**로 맞춘다. 복사한 시각으로 두면 「오늘 수집한 표」로
+      보여 `keywords_days` 가 그날부터 세고, 화면도 오늘 값으로 읽는다.
+    - 임시 이름으로 쓴 뒤 바꿔 넣는다 — 공유 아카이브를 두 컴퓨터가 동시에 심어도 반쪽 파일이 남지 않는다.
+    - 동봉본이 없거나 못 심으면 None. 사유는 표준 출력(엔진 로그)에 남긴다.
+    """
+    sys.path.insert(0, str(ROOT))
+    import console_data  # noqa: PLC0415
+
+    target = out or OUT
+    try:
+        existing = [p for p in target.glob("키워드발굴_*.xlsx") if not p.name.startswith("~$")
+                    and p.stat().st_size >= 4096]
+    except OSError:
+        existing = []
+    if existing:
+        return None
+    sources = console_data.dataset_workbooks()
+    if not sources:
+        print(f"동봉 데이터셋이 없습니다: {console_data.DATASET_DIR}")
+        return None
+    source = sources[-1]
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        tmp = target / f"~seed-{os.getpid()}-{source.name}"
+        shutil.copyfile(source, tmp)
+        stamp = datetime.strptime(source.stem.split("_", 1)[1], "%Y-%m-%d").timestamp()
+        os.utime(tmp, (stamp, stamp))
+        final = target / source.name
+        os.replace(tmp, final)
+    except (OSError, ValueError) as exc:
+        print(f"동봉 데이터셋을 심지 못했습니다: {source.name} — {type(exc).__name__}: {exc}")
+        return None
+    print(f"동봉 데이터셋을 심었습니다: {final.name} → {target}")
+    return final
+
+
+def task_file(key: str) -> Path | None:
+    """그 작업의 산출물 경로. 키워드 발굴만 이름에 날짜가 박혀 있어 최신을 찾는다.
+
+    🔴 파일이 없는 작업이 **남의 시각을 빌리지 않는다**(`status()` 와 같은 규칙).
+    """
+    spec = TASKS.get(key) or {}
+    if key == "keywords":
+        sys.path.insert(0, str(ROOT))
+        import console_data          # 워크북 고르는 규칙을 한 곳에서만 쓴다
+
+        return console_data._latest_workbook()
+    name = spec.get("file")
+    return (OUT / name) if name else None
+
+
+def _threshold_hours(key: str, auto: dict) -> float | None:
+    """화면에 보여 줄 «얼마나 묵으면 오래된 것인가». 판정 자체는 `_is_stale` 이 한다.
+
+    🔴 매일 작업의 24시간은 **표시용 값**이다 (2026-09-13). 판정은 시간이 아니라
+       **달력 날짜**로 한다 — 아래 `_is_stale` 참조.
+    """
+    if key == "keywords":
+        return float(auto["keywords_days"]) * 24
+    if key in (auto.get("daily") or []):
+        return float(DAILY_THRESHOLD_HOURS)
+    return None          # 자동 대상이 아니다(예: `html` 은 끝에 한 번 그린다)
+
+
+def _is_stale(key: str, stamp: datetime | None, auto: dict, now: datetime) -> bool:
+    """오늘 다시 받아야 하는가.
+
+    🔴 «24시간»이 아니라 **«오늘 받았나»** 다 (2026-09-13, 대표님 지시).
+       24시간으로 재면 어제 09시에 받은 자료가 오늘 08시에는 「최신」이다 —
+       사무소는 아침에 열어 놓고 **어제 값을 오늘 값으로 읽는다.** 진입가는
+       경매라 자정을 넘기면 다른 날의 값이고, 지식iN 질문도 날 단위로 바뀐다.
+       전수 발굴(`keywords`)만 주기가 길어 종전대로 시간으로 센다.
+    """
+    if key == "keywords":
+        threshold = float(auto["keywords_days"]) * 24
+        if stamp is None:
+            return True
+        return (now - stamp).total_seconds() / 3600 >= threshold
+    if key in (auto.get("daily") or []):
+        # 파일이 없으면 오래된 것이다 — 「모른다」로 두면 영영 안 돈다.
+        return stamp is None or stamp.date() != now.date()
+    return False
+
+
+def credentials() -> dict[str, bool]:
+    """인증값이 **있는지만** 낸다. 🔴 값은 절대 내보내지 않는다."""
+    sys.path.insert(0, str(ROOT))
+    search = False
+    try:
+        from chiyu.config import Settings
+
+        settings = Settings.load()          # `.env` 를 환경으로 올려 둔다
+        search = bool(settings.api_key and settings.secret_key and settings.customer_id)
+    except Exception:                                  # noqa: BLE001
+        pass
+    hub = bool(os.getenv("NCP_APIGW_API_KEY_ID", "").strip()
+               and os.getenv("NCP_APIGW_API_KEY", "").strip())
+    return {"searchAds": search, "apiHub": hub}
+
+
+def _read_json_file(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read_lock() -> dict | None:
+    return _read_json_file(LOCK_FILE)
+
+
+def last_run() -> dict | None:
+    return _read_json_file(RUN_FILE)
+
+
+def lock_age_hours(lock: dict | None) -> float | None:
+    if not lock:
+        return None
+    try:
+        since = datetime.fromisoformat(str(lock.get("since")))
+    except (TypeError, ValueError):
+        return None
+    return round((datetime.now() - since).total_seconds() / 3600, 2)
+
+
+def _pid_alive(pid: Any) -> bool:
+    """그 프로세스가 아직 살아 있나. **확인 못 하면 False**(보수적으로).
+
+    🔴 Windows 에서 `os.kill(pid, 0)` 은 믿을 수 없다 — 권한·좀비 상태에서
+       엉뚱한 답을 준다. `OpenProcess` 로 열고 종료코드가 아직 `STILL_ACTIVE`
+       인지 본다. 종료된 프로세스도 핸들은 열릴 수 있어서 종료코드까지 봐야 한다.
+    """
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            STILL_ACTIVE = 259
+            handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not handle:
+                return False
+            try:
+                code = ctypes.c_ulong()
+                ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+                return bool(ok) and code.value == STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:                              # noqa: BLE001
+            return False                               # 못 물어봤으면 죽은 것으로
+    try:
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _running_here() -> list[str]:
+    with _lock:
+        return [key for key, job in _jobs.items() if job.get("state") == "running"]
+
+
+def lock_alive(lock: dict | None) -> tuple[bool, str]:
+    """이 잠금이 **정말 살아 있나**, 그리고 그 사유. 상태줄이 그대로 쓴다.
+
+    🔴 왜 필요했나 (2026-09-13 실사고). 07:32 에 시작한 수집이 앱 종료로 엔진째
+       죽었는데 `수집_잠금.json` 만 남았다. 새 엔진은 그것을 「대표가 수집 중」으로
+       읽어 **3시간 동안 아무것도 걸지 않았고**, 화면 상태줄에는 몇 시간째
+       「수집 중 — keywords…(대표, 07:32~)」가 떠 있었다. 파일이 있다는 것은
+       «누가 잡았다»는 뜻이지 «지금 돌고 있다»는 뜻이 아니다.
+    """
+    if not lock:
+        return False, "잠금이 없습니다."
+    owner = str(lock.get("owner") or "누군가")
+    since = str(lock.get("since") or "")[11:16] or "알 수 없는 시각"
+    if str(lock.get("host") or "") == host_name():
+        # 같은 컴퓨터 = 엔진은 지금 이 프로세스뿐이다. 그러니 잠금을 남긴 pid 가
+        # 이 프로세스이고, 실제로 도는 작업이 있어야 살아 있는 것이다.
+        if not _pid_alive(lock.get("pid")):
+            return False, (f"이 컴퓨터의 옛 엔진이 남긴 잠금입니다 "
+                           f"(pid {lock.get('pid')} 없음, {since} 시작).")
+        running = _running_here()
+        if not running:
+            return False, (f"이 컴퓨터의 잠금인데 도는 작업이 없습니다 "
+                           f"({since} 시작). 남은 잠금으로 봅니다.")
+        return True, f"{owner} 이 {since} 부터 수집 중 — {', '.join(running)}"
+    # 다른 컴퓨터. pid 를 물어볼 수 없으니 진행 신호(heartbeat)로 본다.
+    beat = lock.get("heartbeat_at")
+    if beat:
+        try:
+            last = datetime.fromisoformat(str(beat))
+        except (TypeError, ValueError):
+            return False, "다른 컴퓨터의 잠금인데 진행 신호를 읽지 못했습니다."
+        gap = (datetime.now() - last).total_seconds()
+        if gap >= HEARTBEAT_STALE_SECONDS:
+            return False, (f"다른 컴퓨터({lock.get('host')})의 잠금인데 "
+                           f"{int(gap // 60)}분째 진행 신호가 없습니다.")
+        return True, f"{owner}({lock.get('host')}) 이 {since} 부터 수집 중"
+    age = lock_age_hours(lock)
+    if age is None or age >= LOCK_STALE_HOURS:
+        return False, (f"다른 컴퓨터({lock.get('host')})의 잠금이 "
+                       f"{LOCK_STALE_HOURS}시간을 넘겼습니다.")
+    return True, f"{owner}({lock.get('host')}) 이 {since} 부터 수집 중"
+
+
+def clear_stale_local_lock() -> dict | None:
+    """**서버 기동 시** 한 번. 같은 컴퓨터의 잠금은 무조건 지운다.
+
+    이 컴퓨터의 엔진은 지금 막 뜬 이 프로세스뿐이다. 그러니 남아 있는 같은 host
+    의 잠금은 예외 없이 **죽은 엔진이 남긴 것**이다. 기다릴 이유가 없다.
+    """
+    lock = read_lock()
+    if not lock or str(lock.get("host") or "") != host_name():
+        return None
+    _clear_lock()
+    return lock
+
+
+def _write_lock(owner: str, tasks: list[str], takeover: dict | None) -> dict:
+    now = datetime.now().isoformat(timespec="seconds")
+    lock = {"owner": owner, "host": host_name(),
+            # 🔴 pid 와 엔진 기동 시각을 함께 적는다. 이 셋이 있어야 「이 컴퓨터의
+            #    옛 엔진이 남긴 잠금」을 파일만 보고 가려낼 수 있다.
+            "pid": os.getpid(), "engine_started_at": ENGINE_STARTED_AT,
+            "heartbeat_at": now,
+            "since": now, "tasks": list(tasks)}
+    if takeover:
+        # 넘겨받았다는 사실을 남긴다. 잠금을 걸어 둔 사람이 "내 잠금이 왜 없나"를
+        # 물을 때 답이 되고, 잠금이 자주 죽는지도 여기서 드러난다.
+        lock["takeover_from"] = {"owner": takeover.get("owner"), "host": takeover.get("host"),
+                                 "since": takeover.get("since"),
+                                 "pid": takeover.get("pid"),
+                                 "age_hours": lock_age_hours(takeover),
+                                 "reason": takeover.get("dead_reason")}
+    try:
+        LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LOCK_FILE.write_text(json.dumps(lock, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    return lock
+
+
+def _beat_lock() -> None:
+    """잠금에 「아직 돌고 있다」를 찍는다. 내가 건 잠금일 때만."""
+    lock = read_lock()
+    if not lock or lock.get("pid") != os.getpid() or lock.get("host") != host_name():
+        return
+    lock["heartbeat_at"] = datetime.now().isoformat(timespec="seconds")
+    try:
+        LOCK_FILE.write_text(json.dumps(lock, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _clear_lock() -> None:
+    try:
+        LOCK_FILE.unlink()
+    except OSError:
+        pass
+
+
+def _write_run(owner: str, tasks: list[str], results: dict[str, str],
+               takeover: dict | None) -> dict:
+    record = {"finished_at": datetime.now().isoformat(timespec="seconds"),
+              "by": owner, "host": host_name(),
+              "tasks": list(tasks), "results": dict(results)}
+    # 실패 사유를 파일에 남긴다. 작업 로그는 프로세스 메모리(`_jobs`)에만 있어 앱을 끄면 사라졌고,
+    # 실측(2026-09-13 07:57)에서 keywords_daily 가 「failed」 한 줄만 남아 왜 실패했는지 알 수 없었다.
+    logs: dict[str, list[str]] = {}
+    for key in list(tasks) + ["html"]:
+        job = _jobs.get(key)
+        if job and job.get("log"):
+            logs[key] = [str(line) for line in job["log"][-30:]]
+    if logs:
+        record["logs"] = logs
+    if takeover:
+        record["takeover_from"] = takeover.get("owner")
+    try:
+        RUN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        RUN_FILE.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    return record
+
+
+def wanted_tasks(only: "list[str] | str | None") -> list[str]:
+    """묻는 쪽이 준 작업 목록을 `TASKS` 순서로 정리한다. 없으면 전부.
+
+    문자열(`"kin3,support"`)도 받는다 — `GET ?tasks=a,b` 가 그렇게 온다.
+    모르는 키는 **조용히 버리지 않고** 빠진다는 사실이 호출부 응답에 드러나게
+    `freshness()`/`auto_refresh()` 가 각자 알린다.
+    """
+    if only is None:
+        return list(TASKS)
+    if isinstance(only, str):
+        only = [part.strip() for part in only.split(",")]
+    picked = {str(key).strip() for key in only if str(key).strip()}
+    return [key for key in TASKS if key in picked]
+
+
+def freshness(tasks: "list[str] | str | None" = None) -> dict:
+    """계약 §10.1 의 읽기. **아무것도 실행하지 않는다.**
+
+    `tasks` 를 주면 그 작업만 계산한다 — 탭 하나를 여는 데 여섯 작업의 파일을
+    전부 stat 할 이유가 없고, 화면이 「이 탭 자료」만 묻는 길이기도 하다.
+    """
+    auto = auto_conf()
+    now = datetime.now()
+    keys = wanted_tasks(tasks)
+    with _lock:
+        jobs = {key: {"state": job.get("state"), "log": list(job.get("log") or [])[-8:]}
+                for key, job in _jobs.items()}
+
+    rows: list[dict] = []
+    stale: list[str] = []
+    today_all = True
+    for key in keys:
+        spec = TASKS[key]
+        path = task_file(key)
+        stamp = None
+        collected_at = age_hours = None
+        if path is not None and path.exists():
+            stamp = datetime.fromtimestamp(path.stat().st_mtime)
+            collected_at = stamp.isoformat(timespec="seconds")
+            age_hours = round((now - stamp).total_seconds() / 3600, 1)
+        threshold = _threshold_hours(key, auto)
+        is_stale = _is_stale(key, stamp, auto, now)
+        is_today = stamp is not None and stamp.date() == now.date()
+        if threshold is not None and not is_today:
+            today_all = False
+        job = jobs.get(key) or {}
+        rows.append({
+            "key": key, "name": spec["name"],
+            "file": path.name if path is not None else None,
+            "collected_at": collected_at, "age_hours": age_hours,
+            "stale": is_stale, "threshold_hours": threshold,
+            # 🔴 「오늘 받았나」를 값으로 낸다 — 화면이 `age_hours < 24` 로 다시
+            #    계산하면 서버와 판정이 갈라진다(같은 자료가 여기선 최신, 저기선 낡음).
+            "today": is_today,
+            "state": job.get("state") or "idle",
+            "log_tail": job.get("log") or [],
+        })
+        if is_stale:
+            stale.append(key)
+
+    lock = read_lock()
+    if lock:
+        alive, reason = lock_alive(lock)
+        # 🔴 판정을 화면에 맡기지 않는다. 화면이 「파일이 있으니 수집 중」으로
+        #    읽는 바람에 죽은 잠금이 몇 시간씩 상태줄에 떠 있었다.
+        lock = {**lock, "alive": alive, "reason": reason}
+    return {
+        "now": now.isoformat(timespec="seconds"),
+        "archive": str(OUT),
+        "lock": lock,
+        "running": [key for key, job in jobs.items() if job.get("state") == "running"],
+        "tasks": rows,
+        "stale": stale,
+        # 물어본 작업이 **전부** 오늘 수집됐는가. 자동 대상이 아닌 작업(`html`)은
+        # 세지 않는다 — 그것은 그릴 뿐 수집하지 않는다.
+        "today": today_all,
+        "tabs": {tab: list(keys_) for tab, keys_ in TAB_TASKS.items()},
+        "last_run": last_run(),
+        "auto": auto,
+        # 누가 수집하나(계약 §15.2). 상태줄이 「서버 <host> 가 hh:mm 수집 완료」를
+        # 쓰려면 **이 컴퓨터가 수집 주체인지**를 서버가 말해 줘야 한다.
+        "collector": collector_state(),
+        "credentials": credentials(),
+        # 지금 화면이 읽는 발굴표가 설치본 동봉본이면 그 기준일. 사무소 계정으로 전수 발굴하면 None.
+        "dataset": _dataset_state(),
+    }
+
+
+def _dataset_state() -> dict | None:
+    sys.path.insert(0, str(ROOT))
+    import console_data  # noqa: PLC0415
+
+    book = console_data._latest_workbook()
+    date = console_data.bundled_dataset(book)
+    return {"file": book.name, "date": date} if (book is not None and date) else None
+
+
+def _auto_order(auto: dict, only: "list[str] | str | None" = None) -> list[str]:
+    """돌릴 순서. `TASKS` 에 적힌 순서를 그대로 따른다(계약 §10.1).
+
+    `only` 를 주면 **그 안에서만** 고른다 — 탭 하나를 여는 화면이 그 탭 자료만
+    최신화하는 길이다. 순서·잠금·기록 규칙은 전체 최신화와 똑같다.
+    """
+    wanted = set(auto.get("daily") or []) | {"keywords"}
+    if only is not None:
+        picked = set(wanted_tasks(only))
+        # 🔴 자동 목록 밖의 작업도 **이름을 대고 부르면** 돈다. 탭에서 「이 자료만
+        #    다시」를 눌렀는데 «자동 대상이 아니라 안 돕니다» 로 답하면, 화면은
+        #    낡은 값을 띄운 채 사람이 할 수 있는 일이 없다.
+        wanted = picked
+    return [key for key in TASKS if key in wanted and key != "html"]
+
+
+# 🔴 두 줄로 나눠 돈다 (2026-09-13). **서로 다른 서비스**를 부르는 작업은 서로를
+#    기다릴 이유가 없다 — `support`·`kin3` 는 API HUB(naverapihub), `device`·
+#    `perf`·`keywords*` 는 검색광고 API 다. 한 줄로 세우면 지식iN 3분이 진입가
+#    2분을 막았다. 같은 서비스 안에서는 **종전대로 하나씩** 돈다 — 같은 한도를
+#    나눠 쓰는 호출을 겹쳐 던지면 429 를 부른다.
+# 발굴표가 있어야 도는 작업. 표가 없으면 `keywords` 가 먼저 끝난 뒤에 돈다.
+WORKBOOK_DEPENDENT = {"kin3", "kin_queue", "support", "device", "keywords_daily", "html"}
+
+
+def _run_lanes(keys: list[str], rebuild_html: bool = True) -> dict[str, str]:
+    """작업들을 서비스별 줄로 나눠 돌리고 결과를 돌려준다. **끝날 때까지 기다린다.**
+
+    `html`(다시 그리기)은 두 줄이 **모두** 끝난 뒤 한 번만 그린다 — 앞 작업이
+    만든 새 데이터를 읽어야 하고, 둘 이상 겹쳐 돌면 서로를 덮는다.
+    """
+    results: dict[str, str] = {}
+    guard = threading.Lock()
+
+    import console_data  # noqa: PLC0415
+    keys = list(keys)
+    # 발굴표가 없으면 동봉본을 심는다. 그래도 없으면(동봉본 부재) 전수 발굴을 **먼저, 혼자**
+    # 끝낸다 — 다른 줄(API HUB)의 작업도 그 표를 읽는다.
+    if console_data._latest_workbook() is None:
+        seed_workbook()
+    if "keywords" in keys and console_data._latest_workbook() is None:
+        keys.remove("keywords")
+        run_task("keywords", rebuild=False)
+        results["keywords"] = "done" if _wait_task("keywords") == "done" else "failed"
+        if results["keywords"] != "done":
+            for key in keys:
+                if key in WORKBOOK_DEPENDENT:
+                    results[key] = "failed"
+                    job = _jobs.setdefault(key, {"state": "failed", "log": [], "started": "", "t0": 0.0})
+                    job["log"].append("[중단] 발굴표가 없고 전수 발굴이 실패해 돌리지 않았습니다.")
+            keys = [key for key in keys if key not in WORKBOOK_DEPENDENT]
+
+    lanes: dict[str, list[str]] = {}
+    for key in keys:
+        # 🔴 줄은 «어느 서비스를 두드리나»로 나눈다. 인증값이 없어도 도는 작업(`kin_queue` 는
+        #    API HUB 가 있으면 쓴다)은 `TASK_CREDENTIAL` 에 없지만 같은 서비스 한도를 나눠 쓰므로
+        #    그 줄에 세운다 — 세 번째 줄로 동시에 두드리면 429 를 부른다.
+        lanes.setdefault(TASK_CREDENTIAL.get(key) or TASK_LANE.get(key) or "기타", []).append(key)
+
+    def lane(lane_keys: list[str]) -> None:
+        for key in lane_keys:
+            # 개별 재빌드는 끈다. 맨 끝에 `html` 을 **한 번만** 그린다.
+            run_task(key, rebuild=False)
+            state = _wait_task(key)
+            with guard:
+                results[key] = "done" if state == "done" else "failed"
+
+    threads = [threading.Thread(target=lane, args=(group,), daemon=True)
+               for group in lanes.values()]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    if rebuild_html and "done" in results.values():
+        run_task("html", rebuild=False)
+        results["html"] = "done" if _wait_task("html") == "done" else "failed"
+    return results
+
+
+def auto_refresh(by: str | None = None, force: bool = False,
+                 tasks: "list[str] | str | None" = None) -> dict:
+    """계약 §10.1 의 쓰기. 잠금을 잡고 오늘 안 받은 작업을 돌린다.
+
+    Args:
+        tasks: 주면 그 작업들만 대상. 탭 하나가 「이 자료만 다시」를 누르는 길.
+        force: 오늘 이미 받았어도 다시 받는다(화면의 「지금 최신화」 버튼).
+    """
+    auto = auto_conf()
+    owner = str(by or "").strip() or "이름 없음"
+    me = host_name()
+    current = freshness()
+    stale = set(current["stale"])
+    creds = current["credentials"]
+    running = set(current["running"])
+
+    if not auto.get("enabled") and not force and tasks is None:
+        return {"started": [], "skipped": {}, "lock": current["lock"],
+                "reason": "자동 최신화가 꺼져 있습니다(설정에서 켜십시오)."}
+
+    # 🔴 수집 주체가 아닌 컴퓨터는 **탭 진입 자동 최신화를 하지 않는다**
+    #    (계약 §15.2). 서버가 새벽에 끝냈고 이 컴퓨터는 그 결과를 읽는 쪽이다.
+    #    다만 사람이 누른 「지금 최신화」(`force`)는 그대로 돈다 — 서버가 죽은
+    #    날 운영자가 대신 돌릴 길까지 막으면 그날 자료가 통째로 빈다.
+    conf = load_conf()
+    if not force and not is_collector(conf):
+        return {"started": [], "skipped": {}, "lock": current["lock"],
+                "reason": collector_reason(conf)}
+
+    targets = [key for key in _auto_order(auto, tasks) if force or key in stale]
+    skipped: dict[str, str] = {}
+    started: list[str] = []
+    # 🔴 발굴표(키워드발굴_*.xlsx)가 없으면 kin3·support·device·keywords_daily·html 은 전부 「표가 없다」로
+    #    죽는다(2026-09-13 실사고: 시연 금고에서 지식iN 탭 → kin3·support·html 종료코드 1). 표가 없으면
+    #    동봉본을 심고, 동봉본도 없으면 전수 발굴(`keywords`)을 먼저 돌리고 나머지는 그 뒤에 잇는다.
+    import console_data  # noqa: PLC0415 — 순환 import 를 피하려고 여기서 부른다(파일 위 다른 곳도 같다)
+    if console_data._latest_workbook() is None:
+        seed_workbook()      # 동봉본이 있으면 전수 발굴 없이 바로 표가 선다
+    workbook_missing = console_data._latest_workbook() is None
+    if workbook_missing and any(key in WORKBOOK_DEPENDENT for key in targets) and "keywords" not in targets:
+        targets.insert(0, "keywords")
+    for key in targets:
+        # 🔴 도는 중인 작업은 **건너뛰되 나머지는 돈다** (2026-09-13). 전에는
+        #    하나라도 돌면 전부 거절했다 — 탭마다 부분 수집을 하게 되면 그 방식은
+        #    「키워드 탭이 도는 동안 지식iN 탭은 영영 최신화 못 함」이 된다.
+        if key in running:
+            skipped[key] = "이미 수집 중"
+            continue
+        need = TASK_CREDENTIAL.get(key)
+        if need and not creds.get(need):
+            skipped[key] = f"{CREDENTIAL_LABEL[need]}이 없어 부르지 않았습니다."
+            continue
+        started.append(key)
+
+    if not started:
+        if skipped:
+            reason = ("이미 수집 중입니다." if set(skipped.values()) == {"이미 수집 중"}
+                      else "인증값이 없어 돌릴 수 있는 작업이 없습니다.")
+        else:
+            reason = "오늘 받지 않은 자료가 없습니다 — 이미 오늘 것입니다."
+        return {"started": [], "skipped": skipped, "lock": current["lock"], "reason": reason}
+
+    existing = read_lock()
+    takeover = None
+    if existing:
+        alive, reason = lock_alive(existing)
+        if alive:
+            return {"started": [], "skipped": skipped,
+                    "lock": {**existing, "alive": True, "reason": reason},
+                    "reason": reason}
+        # 죽은 잠금이다. **3시간을 기다리지 않고** 지금 넘겨받는다.
+        takeover = dict(existing)
+        takeover["dead_reason"] = reason
+
+    lock = _write_lock(owner, started, takeover)
+
+    # 잠금을 쥔 동안 60초마다 「아직 돌고 있다」를 찍는다. 다른 컴퓨터는 pid 를
+    # 물어볼 수 없으므로, 이 신호가 끊기는 것이 그쪽에서 죽음을 아는 유일한 길이다.
+    stop_beat = threading.Event()
+
+    def beat() -> None:
+        while not stop_beat.wait(HEARTBEAT_EVERY):
+            _beat_lock()
+
+    threading.Thread(target=beat, daemon=True, name="lock-heartbeat").start()
+
+    def work() -> None:
+        results: dict[str, str] = {}
+        try:
+            results = _run_lanes(started)
+        except Exception as exc:                       # noqa: BLE001
+            results["예외"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            # 🔴 기록을 먼저 쓰고 잠금을 지운다. 반대로 하면 잠금이 사라진 뒤
+            #    기록이 없는 틈에 다른 사람이 같은 수집을 또 돌린다.
+            stop_beat.set()
+            _write_run(owner, started, results, takeover)
+            _clear_lock()
+
+    threading.Thread(target=work, daemon=True).start()
+    out = {"started": started, "skipped": skipped,
+           "lock": {**lock, "alive": True, "reason": f"{owner} 이 지금 수집을 시작했습니다"}}
+    if takeover:
+        out["reason"] = (f"{takeover.get('owner') or '이전 사람'} 의 잠금을 넘겨받았습니다 — "
+                         f"{takeover.get('dead_reason') or '죽은 잠금'}")
+    return out
 
 
 # ── HTTP ────────────────────────────────────────────────────────────────
@@ -659,6 +1562,163 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": str(exc)}, 400)
             invalidate_ad_cache()
 
+        elif path == "/api/ads/bid":
+            # ── 입찰가 조정 (계약 §13.2) ─────────────────────────────────
+            # 🔴 관문은 `/api/ads/push` 와 **같은 것**을 쓴다. 돈이 나가는
+            #    방향(올림)이 섞여 있으므로 «내리기»보다 무겁게 잡는다.
+            #      ① CSRF·Origin·Host — `do_POST` 가 이미 봤다
+            #      ② `confirm: true` 가 바디에 있어야 한다
+            #      ③ 상한(`adpush.bid_ceiling`) 초과는 **네트워크 전에** 거절
+            #      ④ 계정 진단 — 남의 계정을 못 건드린다
+            #      ⑤ 이름은 계정에서 **다시 찾는다**(`adpause.resolve`) —
+            #         화면이 보낸 키워드 ID 를 믿지 않는다
+            #      ⑥ 실행 뒤 **재조회로 검증**한다 (#020)
+            from chiyu import adpause, adpush, bidfloor   # noqa: PLC0415
+            from chiyu.adscore import MIN_BID_FLOOR       # noqa: PLC0415
+            from chiyu.api import NaverAdsClient          # noqa: PLC0415
+            from chiyu.config import Settings             # noqa: PLC0415
+
+            if not body.get("confirm"):
+                self._json({"error": "confirm 필드가 없습니다. 실제로 입찰가를 바꾸려면 "
+                                     "요청 바디에 confirm: true 를 넣어 다시 요청하세요."}, 400)
+                return
+            # 🔴 데모 성과로는 입찰가를 바꾸지 않는다 — `/api/ads/pause` 와 같은 이유(가짜 숫자로 진짜 돈).
+            try:
+                if bool(json.loads((OUT / "성과_추세.json").read_text(encoding="utf-8")).get("데모")):
+                    self._json({"error": "지금 성과는 «예시 데이터»입니다. 가짜 숫자를 보고 진짜 입찰가를 "
+                                         "바꿀 수는 없습니다. 검색광고 성과가 수집된 뒤에 다시 눌러 주세요."}, 400)
+                    return
+            except (OSError, ValueError):
+                pass
+
+            원하는: dict[str, int] = {}
+            for item in (body.get("items") or []):
+                if not isinstance(item, dict):
+                    self._json({"error": f"items 의 각 항목은 객체여야 합니다: {item!r}"}, 400)
+                    return
+                keyword = str(item.get("keyword") or "").strip()
+                try:
+                    bid = int(item.get("bid"))
+                except (TypeError, ValueError):
+                    self._json({"error": f"bid 는 숫자여야 합니다: {item.get('bid')!r}"}, 400)
+                    return
+                if not keyword:
+                    self._json({"error": "keyword 가 비어 있는 항목이 있습니다."}, 400)
+                    return
+                if bid < MIN_BID_FLOOR:
+                    self._json({"error": f"「{keyword}」 {bid:,}원 — 네이버 최소 입찰가 "
+                                         f"{MIN_BID_FLOOR:,}원보다 낮습니다."}, 400)
+                    return
+                원하는[keyword] = bid
+            if not 원하는:
+                self._json({"error": "바꿀 입찰가가 없습니다."}, 400)
+                return
+            if len(원하는) > bidfloor.MAX_ADJUST:
+                self._json({"error": f"한 번에 {bidfloor.MAX_ADJUST}개까지만 바꿉니다 "
+                                     f"({len(원하는)}개 요청)."}, 400)
+                return
+
+            # 🔴 상한은 **네트워크보다 먼저** 본다. 요청 바디가 스스로 한도를
+            #    푸는 것을 막는 자리(CRIT-3)이고, 막을 것이면 호출도 하지 않는다.
+            상한 = adpush.bid_ceiling()
+            넘음 = [f"{k} {v:,}원" for k, v in 원하는.items() if v > 상한]
+            if 넘음:
+                self._json({"error": f"입찰가 상한 {상한:,}원을 넘는 항목이 "
+                                     f"{len(넘음)}개 있습니다: {', '.join(넘음[:5])}. "
+                                     "아무것도 바꾸지 않았습니다.",
+                            "ceiling": 상한}, 400)
+                return
+
+            try:
+                client = NaverAdsClient(Settings.load())
+            except Exception as exc:                      # noqa: BLE001
+                self._json({"error": f"설정을 읽지 못했습니다: {exc}"}, 400)
+                return
+
+            try:
+                diag = _diagnose_cached(client, body.get("account"))
+            except Exception as exc:                      # noqa: BLE001
+                # 🔴 네이버 본문을 **그대로** 올린다. 여기서 「진단 실패」로만
+                #    바꿔 적으면 키가 틀린 것인지 권한이 없는 것인지 알 수 없다.
+                #    이 자리는 아직 아무것도 바꾸지 않은 지점이라 400 이다.
+                self._json({"error": f"계정 진단을 하지 못했습니다 — "
+                                     f"{type(exc).__name__}: {exc}"}, 400)
+                return
+            if not diag.get("통과"):
+                self._json({"diag": diag,
+                            "error": "계정 진단을 통과하지 못했습니다: "
+                                     + diag.get("사유", "")}, 400)
+                return
+
+            # 🔴 이름 → 계정의 실제 키워드. `adpause` 와 **같은 함수**를 쓴다.
+            #    등록되지 않은 검색어는 여기서 «못찾음» 으로 갈라져 나온다.
+            try:
+                해석 = adpause.resolve(client, list(원하는), _structure_cached(client))
+            except Exception as exc:                      # noqa: BLE001
+                self._json({"error": f"계정에서 검색어를 찾지 못했습니다 — "
+                                     f"{type(exc).__name__}: {exc}"}, 400)
+                return
+            찾음, 못찾음 = 해석.get("찾음") or [], 해석.get("못찾음") or []
+            if not 찾음:
+                self._json({"error": "등록되지 않은 검색어입니다 — 계정에서 하나도 "
+                                     "찾지 못했습니다. 먼저 광고에 등록해 주세요.",
+                            "못찾음": 못찾음}, 400)
+                return
+
+            대상 = [{**x, "목표": 원하는[x["키워드"]]} for x in 찾음]
+            # 🔴 `userLock` 을 본문에 넣지 않는다. 등록 시 «일시중지» 가 이
+            #    프로젝트의 가장 강한 통제인데, 갱신 본문에 섞이면 조용히 풀린다
+            #    (`bidfloor.apply` 와 같은 이유·같은 규칙).
+            요청 = [{"nccKeywordId": x["id"], "bidAmt": int(x["목표"]),
+                     "useGroupBidAmt": False} for x in 대상]
+            assert all("userLock" not in x for x in 요청), "userLock 이 본문에 섞였다"
+            try:
+                client.update_keywords(요청, fields="bidAmt")
+            except Exception as exc:                      # noqa: BLE001 — 네이버 본문을 그대로 올린다
+                self._json({"error": f"{type(exc).__name__}: {exc}", "못찾음": 못찾음}, 400)
+                return
+
+            # 🔴 **응답이 아니라 조회로 확인한다** (#020). 그룹별로 다시 읽는다.
+            현재: dict[str, int | None] = {}
+            try:
+                for gid in {x["adgroup_id"] for x in 대상}:
+                    for kw in client.adgroup_keywords(gid) or []:
+                        현재[str(kw.get("nccKeywordId"))] = (
+                            int(kw.get("bidAmt")) if kw.get("bidAmt") is not None else None)
+                검증실패 = None
+            except Exception as exc:                      # noqa: BLE001
+                검증실패 = f"{type(exc).__name__}: {exc}"
+
+            확인 = [x for x in 대상 if 현재.get(str(x["id"])) == int(x["목표"])]
+            안됨 = [x for x in 대상 if x not in 확인]
+            기록 = bidfloor.record({
+                "작업": "입찰가조정",
+                "경로": "화면",
+                "customer_id": diag.get("customer_id"),
+                "요청건수": len(대상),
+                "확인": len(확인),
+                "검증됨": 검증실패 is None and len(확인) == len(대상),
+                "항목": [{"키워드": x["키워드"], "이전": x.get("입찰가"),
+                          "목표": int(x["목표"])} for x in 대상],
+                **({"안된것": [x["키워드"] for x in 안됨]} if 안됨 else {}),
+                **({"검증실패": 검증실패} if 검증실패 else {}),
+            })
+            invalidate_ad_cache()
+            self._json({
+                "실행": True,
+                "요청": len(대상),
+                "확인": len(확인),
+                "검증됨": 기록["검증됨"],
+                "된것": [{"키워드": x["키워드"], "입찰가": int(x["목표"])} for x in 확인],
+                "안된것": [x["키워드"] for x in 안됨],
+                "못찾음": 못찾음,
+                "상태": ("반영됐습니다." if 기록["검증됨"] else
+                         "일부만 반영됐거나 재조회로 확인하지 못했습니다. "
+                         "네이버 광고관리자에서 확인하세요."),
+                "검증실패": 검증실패,
+                "로그": str(bidfloor.LOG),
+            })
+
         elif path in ("/api/ads/plan", "/api/ads/push"):
             push = path == "/api/ads/push"
             # 🔴 CRIT-2 (2026-08-22). `/api/ads/push` 가 `confirm=True` 를
@@ -679,6 +1739,17 @@ class Handler(BaseHTTPRequestHandler):
                     except (TypeError, ValueError):
                         self._json({"error": f"{k} 는 숫자여야 합니다: {v!r}"}, 400)
                         return
+            # 계약 §14.2 — 최종 URL. 스킴이 틀린 값은 **네트워크 전에** 400 으로
+            # 막는다. 잘못된 URL 로 등록되면 클릭이 전부 죽는데 그 사실은 돈이
+            # 나간 뒤에야 드러난다(`adpush.normalize_links` 와 같은 판정).
+            if body.get("links") is not None:
+                sys.path.insert(0, str(ROOT))
+                from chiyu import adpush as _adpush
+                try:
+                    _adpush.normalize_links(body.get("links"))
+                except ValueError as exc:
+                    self._json({"error": str(exc)}, 400)
+                    return
             self._json(self._ads(body, push=push))
 
         else:
@@ -823,7 +1894,10 @@ class Handler(BaseHTTPRequestHandler):
                         # ⚠️ `adpush.MAX_MONTH_COST`(상수)가 아니라
                         #    `month_ceiling()`(.env 반영)을 기본값으로 쓴다.
                         max_month_cost=int(body.get("max_month_cost")
-                                           or adpush.month_ceiling()))
+                                           or adpush.month_ceiling()),
+                        # 계약 §14.2 — 최종 URL(앱이 UTM 까지 조립해 보낸 값).
+                        # 라우트에서 이미 스킴을 검사했다. 여기서는 넘기기만 한다.
+                        links=body.get("links"))
         cap = p["max_bid"]   # plan 이 실제로 쓴 값. 아래 안내는 전부 이걸 쓴다.
         # 전부 걸러졌다면 **왜** 그런지를 분명히 돌려준다.
         # "등록할 것이 없습니다"만 나오면 도구가 고장난 것처럼 보인다.
@@ -853,8 +1927,10 @@ class Handler(BaseHTTPRequestHandler):
             hint = 깎임
 
         out = {"diag": {k: diag[k] for k in ("customer_id", "통과", "사유", "캠페인")},
+               # `links`·`최종URL` 은 각 줄(`rows`)에 실려 있고, 확인창이 한 번에
+               # 읽도록 계획 전체에도 같은 값을 둔다(§14.2 «확인창에 최종 URL»).
                "plan": {k: p[k] for k in ("rows", "skipped", "n", "month_cost",
-                                          "한도초과", "요약")},
+                                          "한도초과", "요약", "links", "최종URL")},
                "hint": hint,
                # 서버가 후보에서 뺀 것 + 이유. **조용히 버리지 않는다.**
                "제외": 제외,
@@ -899,9 +1975,16 @@ def main() -> int:
 
     PORT = args.port  # CRIT-2 — Origin·Host 확인이 실제 포트를 알아야 한다
 
+    # 이 컴퓨터가 남긴 수집 잠금을 지운다(`clear_stale_local_lock` 주석 참조).
+    stale = clear_stale_local_lock()
+    if stale:
+        print(f"이전 엔진이 남긴 수집 잠금을 지웠습니다 — {stale.get('owner')} "
+              f"{stale.get('since')} (pid {stale.get('pid')})")
+    seed_workbook()      # 아카이브가 비어 있으면 동봉 발굴표부터 심는다
     threading.Thread(target=scheduler, daemon=True).start()
     # 무거운 조회를 미리 데운다. 첫 클릭이 12초 걸리지 않게.
     threading.Thread(target=warm_ad_cache, daemon=True).start()
+    threading.Thread(target=warm_console_cache, daemon=True).start()
     url = f"http://127.0.0.1:{args.port}/"
     c = load_conf()
     print(f"대시보드   {url}")

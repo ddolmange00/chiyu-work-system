@@ -319,6 +319,65 @@ class NaverAdsClient:
                     result[keyword] = int(bid)
         return result
 
+    def estimate_performance(
+        self,
+        keyword: str,
+        device: str = "MOBILE",
+        bids: Sequence[int] = (),
+    ) -> list[dict[str, Any]]:
+        """입찰가별 성과 추정 -> [{bid, clicks, impressions, cost}].
+
+        `POST /estimate/performance/keyword` 는 **검색어 하나**에 입찰가 여러 개를
+        한 번에 물을 수 있다. 그래서 위 두 추정 메서드(`average_position_bid` ·
+        `exposure_minimum_bid`)와 달리 키워드를 묶지 않고 **입찰가**를 묶는다.
+        서명·throttle·재시도는 `_request` 가 같은 규칙으로 처리한다.
+
+        🔴 **실패를 삼키지 않는다.** 위 두 메서드는 대량 수집 중에 한 묶음이
+           깨져도 나머지를 살리려고 `NaverAdsAPIError` 를 로그로 내리고 계속
+           간다. 이 메서드는 화면이 검색어 **하나**를 물은 것이라, 실패하면
+           보여 줄 것이 없다 — 예외를 그대로 올려 부르는 쪽이 사유를 화면에
+           적게 한다(계약 §13.3 «인증값 없으면 available:false + 사유»).
+
+        ⚠️ 응답 필드 이름은 실호출로 검증하지 않았다(이 개발 환경에 사무소
+           인증값이 없다). 네이버가 `clickCnt`·`impCnt` 로 줄 수도 있어 아래
+           `_pick` 이 몇 가지 철자를 함께 본다. **없는 값은 0 이 아니라 None**
+           으로 둔다 — 0 으로 채우면 화면이 «클릭이 안 나온다» 로 읽는다.
+        """
+        wanted = [int(b) for b in bids if int(b) > 0]
+        if not str(keyword).strip() or not wanted:
+            return []
+        payload = self._request(
+            "POST",
+            "/estimate/performance/keyword",
+            json_body={
+                "device": device,
+                "keywordplus": False,
+                "key": str(keyword).strip(),
+                "bids": wanted,
+            },
+        )
+
+        def _pick(item: dict[str, Any], *names: str) -> float | None:
+            for name in names:
+                value = item.get(name)
+                if isinstance(value, (int, float)):
+                    return float(value)
+            return None
+
+        rows: list[dict[str, Any]] = []
+        for item in (payload or {}).get("estimate") or []:
+            if not isinstance(item, dict):
+                continue
+            bid = _pick(item, "bid", "bidAmt")
+            rows.append({
+                "bid": int(bid) if bid is not None else None,
+                "clicks": _pick(item, "clicks", "clickCnt", "clkCnt"),
+                "impressions": _pick(item, "impressions", "impCnt"),
+                "cost": _pick(item, "cost", "salesAmt"),
+            })
+        rows.sort(key=lambda r: (r["bid"] is None, r["bid"] or 0))
+        return rows
+
     # --------------------------------------------- 3) 광고계정 구조 (내 계정)
 
     def campaigns(self) -> list[dict[str, Any]]:

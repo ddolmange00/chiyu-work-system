@@ -67,16 +67,17 @@ const convert = async (vault: LocalVault, inquiryId: string, key: string, extra:
     ageBand: '50대', caseTitle: '분석 사건', diseaseId: 'msk', caseFacts: {}, ...extra
   } }) as { caseId: string }).caseId;
 
-describe('schema 8', () => {
-  it('adds the sales columns and the payment and channel cost tables', async () => {
+describe('schema 11', () => {
+  it('adds the sales columns and the payment, channel cost, and media ledger tables', async () => {
     const vault = await openVault();
     const status = await vault.request('localVaultStatus') as { databasePath: string };
     const db = new DatabaseSync(status.databasePath, { readOnly: true });
     const columns = (db.prepare('PRAGMA table_info(inquiry)').all() as Array<{ name: string }>).map((column) => column.name);
     expect(columns).toEqual(expect.arrayContaining(['search_keyword', 'campaign_code', 'lost_reason', 'first_response_at']));
-    expect((db.prepare("SELECT value FROM local_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('8');
+    expect((db.prepare("SELECT value FROM local_meta WHERE key='schema_version'").get() as { value: string }).value).toBe('11');
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map((row) => row.name);
-    expect(tables).toEqual(expect.arrayContaining(['payment', 'channel_cost']));
+    // 2026-09-13 계약 §2 — 플레이스 주간·매체 결과·GA4 보관표까지 한 금고 안에 선다.
+    expect(tables).toEqual(expect.arrayContaining(['payment', 'channel_cost', 'place_weekly', 'channel_results', 'ga4_cache']));
     db.close(); vault.close();
   });
 });

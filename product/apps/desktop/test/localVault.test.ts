@@ -485,7 +485,8 @@ describe('case form layout', () => {
     const after = new DatabaseSync(file);
     const row = after.prepare('SELECT repeat_json FROM calendar_event WHERE event_id=?').get(legacy.eventId) as Record<string, unknown>;
     expect(JSON.parse(String(row.repeat_json))).toMatchObject({ freq: 'monthlyWeekday', weekdays: [1], week: 1 });
-    expect(String((after.prepare("SELECT value FROM local_meta WHERE key='schema_version'").get() as Record<string, unknown>).value)).toBe('8');
+    // 판 7 로 되돌린 금고를 다시 열면 이관이 마지막 판까지 올라간다(지금은 11 — 매체 원장·GA4 보관표).
+    expect(String((after.prepare("SELECT value FROM local_meta WHERE key='schema_version'").get() as Record<string, unknown>).value)).toBe('11');
     after.close();
   });
 });

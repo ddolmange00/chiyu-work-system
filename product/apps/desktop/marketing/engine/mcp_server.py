@@ -123,6 +123,163 @@ def keyword_stats(_args: dict[str, Any]) -> dict[str, Any]:
     return _text(console_data.stats_payload())
 
 
+def keyword_detail(args: dict[str, Any]) -> dict[str, Any]:
+    query = str(args.get("q", "")).strip()
+    if not query:
+        return _error("q 에 볼 검색어를 하나 넣어 주세요.")
+    return _text(console_data.keyword_detail({"q": query}))
+
+
+def kin_opportunities(args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.kin_opportunities(
+        {"limit": str(min(50, max(1, int(args.get("limit", 20)))))}))
+
+
+def kin_queue(args: dict[str, Any]) -> dict[str, Any]:
+    """오늘 답할 지식iN 질문(계약 §15.3). 새벽에 본문까지 읽어 둔 파일을 읽는다."""
+    return _text(console_data.kin_queue(
+        {"limit": str(min(50, max(1, int(args.get("limit", 30)))))}))
+
+
+def ad_registry(_args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.ad_registry())
+
+
+def recommendations(args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.recommendations(
+        {"limit": str(min(50, max(1, int(args.get("limit", 8)))))}))
+
+
+def alerts(_args: dict[str, Any]) -> dict[str, Any]:
+    return _text(console_data.alerts())
+
+
+def actions(_args: dict[str, Any]) -> dict[str, Any]:
+    """오늘 무엇을 실행할까(계약 §13.1). 읽기만 한다 — 여기서 광고를 바꾸지 않는다."""
+    return _text(console_data.actions())
+
+
+# ── 네이버 공개 자료 읽기(계약 §16.3) ───────────────────────────────────────
+# 작업실 AI 에게는 웹 브라우저가 없다. 대신 이미 쓰고 있는 API HUB 클라이언트를
+# 그대로 빌려 **읽기만** 내준다. 키가 없으면 예외로 죽지 않고 한국어 사유를 돌려준다.
+
+
+def _hub_client():
+    """API HUB 클라이언트. 인증값이 없으면 `(None, 사유)` 를 돌려준다."""
+    from chiyu.naverhub import HubError, NaverHubClient
+
+    try:
+        return NaverHubClient.from_env(), ""
+    except HubError as exc:
+        return None, f"네이버 API HUB 인증값이 없어 조회하지 못했습니다 — {exc}"
+    except Exception as exc:  # noqa: BLE001 — 사유를 그대로 올린다
+        return None, f"네이버 API HUB 를 준비하지 못했습니다 — {type(exc).__name__}: {exc}"
+
+
+def naver_search(args: dict[str, Any]) -> dict[str, Any]:
+    from chiyu.naverhub import SEARCH_PATHS
+
+    kind = str(args.get("kind", "blog")).strip() or "blog"
+    if kind not in SEARCH_PATHS:
+        return _error(f"지원하지 않는 검색 종류입니다: {kind} (쓸 수 있는 것: {', '.join(sorted(SEARCH_PATHS))})")
+    query = str(args.get("query", "")).strip()
+    if not query:
+        return _error("query 에 찾을 말을 넣어 주세요.")
+    display = min(30, max(1, int(args.get("display", 10))))
+    sort = str(args.get("sort", "sim")).strip() or "sim"
+    client, reason = _hub_client()
+    if client is None:
+        return _error(reason)
+    try:
+        data = client.search(kind, query, display=display, sort=sort)
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"네이버 검색을 부르지 못했습니다 — {type(exc).__name__}: {exc}")
+    return _text({"kind": kind, "query": query, "sort": sort,
+                  "total": data.get("total"), "items": data.get("items") or []})
+
+
+def kin_question(args: dict[str, Any]) -> dict[str, Any]:
+    from chiyu import kin3, kin_queue
+
+    url = str(args.get("url", "")).strip()
+    if not url:
+        return _error("url 에 지식iN 질문 주소를 넣어 주세요.")
+    try:
+        parsed = kin_queue.fetch_question(url)
+    except kin3.ParseChanged as exc:
+        return _error(f"질문 페이지 구조가 바뀌어 읽지 못했습니다 — {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"질문을 읽지 못했습니다 — {type(exc).__name__}: {exc}")
+    return _text({"url": url, **parsed})
+
+
+def blog_doc_count(args: dict[str, Any]) -> dict[str, Any]:
+    keywords = args.get("keywords")
+    if not isinstance(keywords, list) or not keywords:
+        return _error("keywords 에 셀 검색어를 하나 이상 넣어 주세요.")
+    queries = [str(item).strip() for item in keywords[:20] if str(item).strip()]
+    if not queries:
+        return _error("keywords 가 전부 빈 문자열입니다.")
+    kind = str(args.get("kind", "blog")).strip() or "blog"
+    client, reason = _hub_client()
+    if client is None:
+        return _error(reason)
+    try:
+        counts = client.doc_counts(queries, kind=kind)
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"문서 수를 세지 못했습니다 — {type(exc).__name__}: {exc}")
+    return _text({
+        "kind": kind,
+        "counts": counts,
+        "주의": ("total 은 토큰 매칭 결과라 「이 검색어를 노린 글 수」가 아닙니다. "
+                 "절대값으로 읽지 말고 검색어끼리의 상대 순위로만 쓰십시오. "
+                 "null 은 0건이 아니라 조회 실패입니다."),
+    })
+
+
+def search_trend(args: dict[str, Any]) -> dict[str, Any]:
+    from datetime import datetime
+
+    keywords = args.get("keywords")
+    if not isinstance(keywords, list) or not keywords:
+        return _error("keywords 에 볼 검색어를 하나 이상 넣어 주세요(최대 5개).")
+    groups = [{"groupName": str(item).strip(), "keywords": [str(item).strip()]}
+              for item in keywords[:5] if str(item).strip()]
+    if not groups:
+        return _error("keywords 가 전부 빈 문자열입니다.")
+    months = min(12, max(1, int(args.get("months", 12))))
+    client, reason = _hub_client()
+    if client is None:
+        return _error(reason)
+    end = datetime.now()
+    # 달의 첫날로 맞춰야 데이터랩이 달을 온전히 준다(console_data 의 계절 조회와 같은 방식).
+    year = end.year - (1 if end.month <= months - 1 else 0)
+    month = end.month - (months - 1)
+    while month <= 0:
+        month += 12
+    start = datetime(year, month, 1)
+    try:
+        data = client.search_trend(groups, start.strftime("%Y-%m-%d"),
+                                   end.strftime("%Y-%m-%d"), time_unit="month")
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"데이터랩을 부르지 못했습니다 — {type(exc).__name__}: {exc}")
+    return _text({
+        "start_date": data.get("startDate"), "end_date": data.get("endDate"),
+        "time_unit": data.get("timeUnit"), "results": data.get("results") or [],
+        "주의": ("ratio 는 절대 검색량이 아니라 조회 기간 안 최대값을 100 으로 둔 상대 지수입니다. "
+                 "검색광고 API 의 절대 검색량과 같은 표에 섞지 마십시오."),
+    })
+
+
+def office_memo(_args: dict[str, Any]) -> dict[str, Any]:
+    """사무소가 작업 폴더에 직접 적어 둔 메모. 앱이 덮어쓰지 않는 유일한 파일이다."""
+    from chiyu.paths import output_dir
+    path = output_dir() / "사무소_메모.md"
+    if not path.exists():
+        return _error("사무소 메모 파일이 아직 없습니다. 작업 폴더의 「사무소_메모.md」에 적으면 여기서 읽습니다.")
+    return _text({"path": str(path), "text": path.read_text(encoding="utf-8")})
+
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "office_metrics",
@@ -232,6 +389,180 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "keyword_detail",
+        "title": "검색어 한 장 상세",
+        "description": (
+            "검색어 하나의 근거를 한 번에 받습니다 — 검색의도, 기회점수를 이루는 항과 그 기여도, "
+            "전략 축, 고객군, 채널 배정, 괴리도·사분면, 계절, 지식iN, 광고 등록 상태와 실제 성과, "
+            "진입가·하루진입가·막차가. 「왜 이 검색어인가」를 물으면 이 도구를 먼저 부르십시오. "
+            "🔴 저장물에 없는 값은 네이버에 실시간으로 한 번 묻고, 사무소가 정한 하루 조회 상한을 씁니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"q": {"type": "string", "description": "볼 검색어 하나"}},
+            "required": ["q"],
+        },
+    },
+    {
+        "name": "kin_opportunities",
+        "title": "지식iN 답변 기회",
+        "description": (
+            "답변을 달면 읽힐 가능성이 큰 지식iN 글을 점수순으로 받습니다. 점수는 답변 적음·48시간 이내·"
+            "미채택·본문 길이·산재 도메인어의 가중합이고 항별 값이 함께 옵니다. 답변 수가 null 이면 "
+            "'없다'가 아니라 '본문에서 읽지 못했다'입니다. Exa 키가 없으면 저장된 3부류만으로 옵니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"limit": {"type": "integer", "description": "가져올 줄 수. 기본 20, 최대 50"}},
+        },
+    },
+    {
+        "name": "kin_queue",
+        "title": "오늘 답할 지식iN 질문 — 답변 대기열",
+        "description": (
+            "새벽에 모아 둔 「오늘 답할 질문」을 점수순으로 받습니다. 질문 본문(body)과 답변 수·채택 여부·"
+            "작성일·경과 시간이 함께 오고, 점수는 지식iN 기회 점수(답변 적음·48시간·미채택·본문 길이·"
+            "도메인어)에 그 글이 걸린 검색어의 기회점수를 더한 것입니다. 답변 수나 채택이 null 이면 "
+            "'없다'가 아니라 '읽지 못했다'입니다. 초안이 이미 있으면 draft 에 경로가 있고, 「답변 완료」로 "
+            "표시한 질문은 목록에서 빠집니다. 🔴 읽기만 합니다 — 여기서 답변을 올리지 않습니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"limit": {"type": "integer", "description": "가져올 줄 수. 기본 30, 최대 50"}},
+        },
+    },
+    {
+        "name": "ad_registry",
+        "title": "등록한 광고 키워드 원장",
+        "description": (
+            "지금 계정에 올라가 있는 검색어와 입찰가·광고그룹·등록 시각·켜짐/일시중지, 그리고 그 검색어의 "
+            "노출·클릭·비용을 함께 받습니다. 성과가 실측이 아니면 비용 열은 비어 있습니다. 읽기만 하고 "
+            "등록·중지는 하지 않습니다."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "recommendations",
+        "title": "목적별 추천 — 오늘 어디에 손을 대나",
+        "description": (
+            "네 갈래로 줄을 세워 받습니다 — 검색광고에 넣을 검색어(진입가가 상한 안), "
+            "블로그로 상위 노출 노릴 검색어(괴리도·블로그 문서 수 포함), 지식iN 에 답할 질문, "
+            "블로그 태그·주제(같은 묶음에 걸린 검색어 수와 검색량 합). 각 줄에는 숫자를 담은 "
+            "한 문장짜리 근거가 붙습니다. 🔴 새 점수를 매기지 않습니다 — 채널 배정과 지식iN "
+            "기회 점수를 그대로 목적별로 나눈 것입니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"limit": {"type": "integer", "description": "갈래마다 가져올 줄 수. 기본 8, 최대 50"}},
+        },
+    },
+    {
+        "name": "alerts",
+        "title": "무엇이 바뀌었나 — 알림",
+        "description": (
+            "진입가가 ±30% 이상 움직인 등록·상위등급 검색어, 48시간 이내 지식iN 새 글, "
+            "답변 적은 글 수, 등록 입찰가의 상한 초과, 그리고 비교할 이전 수집이 없을 때의 "
+            "수집 안내를 받습니다. 가격 변동은 최신 워크북과 그 이전 워크북을 비교한 값이고 "
+            "어느 파일과 비교했는지 함께 옵니다."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "actions",
+        "title": "실행 제안 — 오늘 무엇을 바꾸나",
+        "description": (
+            "실측 광고 성과를 읽어 만든 실행 제안을 받습니다. 항목마다 결론 한 줄(title), 숫자를 담은 "
+            "근거(why), 효과 추정 범위(effect), 그리고 화면이 확인창 뒤에 보낼 요청(execute)이 붙습니다. "
+            "종류는 입찰가 내리기·올리기, 광고 내리기, 등록, 예산, 매체 이동, 글감 일곱 가지입니다. "
+            "🔴 성과가 실측이 아니면 demo:true 와 사유만 오고 제안은 비어 있습니다 — 그때는 제안을 "
+            "지어내지 말고 성과 수집을 먼저 안내하십시오. 효과 범위는 가정이 섞인 추정이라 low~high 를 "
+            "함께 읽어야 하고, 이 도구는 읽기만 하며 광고를 바꾸지 않습니다."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    # 계약 §16.3 — 작업실 AI 가 네이버 공개 자료를 확인하는 읽기 도구 다섯.
+    {
+        "name": "naver_search",
+        "title": "네이버 검색 — 블로그·지식iN·카페·뉴스·지역",
+        "description": (
+            "네이버 공개 검색 결과를 받습니다. 어떤 글이 이미 상단에 있는지, 사람들이 이 말을 어떻게 쓰는지 "
+            "확인할 때 쓰십시오. 🔴 읽기만 합니다 — 글을 올리거나 고치지 않습니다. total 은 토큰 매칭 결과라 "
+            "「이 검색어를 노린 글 수」가 아니므로 절대값으로 해석하지 마십시오. 인증값이 없으면 사유가 옵니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["blog", "kin", "cafearticle", "news", "local"],
+                          "description": "검색 종류. blog=블로그, kin=지식iN, cafearticle=카페글, news=뉴스, local=지역"},
+                "query": {"type": "string", "description": "찾을 말"},
+                "display": {"type": "integer", "description": "가져올 줄 수. 기본 10, 최대 30"},
+                "sort": {"type": "string", "description": "정렬. sim=정확도(기본), date=날짜"},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "kin_question",
+        "title": "지식iN 질문 한 건 읽기",
+        "description": (
+            "지식iN 질문 주소 하나를 열어 제목·본문·답변 수·채택 여부·작성일을 받습니다. `kin_queue` 나 "
+            "`kin_opportunities` 에 본문이 없을 때만 쓰십시오(한 건에 1.2초 간격을 지킵니다). 답변 수나 채택이 "
+            "null 이면 「없다」가 아니라 「읽지 못했다」입니다. 🔴 읽기만 합니다 — 답변을 올리지 않습니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"url": {"type": "string", "description": "지식iN 질문 주소"}},
+            "required": ["url"],
+        },
+    },
+    {
+        "name": "blog_doc_count",
+        "title": "검색어별 문서 수",
+        "description": (
+            "검색어마다 네이버에 쌓인 문서 수를 셉니다(기본 블로그). 글로 상단을 노릴 만한지 가늠할 때 쓰십시오. "
+            "🔴 값은 토큰 매칭 결과라 절대값이 아니라 **검색어끼리의 상대 순위**로만 읽어야 하고, null 은 0건이 "
+            "아니라 조회 실패입니다. 한 번에 20개까지."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "keywords": {"type": "array", "items": {"type": "string"},
+                              "description": "셀 검색어 목록. 최대 20개"},
+                "kind": {"type": "string", "enum": ["blog", "kin", "cafearticle", "news"],
+                          "description": "무엇의 문서 수인지. 기본 blog"},
+            },
+            "required": ["keywords"],
+        },
+    },
+    {
+        "name": "search_trend",
+        "title": "검색어 추이 — 데이터랩",
+        "description": (
+            "검색어의 월별 추이를 받습니다(최대 5개, 최대 12개월). 계절을 보거나 검색어끼리 흐름을 견줄 때 "
+            "쓰십시오. 🔴 ratio 는 절대 검색량이 아니라 조회 기간 안 최대값을 100 으로 둔 **상대 지수**라 "
+            "검색광고의 절대 검색량과 같은 표에 섞으면 안 됩니다. 인증값이 없으면 사유가 옵니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "keywords": {"type": "array", "items": {"type": "string"},
+                              "description": "볼 검색어 목록. 최대 5개"},
+                "months": {"type": "integer", "description": "몇 달치를 볼지. 기본 12, 최대 12"},
+            },
+            "required": ["keywords"],
+        },
+    },
+    {
+        "name": "office_memo",
+        "title": "사무소 메모",
+        "description": (
+            "사무소가 작업 폴더의 「사무소_메모.md」에 직접 적어 둔 말을 읽습니다 — 지금 미는 질병군, 이번 달에 "
+            "하지 말 것, 지난 조언 중 채택·기각한 것 같은 것입니다. 앱이 덮어쓰지 않는 유일한 파일이라 "
+            "사무소의 최신 뜻이 여기 있습니다. 조언을 내기 전에 한 번 읽으십시오."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "ad_copy_draft",
         "title": "광고 문구 초안",
         "description": (
@@ -248,6 +579,7 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    "actions": actions,
     "keyword_search": keyword_search,
     "keyword_summary": keyword_summary,
     "performance_summary": performance_summary,
@@ -260,6 +592,18 @@ HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "ad_copy_draft": ad_copy_draft,
     "office_metrics": office_metrics,
     "keyword_stats": keyword_stats,
+    "keyword_detail": keyword_detail,
+    "kin_opportunities": kin_opportunities,
+    "kin_queue": kin_queue,
+    "ad_registry": ad_registry,
+    "recommendations": recommendations,
+    "alerts": alerts,
+    # 계약 §16.3 — 네이버 공개 자료 읽기 다섯.
+    "naver_search": naver_search,
+    "kin_question": kin_question,
+    "blog_doc_count": blog_doc_count,
+    "search_trend": search_trend,
+    "office_memo": office_memo,
 }
 
 

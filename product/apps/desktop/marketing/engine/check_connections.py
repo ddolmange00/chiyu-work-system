@@ -98,6 +98,45 @@ def inspect_connections(
         except Exception as exc:  # noqa: BLE001 - 오류 본문을 숨겨 변환한다.
             result["apiHub"] = {"state": "error", "message": _hub_error(exc)}
 
+    # Exa — 지식iN 기회 수집. 키가 없어도 «미설정» 이지 오류가 아니다(3부류로 돈다).
+    # 🔴 연결 확인도 **유료 호출**이라 검색어 하나로 끝낸다.
+    from chiyu import kin_exa
+
+    exa_mode = kin_exa.mode()
+    if exa_mode == "off":
+        result["exa"] = {
+            "state": "missing",
+            "message": "Exa 검색 API 키가 없고 공용 통로도 꺼져 있습니다"
+                       "(CHIYU_EXA_HOSTED=0). 지식iN 기회는 저장된 3부류로만 채워집니다.",
+            "missing": ["EXA_API_KEY"],
+        }
+    elif exa_mode == "hosted":
+        # 🔴 키가 없다고 「3부류로만 돈다」고 말하지 않는다 — 공용 통로가 켜져 있으면
+        #    키 없이도 실제로 모은다. 말과 동작이 어긋나면 사무소가 키를 사러 간다.
+        try:
+            rows = kin_exa.search("산재 불승인", num_results=1)
+            result["exa"] = {
+                "state": "connected",
+                "message": f"Exa 공용 통로(키 없음) 연결 완료 · 지식iN 결과 {len(rows)}건 응답. "
+                           "본문이 발췌뿐이라 답변 수·채택은 못 읽을 수 있습니다.",
+            }
+        except kin_exa.ExaError as exc:
+            result["exa"] = {"state": "error", "message": f"Exa 공용 통로: {exc}"}
+        except Exception:  # noqa: BLE001 - 오류 본문을 숨겨 변환한다.
+            result["exa"] = {"state": "error",
+                             "message": "Exa 공용 통로 확인 중 예상하지 못한 오류가 발생했습니다."}
+    else:
+        try:
+            rows = kin_exa.search("산재 불승인", num_results=1)
+            result["exa"] = {
+                "state": "connected",
+                "message": f"Exa 연결 완료 · 지식iN 결과 {len(rows)}건 응답",
+            }
+        except kin_exa.ExaError as exc:
+            result["exa"] = {"state": "error", "message": str(exc)}
+        except Exception:  # noqa: BLE001 - 오류 본문을 숨겨 변환한다.
+            result["exa"] = {"state": "error", "message": "Exa 연결 확인 중 예상하지 못한 오류가 발생했습니다."}
+
     result["ok"] = all(item["state"] in {"connected", "missing"} for item in result.values())
     return result
 

@@ -295,9 +295,8 @@ def kin_rows(keywords: list[str], progress: Callable[[str], None] | None = None,
 
 # ────────────────────────────────────────────── ③ 답변 적은 글
 
-def few_answers(client, keyword: str, display: int = 50,
-                max_answers: int = 2) -> list[dict]:
-    """답변이 `max_answers` 이하인 글.
+def kin_hits(client, keyword: str, display: int = 50) -> list[dict]:
+    """검색 API 가 준 답변 단위 결과를 **글 단위로 접는다.** 답변 수는 거르지 않는다.
 
     🔴 답변 수를 API 로 세는 법 — `#023` 이 "불가"로 기록했던 것.
        검색 API 는 **답변 단위로** 결과를 준다. 같은 글이 `answerNo` 만 바꿔
@@ -305,6 +304,11 @@ def few_answers(client, keyword: str, display: int = 50,
 
        실측(2026-08-22): `display=30` 과 `display=100` 에서 상위 글의 값이
        같았다. 다만 조회 창 안의 값이므로 **하한**이다.
+
+    🔴 접는 일을 `few_answers` 밖으로 꺼냈다 (2026-09-13, 계약 §15.3).
+       답변 대기열은 **답변 수와 무관하게 상위 글 전부**를 받아야 하는데,
+       같은 접기 로직을 한 번 더 쓰면 두 곳이 갈라진다 — 한쪽만 고친 날
+       화면 두 개가 같은 글에 다른 답변 수를 적게 된다.
     """
     r = client.search("kin", keyword, display=display, sort="sim")
     items = r.get("items") or []
@@ -320,21 +324,33 @@ def few_answers(client, keyword: str, display: int = 50,
             meta[d] = {"제목": _strip(it.get("title", "")),
                        "링크": _clean(it.get("link", ""))}
             order.append(d)
-    out = []
-    for d in order:
-        if cnt[d] <= max_answers:
-            out.append({"docId": d, "답변수": cnt[d], **meta[d]})
-    return out
+    return [{"docId": d, "답변수": cnt[d], **meta[d]} for d in order]
+
+
+def few_answers(client, keyword: str, display: int = 50,
+                max_answers: int | None = None) -> list[dict]:
+    """답변이 `max_answers` 이하인 글. 안 주면 **사무소가 정한 기준**을 쓴다.
+
+    접기는 `kin_hits` 가 한다 — 여기서는 «적다»의 기준만 적용한다.
+    """
+    if max_answers is None:
+        from . import adpush
+        max_answers = adpush.kin_few_answer_max()
+    return [row for row in kin_hits(client, keyword, display=display)
+            if row["답변수"] <= max_answers]
 
 
 def few_rows(client, keywords: list[str], per_keyword: int = 2,
-             progress: Callable[[str], None] | None = None) -> list[dict]:
+             progress: Callable[[str], None] | None = None,
+             max_answers: int | None = None) -> list[dict]:
+    """🔴 `per_keyword` 는 «검색어당 담을 글 수» 이고 `max_answers` 는 «답변 몇 개
+       이하를 적다고 볼 것인가» 다. 둘 다 2 였어서 헷갈리기 쉬웠다 — 다른 값이다."""
     say = progress or (lambda m: None)
     out = []
     for i, q in enumerate(keywords, 1):
         say(f"  [{i}/{len(keywords)}] {q}")
         try:
-            got = few_answers(client, q)[:per_keyword]
+            got = few_answers(client, q, max_answers=max_answers)[:per_keyword]
         except Exception as exc:  # noqa: BLE001
             say(f"      실패: {type(exc).__name__}")
             got = []

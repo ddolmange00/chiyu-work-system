@@ -75,6 +75,21 @@ MIN_DELTA = 10
 MAX_RAISE_RATIO = 0.20   # 현재 입찰가 총합의 20% 넘게는 한 번에 못 올린다
 
 
+def record(기록: dict) -> dict:
+    """입찰가 변경 한 건을 `입찰가조정_로그.jsonl` 에 남긴다.
+
+    🔴 **쓰는 쪽이 둘이라 여기 하나로 모은다.** 자동 유지(`apply`)와 화면의
+       「입찰가 조정」(`serve.py` 의 `/api/ads/bid`)이 같은 파일에 쓴다. 각자
+       자기 모양으로 쓰면 원장을 읽을 때 두 벌을 따로 해석해야 한다.
+       `시각` 은 여기서 붙인다 — 부르는 쪽이 빠뜨릴 수 있는 칸이다.
+    """
+    기록 = {"시각": datetime.now().isoformat(timespec="seconds"), **기록}
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(기록, ensure_ascii=False) + "\n")
+    return 기록
+
+
 def audit(client, adgroup_id: str, cap: int | None = None,
           limit: int = MAX_ADJUST) -> dict:
     """현재 입찰가와 진입가를 대조한다. **아무것도 바꾸지 않는다.**
@@ -196,19 +211,16 @@ def apply(client, result: dict, *, confirm: bool = False,
     응답 = client._request("PUT", "/ncc/keywords",
                           params={"fields": "bidAmt"}, json_body=body)
 
-    기록 = {
-        "시각": datetime.now().isoformat(timespec="seconds"),
+    기록 = record({
         "작업": "입찰가조정",
+        "경로": "자동유지",
         "낮춤": len(result.get("낮춤") or []),
         "올림": len(result.get("올림") or []) if raise_bids else 0,
         "요청건수": len(body),
         "응답건수": len(응답 or []),
         "절감합": result.get("절감합", 0),
         "증가합": result.get("증가합", 0) if raise_bids else 0,
-    }
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(기록, ensure_ascii=False) + "\n")
+    })
 
     # 응답 건수가 요청과 다르면 **부분 실패**다. 성공으로 보고하지 않는다.
     부분실패 = len(응답 or []) != len(body)

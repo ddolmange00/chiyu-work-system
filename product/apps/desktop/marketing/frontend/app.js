@@ -6,7 +6,10 @@
   const number = new Intl.NumberFormat('ko-KR');
   const won = new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW', maximumFractionDigits: 0 });
   const embedded = new URLSearchParams(location.search).get('embedded') === '1';
+  const requestedTab = new URLSearchParams(location.search).get('tab');
+  const initialTab = ['today', 'analysis', 'knowledge', 'ads', 'performance', 'operations', 'algorithms', 'archive'].includes(requestedTab || '') ? requestedTab : 'today';
   document.body.classList.toggle('embedded', embedded);
+  document.body.classList.toggle('knowledge-embed', embedded && initialTab === 'knowledge');
   if (embedded) {
     const appMain = $('.app-main');
     const commandBar = $('.command-bar');
@@ -16,7 +19,7 @@
 
   const state = {
     section: 'marketing',
-    tab: 'today',
+    tab: initialTab,
     view: 'all',
     grade: 'all',
     competition: 'all',
@@ -376,16 +379,15 @@
     const root = $('#knowledge-content');
     if (!rows.length) {
       const meta = knowledgeQueueMeta[state.knowledgeCategory] || knowledgeQueueMeta.overlap;
-      const queueCards = Object.entries(knowledgeQueueMeta).map(([key, queue]) => {
-        const count = Array.isArray(state.knowledge?.[key]) ? state.knowledge[key].length : 0;
-        const active = key === state.knowledgeCategory;
-        return `<section class="knowledge-queue-card${active ? ' active' : ''}">
+      const key = state.knowledgeCategory;
+      const queue = meta;
+      const count = Array.isArray(state.knowledge?.[key]) ? state.knowledge[key].length : 0;
+      const queueCards = `<section class="knowledge-queue-card active">
           <header><div><span class="knowledge-queue-source">${escapeHTML(queue.source)}</span><h3>${escapeHTML(queue.label)}</h3></div><strong>${fmt(count)}건</strong></header>
           <p>${escapeHTML(queue.description)}</p>
           <dl><div><dt>수집 기준</dt><dd>${escapeHTML(queue.criterion)}</dd></div><div><dt>다음 행동</dt><dd>${escapeHTML(queue.next)}</dd></div></dl>
-          <footer><span><i aria-hidden="true"></i>현재 실측 데이터 없음</span><button class="button quiet knowledge-empty-queue" type="button" data-category="${key}">${active ? '현재 큐' : '이 큐 열기'}</button></footer>
+          <footer><span><i aria-hidden="true"></i>현재 실측 데이터 없음</span><button class="button quiet knowledge-empty-queue" type="button" data-category="${key}">현재 큐 새로 보기</button></footer>
         </section>`;
-      }).join('');
       root.innerHTML = `<div class="knowledge-empty"><div class="knowledge-empty-lead"><div><h3>${escapeHTML(label || meta.title)}</h3><p>${escapeHTML(label ? '다른 검색어를 입력하거나 출처별 작업 큐를 확인해 보세요.' : meta.description)}</p></div><button class="button quiet knowledge-empty-action" type="button">${state.knowledgeCategory === 'total' && !label ? '통합검색 결과 등록' : '검색창으로 이동'}</button></div><div class="knowledge-queue-grid">${queueCards}</div></div>`;
       $('.knowledge-empty-action', root).addEventListener('click', () => {
         if (state.knowledgeCategory === 'total' && !label) $('#kin-collect-dialog').showModal();

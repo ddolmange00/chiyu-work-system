@@ -45,6 +45,7 @@ from pathlib import Path
 
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # embeddable 파이썬(._pth)은 스크립트 폴더를 경로에 안 넣는다 — 2026-09-13 실사고: 기기별 진입가 종료코드 1
 from chiyu import adpush, adscore, hidden
 from chiyu.api import NaverAdsAPIError, NaverAdsClient
 from chiyu.config import Settings, latest_workbook

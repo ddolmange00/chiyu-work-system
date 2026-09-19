@@ -289,6 +289,10 @@ def compute(settings: Settings | None = None, say=lambda *_a, **_k: None) -> dic
 
     return {
         "df": df, "is_demo": is_demo, "deck": deck, "cap": cap, "wal": wal,
+        # `t_hidden` 은 고른 상한으로 이미 잘린 표다. 상한을 바꿔 가며 훑으려면
+        # (입찰 상한 실험 — 계약 §12.1 what-if) **자르기 전 표**가 있어야 한다.
+        # 여기서 이미 만들어 놓고 버리던 것이라 다시 계산하지 않는다.
+        "t_hidden_all": t_hidden_all,
         "t_hidden": t_hidden, "curve": curve, "rec": rec, "routed": routed, "ch": ch,
         "mapping": mapping, "ad_b": ad_b, "suspects": suspects, "empty_dp": empty_dp,
         "scout_targets": scout_targets, "scout_ok": scout_ok, "scout_why": scout_why,

@@ -27,6 +27,8 @@ try {
   await page.getByRole('navigation').getByRole('button', { name: '마케팅', exact: true }).click();
   await expect(page.getByRole('heading', { name: '마케팅', exact: true })).toBeVisible();
   await expect(page.getByText('암호화 정상', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '마케팅 요약', exact: true })).toBeVisible();
+  await page.getByRole('navigation', { name: '마케팅 주요 화면' }).getByRole('button', { name: '지식iN·콘텐츠', exact: true }).click();
   const marketingFrame = page.frameLocator('.marketing-console-frame');
   await expect(marketingFrame.getByRole('tab', { name: '키워드 분석', exact: true })).toBeVisible({ timeout: marketingReadyTimeout });
   await expect(marketingFrame.locator('.subtab[data-tab="knowledge"]')).toBeVisible();

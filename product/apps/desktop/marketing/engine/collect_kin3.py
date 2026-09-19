@@ -62,8 +62,27 @@ def latest_workbook() -> Path:
     return max(got)[1]
 
 
-def pick(rec: pd.DataFrame) -> list[dict]:
-    """답변할 검색어 20개. 어느 갈래에서 왔는지를 함께 남긴다.
+def _num(value, default: float = 0.0) -> float:
+    """빈칸·NaN 을 `default` 로 바꾼다.
+
+    🔴 `value or 0` 으로는 못 막는다 — **NaN 은 참**이라 그대로 빠져나가고,
+       `int(NaN)` 이 `ValueError: cannot convert float NaN to integer` 로 터진다.
+       동봉 발굴표처럼 진입가가 비어 있는 표에서 실제로 터졌다(2026-09-13).
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return default if number != number else number
+
+
+def pick(rec: pd.DataFrame, n_scale: int = N_SCALE,
+         n_tier1: int = N_TIER1) -> list[dict]:
+    """답변할 검색어. 어느 갈래에서 왔는지를 함께 남긴다.
+
+    🔴 수만 인자로 뺐다 (2026-09-13, 계약 §15.3). 답변 대기열은 후보를 300개까지
+       넓히는데, 그러려고 **새 판정을 만들면** 두 화면이 다른 검색어를 고른다 —
+       같은 두 갈래(기회점수 상위 · 최우선 1단계)를 그대로 쓰고 수만 늘린다.
 
     🔴 시트의 `검색의도` 열을 믿지 않고 **지금 코드로 다시 판정한다.**
        엑셀은 만들어진 시점의 판정을 굳혀서 갖고 있다. 이음매 버그(#027)를
@@ -80,13 +99,13 @@ def pick(rec: pd.DataFrame) -> list[dict]:
         lambda r: kin3.is_noise(r["키워드"],
                                 f"{tier[r.name]}_"), axis=1)]
 
-    scale = ok.sort_values("기회점수", ascending=False).head(N_SCALE)
+    scale = ok.sort_values("기회점수", ascending=False).head(n_scale)
 
     t1 = rec[tier == 1].copy()
     t1 = t1[~t1["키워드"].isin(scale["키워드"])]
     t1 = t1[~t1.apply(
         lambda r: kin3.is_noise(r["키워드"], "1_"), axis=1)]
-    t1 = t1.sort_values("기회점수", ascending=False).head(N_TIER1)
+    t1 = t1.sort_values("기회점수", ascending=False).head(n_tier1)
 
     out, seen = [], set()
     for df, why in ((scale, "규모"), (t1, "최우선")):
@@ -98,9 +117,9 @@ def pick(rec: pd.DataFrame) -> list[dict]:
             out.append({
                 "검색어": k,
                 "갈래": why,
-                "기회점수": float(r.get("기회점수") or 0),
-                "총검색량": int(r.get("총검색량") or 0),
-                "최소노출입찰가": int(r.get("최소노출입찰가") or 0),
+                "기회점수": _num(r.get("기회점수")),
+                "총검색량": int(_num(r.get("총검색량"))),
+                "최소노출입찰가": int(_num(r.get("최소노출입찰가"))),
                 "검색의도": str(r.get("검색의도") or ""),
                 "재판정단계": int(tier[r.name]),
             })

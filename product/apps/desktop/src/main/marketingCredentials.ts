@@ -7,7 +7,11 @@ export const MARKETING_CREDENTIAL_FIELDS = {
   NAVER_CUSTOMER_ID: { label: '검색광고 CUSTOMER ID', secret: false, digits: true, maxLength: 32 },
   NCP_APIGW_API_KEY_ID: { label: 'API HUB Key ID', secret: true, maxLength: 4096 },
   NCP_APIGW_API_KEY: { label: 'API HUB Key', secret: true, maxLength: 4096 },
-  CHIYU_AD_CUSTOMER_ID: { label: '치유 광고계정 확인 ID', secret: false, digits: true, maxLength: 32 }
+  CHIYU_AD_CUSTOMER_ID: { label: '치유 광고계정 확인 ID', secret: false, digits: true, maxLength: 32 },
+  // 지식iN 기회 탐색(Exa). 없으면 엔진은 내부 저장물만으로 큐를 세우고 그 사유를 적는다.
+  EXA_API_KEY: { label: 'Exa 검색 API 키', secret: true, maxLength: 4096 },
+  // 지식iN 답변 초안을 목록 자리 팝업에서 바로 만든다(kinCloudDraft). 엔진에는 넘기지 않는다 — 메인 프로세스만 쓴다.
+  OPENROUTER_API_KEY: { label: 'OpenRouter API 키', secret: true, maxLength: 4096 }
 } as const;
 
 export type MarketingCredentialKey = keyof typeof MARKETING_CREDENTIAL_FIELDS;
@@ -65,6 +69,8 @@ export function marketingCredentialStatus(values: MarketingCredentialValues, enc
     hasAny: Object.values(fields).some(field => field.configured),
     searchAds: groupState(values, ['NAVER_API_KEY', 'NAVER_SECRET_KEY', 'NAVER_CUSTOMER_ID']),
     apiHub: groupState(values, ['NCP_APIGW_API_KEY_ID', 'NCP_APIGW_API_KEY']),
+    // 키 한 장짜리 그룹이라 partial 이 없다.
+    exa: values.EXA_API_KEY ? 'configured' as const : 'missing' as const,
     safetyAccount: Boolean(values.CHIYU_AD_CUSTOMER_ID),
     fields
   };

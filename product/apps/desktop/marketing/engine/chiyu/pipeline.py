@@ -104,9 +104,6 @@ def run(
     # 추천표와 롱테일에만 적용한다(전체 3만개는 과하고 얻는 것도 없다).
     extra_summary: list[tuple[str, str]] = []
     if hub_client is not None:
-        targets = list(recommended["키워드"]) + list(longtail["키워드"])
-        counts = divergence.collect_doc_counts(targets, hub_client, progress=say)
-
         # 🔴 척도를 **한 번만** 만들어 두 표에 같이 넘긴다.
         #    전에는 표마다 `attach()` 가 자기 안에서 백분위를 계산했다. 그래서
         #    같은 키워드가 추천표에서는 '함정', 롱테일표에서는 '황금'으로 나왔다
@@ -114,6 +111,25 @@ def run(
         population = pd.concat(
             [recommended, longtail], ignore_index=True
         ).drop_duplicates(subset="키워드")
+
+        # 🔴 문서 수는 **기회점수 상위 `doc_count_limit` 개만** 센다 (계약 §15.1).
+        #    전에는 추천+롱테일 전부(2,500개 안팎)를 셌다 — API HUB 0.2초 x 2,500 =
+        #    8분이고, 그 값을 실제로 보는 자리(글로 먹을 검색어 고르기)는 위쪽
+        #    몇백 개뿐이다. 자른 수는 **로그에 남긴다** — 조용히 버리지 않는다.
+        ranked = population
+        if "기회점수" in ranked.columns:
+            ranked = ranked.assign(
+                _기회=pd.to_numeric(ranked["기회점수"], errors="coerce")
+            ).sort_values("_기회", ascending=False, na_position="last")
+        targets = [str(k) for k in ranked["키워드"]]
+        limit = max(0, int(settings.doc_count_limit))
+        dropped = max(0, len(targets) - limit)
+        targets = targets[:limit]
+        if dropped:
+            say(f"\n[블로그 문서수] 기회점수 상위 {limit:,}개만 조회합니다 "
+                f"— 나머지 {dropped:,}개는 「판정불가(문서수 없음)」으로 남습니다 "
+                f"(DOC_COUNT_LIMIT 로 조정).")
+        counts = divergence.collect_doc_counts(targets, hub_client, progress=say)
         scale = divergence.build_scale(population, counts, label="추천+롱테일 합본")
         say(f"  척도: {scale!r}")
         for 축, 동점 in scale.tie.items():

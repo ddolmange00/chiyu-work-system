@@ -415,9 +415,9 @@ try {
   await page.getByRole('navigation').getByRole('button', { name: '마케팅', exact: true }).click();
   await expect(page.getByRole('heading', { name: '마케팅', exact: true })).toBeVisible();
   await expect(page.getByText('암호화 정상', { exact: true })).toHaveCount(0);
-  // 마케팅의 첫 화면은 「마케팅 홈」이다. 원장(문의·사건)에서 계산하므로 엔진이
+  // 마케팅의 첫 화면은 「마케팅 요약」이다. 원장(문의·사건)에서 계산하므로 엔진이
   // 준비되기 전에도 떠야 한다 — 여기서 비면 사무소는 매일 아침 빈 화면을 본다.
-  await expect(page.getByRole('heading', { name: '마케팅 홈', exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: '마케팅 요약', exact: true })).toBeVisible({ timeout: 60_000 });
   for (const label of ['새 문의', '착수', '유입 경로별 문의', '문의 → 착수', '경로별 성과']) {
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
   }
@@ -436,11 +436,13 @@ try {
   });
   if (homeOverflow > 0) throw new Error(`UI_MARKETING_HOME_OVERFLOW:${homeOverflow}px`);
 
-  await page.getByRole('button', { name: '분석 화면', exact: true }).click();
+  const marketingPrimaryNav = page.getByRole('navigation', { name: '마케팅 주요 화면' });
+  await marketingPrimaryNav.getByRole('button', { name: '지식iN·콘텐츠', exact: true }).click();
   const marketingFrame = page.frameLocator('.marketing-console-frame');
   await expect(marketingFrame.getByRole('tab', { name: '키워드 분석', exact: true })).toBeVisible({ timeout: 120_000 });
   await expect(marketingFrame.locator('.subtab[data-tab="knowledge"]')).toBeVisible();
   await expect(marketingFrame.locator('.subtab[data-tab="ads"]')).toBeVisible();
+  await marketingFrame.locator('.subtab[data-tab="today"]').click();
   // 첫 화면은 「오늘」이다 — 결정 카드가 뜨는지, 그리고 자료 기준 시각이 박히는지 본다.
   await expect(marketingFrame.locator('.subtab[data-tab="today"]')).toBeVisible();
   await expect(marketingFrame.locator('#today-line')).not.toBeEmpty();
@@ -498,13 +500,15 @@ try {
     const fieldset = document.querySelector('.marketing-settings-form fieldset');
     const fields = document.querySelector('.marketing-settings-form fieldset > div');
     const actions = document.querySelector('.marketing-topbar-actions');
+    const utilities = document.querySelector('.marketing-utility-nav');
     return {
       fieldsetTop: fieldset ? getComputedStyle(fieldset).borderTopWidth : 'missing',
       fieldLayout: fields ? getComputedStyle(fields).display : 'missing',
-      actionLayout: actions ? getComputedStyle(actions).display : 'missing'
+      actionLayout: actions ? getComputedStyle(actions).display : 'missing',
+      utilityLayout: utilities ? getComputedStyle(utilities).display : 'missing'
     };
   });
-  if (marketingPresentation.fieldsetTop !== '0px' || marketingPresentation.fieldLayout !== 'grid' || marketingPresentation.actionLayout !== 'flex') {
+  if (marketingPresentation.fieldsetTop !== '0px' || marketingPresentation.fieldLayout !== 'grid' || marketingPresentation.actionLayout !== 'missing' || marketingPresentation.utilityLayout !== 'flex') {
     throw new Error(`UI_MARKETING_PRESENTATION_BROKEN:${JSON.stringify(marketingPresentation)}`);
   }
   await page.screenshot({ path: path.join(artifacts, '34-marketing-settings.png'), fullPage: true });

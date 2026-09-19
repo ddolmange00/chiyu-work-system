@@ -1,13 +1,59 @@
 import { app } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import type { MarketingCredentialStore, MarketingCredentialValues } from './marketingCredentials.js';
 
 type RuntimeStatus = { state: 'stopped'|'starting'|'ready'|'error'; url?: string; archivePath: string; error?: string };
+
+/**
+ * 아카이브 폴더 위치 설정(계약 §10.2).
+ *
+ * 아카이브 폴더가 공유 저장소다 — 여러 명이 같은 폴더(OneDrive 공유·네트워크 드라이브)를 보면
+ * 한 명이 최신화한 결과를 나머지가 그대로 읽는다. 그래서 위치는 고정이 아니라 사무소가 고른다.
+ * 비밀이 아니므로 금고가 아니라 `userData/marketing-archive.json` 에 평문으로 둔다.
+ */
+export const ARCHIVE_SETTING_FILE = 'marketing-archive.json';
+export type ArchivePathSetting = { path: string; isDefault: boolean };
+
+export function archiveSettingFile(userDataDir: string): string {
+  return path.join(userDataDir, ARCHIVE_SETTING_FILE);
+}
+
+/**
+ * 저장된 아카이브 폴더. 파일이 없거나 읽을 수 없으면 기본 위치를 쓴다 —
+ * 설정이 깨졌다고 마케팅 화면이 통째로 죽으면 안 된다.
+ */
+export async function readArchivePathSetting(userDataDir: string, fallback: string): Promise<ArchivePathSetting> {
+  try {
+    const raw = await readFile(archiveSettingFile(userDataDir), 'utf8');
+    const saved = (JSON.parse(raw) as { archivePath?: unknown }).archivePath;
+    const text = typeof saved === 'string' ? saved.trim() : '';
+    if (!text) return { path: fallback, isDefault: true };
+    const resolved = path.resolve(text);
+    return { path: resolved, isDefault: resolved === path.resolve(fallback) };
+  } catch {
+    return { path: fallback, isDefault: true };
+  }
+}
+
+/** 고른 폴더를 적어 둔다. 기본 위치를 고르면 설정 파일을 지워 「기본값」으로 되돌린다. */
+export async function writeArchivePathSetting(userDataDir: string, archivePath: string, fallback: string): Promise<ArchivePathSetting> {
+  const resolved = path.resolve(archivePath);
+  if (resolved === path.resolve(fallback)) return clearArchivePathSetting(userDataDir, fallback);
+  await mkdir(userDataDir, { recursive: true });
+  await writeFile(archiveSettingFile(userDataDir), `${JSON.stringify({ archivePath: resolved }, null, 2)}
+`, 'utf8');
+  return { path: resolved, isDefault: false };
+}
+
+export async function clearArchivePathSetting(userDataDir: string, fallback: string): Promise<ArchivePathSetting> {
+  await rm(archiveSettingFile(userDataDir), { force: true });
+  return { path: path.resolve(fallback), isDefault: true };
+}
 
 function availablePort(start = 8765): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -74,11 +120,15 @@ export function runtimeRoot(): string {
 }
 
 export function pythonExecutable(marketingRoot: string): { command: string; args: string[] } {
+  // 개발 실행도 설치본과 같은 embeddable 런타임을 쓴다 — venv 로 돌리면 설치본에서만 터지는 결함
+  // (._pth 가 스크립트 폴더를 경로에 안 넣음, 2026-09-13 기기별 진입가 종료코드 1)을 개발에서 못 본다.
+  const embeddedRuntime = path.resolve(app.getAppPath(), '..', '..', '.runtime', 'marketing-embedded', 'python.exe');
   const developmentRuntime = path.resolve(app.getAppPath(), '..', '..', '.runtime', 'marketing-python', 'Scripts', 'python.exe');
   const candidates = [
     // 설치본에 동봉한 독립 런타임. venv 와 달리 만든 PC 의 파이썬을 참조하지 않는다.
     path.join(marketingRoot, 'runtime', 'python.exe'),
     path.join(marketingRoot, '.venv', 'Scripts', 'python.exe'),
+    embeddedRuntime,
     developmentRuntime
   ];
   const match = candidates.find(existsSync);
@@ -86,9 +136,32 @@ export function pythonExecutable(marketingRoot: string): { command: string; args
   return process.platform === 'win32' ? { command: 'py', args: ['-3'] } : { command: 'python3', args: [] };
 }
 
-function serverEnvironment(values: MarketingCredentialValues, archivePath: string): NodeJS.ProcessEnv {
+/**
+ * 엔진에 넘길 환경. 기준값(한도)은 금고에 있고, 여기서 환경변수로 실어 보낸다.
+ * 엔진은 `.env` 대신 이 값을 읽으므로 화면에서 고친 값이 다음 실행부터 바로 쓰인다.
+ */
+/** 엔진이 쓰는 기준값만 추린 모양. 금고 타입 전체를 끌어오지 않는다. */
+export type MarketingLimitEnv = {
+  maxBid: number; maxMonthCost: number; bidBasis: string; monthlyBudget: number;
+  // 조회 상한도 사무소가 정한다. 네이버 API 는 호출 수에 제한이 있고, 같은 키워드를
+  // 하루에 몇 번씩 다시 묻는 것은 돈도 시간도 버리는 일이다.
+  keywordCacheHours: number; keywordLookupsPerDay: number;
+  // 「답변 적은 글」의 기준. 2 로 두면 후보가 거의 안 나와 기본은 5 다.
+  kinFewAnswerMax: number;
+};
+
+function serverEnvironment(values: MarketingCredentialValues, archivePath: string, limits?: MarketingLimitEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, CHIYU_DESKTOP_SETTINGS: '1', CHIYU_EMBEDDED_HOST: '1', OUTPUT_DIR: archivePath };
-  for (const key of ['NAVER_API_KEY','NAVER_SECRET_KEY','NAVER_CUSTOMER_ID','NCP_APIGW_API_KEY_ID','NCP_APIGW_API_KEY','CHIYU_AD_CUSTOMER_ID'] as const) {
+  if (limits) {
+    env.CHIYU_MAX_BID = String(limits.maxBid);
+    env.CHIYU_MAX_MONTH_COST = String(limits.maxMonthCost);
+    env.CHIYU_BID_BASIS = limits.bidBasis;
+    env.CHIYU_MONTHLY_BUDGET = String(limits.monthlyBudget);
+    env.CHIYU_KEYWORD_CACHE_HOURS = String(limits.keywordCacheHours);
+    env.CHIYU_KEYWORD_LOOKUPS_PER_DAY = String(limits.keywordLookupsPerDay);
+    env.CHIYU_KIN_FEW_ANSWER_MAX = String(limits.kinFewAnswerMax);
+  }
+  for (const key of ['NAVER_API_KEY','NAVER_SECRET_KEY','NAVER_CUSTOMER_ID','NCP_APIGW_API_KEY_ID','NCP_APIGW_API_KEY','CHIYU_AD_CUSTOMER_ID','EXA_API_KEY'] as const) {
     env[key] = values[key] ?? '';
   }
   return env;
@@ -114,8 +187,18 @@ export class MarketingRuntime {
   private error = '';
   private queue: Promise<RuntimeStatus>;
 
-  constructor(readonly archivePath: string, private readonly credentials: MarketingCredentialStore) {
+  /**
+   * `limits` 는 금고에서 기준값을 읽어 오는 함수다. 런타임이 금고를 직접 알면
+   * 시험에서 금고를 통째로 세워야 하므로 함수 하나만 받는다. 없으면 예전대로 돈다.
+   */
+  constructor(readonly archivePath: string, private readonly credentials: MarketingCredentialStore,
+              private readonly limits?: () => MarketingLimitEnv | null) {
     this.queue = Promise.resolve({ state: 'stopped', archivePath });
+  }
+
+  /** 엔진에 넘길 기준값. 읽지 못하면 넘기지 않는다 — 지어낸 값으로 광고를 걸지 않는다. */
+  private limitEnv(): MarketingLimitEnv | undefined {
+    try { return this.limits?.() ?? undefined; } catch { return undefined; }
   }
 
   async prepareArchive(): Promise<void> {
@@ -150,7 +233,7 @@ export class MarketingRuntime {
     const credentials = values ?? await this.credentials.load();
     return new Promise(resolve => {
       const child = spawn(python.command, [...python.args, path.join(root, 'engine', 'check_connections.py')], {
-        cwd: path.join(root, 'engine'), env: serverEnvironment(credentials, this.archivePath), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+        cwd: path.join(root, 'engine'), env: serverEnvironment(credentials, this.archivePath, this.limitEnv()), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
       });
       let output = ''; let diagnostics = ''; let settled = false;
       const finish = (value: Record<string, unknown>) => { if (settled) return; settled = true; clearTimeout(timeout); resolve(value); };
@@ -175,7 +258,7 @@ export class MarketingRuntime {
     const port = await availablePort();
     const values = await this.credentials.load();
     const child = spawn(python.command, [...python.args, path.join(root, 'engine', 'console_server.py'), '--port', String(port)], {
-      cwd: path.join(root, 'engine'), env: serverEnvironment(values, this.archivePath), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
+      cwd: path.join(root, 'engine'), env: serverEnvironment(values, this.archivePath, this.limitEnv()), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
     });
     this.child = child; this.port = port;
     let diagnostics = '';

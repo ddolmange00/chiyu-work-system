@@ -81,6 +81,20 @@ class ConsoleHandler(serve.Handler):
             self._json(payload)
         elif path == "/api/console/knowledge":
             self._json(console_data.knowledge_payload())
+        elif path == "/api/console/knowledge-search":
+            try:
+                self._json(console_data.live_knowledge_search(_flat_query(parsed.query).get("q", "")))
+            except Exception as exc:  # noqa: BLE001 — 실시간 조회 실패 이유를 화면에 돌려준다
+                self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
+        elif path == "/api/console/keyword-search":
+            try:
+                self._json(console_data.live_keyword_search(_flat_query(parsed.query).get("q", "")))
+            except Exception as exc:  # noqa: BLE001 — 실시간 조회 실패 이유를 화면에 돌려준다
+                self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
+        elif path == "/api/console/knowledge-bookmarklet":
+            import build_kin_collect
+
+            self._json({"bookmarklet": build_kin_collect.BOOKMARKLET})
         elif path == "/api/console/knowledge/bookmarklet":
             import build_kin_collect
 
@@ -91,6 +105,63 @@ class ConsoleHandler(serve.Handler):
             self._json(console_data.archive_payload())
         elif path == "/api/console/stats":
             self._json(console_data.stats_payload())
+        elif path == "/api/console/keyword-detail":
+            # 검색어 한 개짜리 팝업 상세. 안에서 keyword-report 를 그대로 품으므로
+            # 조회 상한·보관 시간은 그쪽 규칙을 따른다. 광고를 켜거나 돈을 쓰지 않는다.
+            try:
+                self._json(console_data.keyword_detail(_flat_query(parsed.query)))
+            except Exception as exc:  # noqa: BLE001 — 화면이 «왜» 를 그대로 받아야 한다
+                self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
+        elif path == "/api/console/kin-opportunities":
+            self._json(console_data.kin_opportunities(_flat_query(parsed.query)))
+        elif path == "/api/console/kin-queue":
+            # 오늘 답할 질문(계약 §15.3). 새벽에 만들어 둔 파일을 **읽기만** 한다.
+            self._json(console_data.kin_queue(_flat_query(parsed.query)))
+        elif path == "/api/console/schedule":
+            # 새벽 자동수집 설정(계약 §15.2). 「이 컴퓨터가 수집 주체인가」를
+            # 서버가 판정해서 준다 — 화면이 host 이름을 스스로 견주면 갈라진다.
+            self._json({"conf": serve.load_conf(), "host": serve.host_name(),
+                        "is_collector": serve.is_collector()})
+        elif path == "/api/console/recommendations":
+            # 목적별 추천(계약 §12.1). 판정은 채널 배정·지식iN 점수 것을 그대로 쓴다.
+            self._json(console_data.recommendations(_flat_query(parsed.query)))
+        elif path == "/api/console/actions":
+            # 실행 제안(계약 §13.1). 읽기만 한다 — 광고를 바꾸는 것은 화면이
+            # 확인창 뒤에 부르는 `/api/ads/bid`·`/api/ads/pause` 다.
+            self._json(console_data.actions())
+        elif path == "/api/console/estimate":
+            # 입찰가별 성과 추정(계약 §13.3). 인증값이 없거나 네이버가 거절하면
+            # `available:false` 와 **그 사유**가 온다 — 빈 곡선을 주지 않는다.
+            try:
+                self._json(console_data.estimate(_flat_query(parsed.query)))
+            except Exception as exc:  # noqa: BLE001 — 화면이 «왜» 를 그대로 받아야 한다
+                self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
+        elif path == "/api/console/alerts":
+            self._json(console_data.alerts())
+        elif path == "/api/console/what-if":
+            # 입찰 상한 실험. 읽기만 하고 상한을 바꾸지 않는다 — 저장은 설정 화면이 한다.
+            self._json(console_data.what_if(_flat_query(parsed.query)))
+        elif path == "/api/console/freshness":
+            # 자료가 얼마나 묵었나(계약 §10.1). **아무것도 실행하지 않는다** —
+            # 화면이 진입할 때마다 부르므로 여기서 수집을 걸면 매번 네이버를 부른다.
+            # `?tasks=a,b` 를 주면 그 작업만 센다(탭 하나가 자기 자료만 묻는 길).
+            self._json(serve.freshness(_flat_query(parsed.query).get("tasks")))
+        elif path == "/api/console/ad-registry":
+            self._json(console_data.ad_registry())
+        elif path == "/api/console/channel":
+            self._json(console_data.channel_payload())
+        elif path == "/api/console/content":
+            self._json(console_data.content_payload())
+        elif path == "/api/console/ad-groups":
+            # serve.Handler 가 이미 갖고 있는 /api/ads/groups 핸들러를 **부른다**.
+            # 같은 값을 두 곳에서 만들면 언젠가 갈라진다.
+            self._json(self._adgroups())
+        elif path == "/api/console/keyword-report":
+            # 검색어 한 개짜리 읽기 조회. 광고를 켜거나 돈을 쓰지 않는다.
+            try:
+                self._json(console_data.keyword_report(_flat_query(parsed.query)))
+            except Exception as exc:  # noqa: BLE001 — 화면이 «왜» 를 그대로 받아야 한다
+                self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
         elif path == "/report":
             self._report()
         elif path in {"/app.css", "/app.js"}:
@@ -142,6 +213,39 @@ class ConsoleHandler(serve.Handler):
                     self._json({"error": f"지원하지 않는 실시간 조회 종류입니다: {kind}"}, 400)
             except Exception as exc:  # 읽기 전용 조회: 광고 쓰기 불확실성 안내를 붙이지 않는다.
                 self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
+            return
+        if path == "/api/console/auto-refresh":
+            # 자동 최신화(계약 §10.1). CSRF 관문은 `serve.Handler.do_POST` 가
+            # 이미 통과시킨 뒤다. 돈이 나가지 않으므로 `confirm` 은 받지 않는다 —
+            # 대신 잠금과 인증값 확인이 관문 노릇을 한다.
+            # `tasks` 를 주면 그 작업만 — 탭에서 「이 자료만 다시」를 누르는 길.
+            self._json(serve.auto_refresh(by=body.get("by"),
+                                          force=bool(body.get("force")),
+                                          tasks=body.get("tasks")))
+            return
+        if path in ("/api/console/kin-queue/done", "/api/console/kin-queue/draft"):
+            # 지식iN 대기열 쓰기(계약 §15.3). **돈이 나가지 않는다** — 아카이브
+            # 파일에 「답했다」·「초안을 만들었다」를 적을 뿐이라 `confirm` 은 받지
+            # 않는다. CSRF·Origin·Host 관문은 `serve.Handler.do_POST` 가 이미 봤다.
+            from chiyu import kin_queue
+
+            doc_id = str(body.get("docId") or "").strip()
+            if not doc_id:
+                self._json({"error": "docId 가 없습니다. 어느 질문인지 알 수 없습니다."}, 400)
+                return
+            target = console_data.OUT / kin_queue.QUEUE_FILE
+            try:
+                if path.endswith("/done"):
+                    entry = kin_queue.mark_done(doc_id, str(body.get("by") or ""), path=target)
+                else:
+                    entry = kin_queue.mark_draft(doc_id, str(body.get("path") or ""), path=target)
+            except FileNotFoundError as exc:
+                self._json({"error": str(exc)}, 400)
+                return
+            except ValueError as exc:
+                self._json({"error": str(exc)}, 400)
+                return
+            self._json({"docId": doc_id, "history": entry, "file": str(target)})
             return
         if path == "/api/console/ad-copy":
             self._json(console_data.ad_copy_payload(body.get("items") or []))
@@ -226,8 +330,19 @@ def main() -> int:
 
     serve.HTML = index
     serve.PORT = args.port
+    # 🔴 기동 시 **이 컴퓨터의** 잠금은 무조건 지운다. 이 컴퓨터의 엔진은 지금 막
+    #    뜬 이 프로세스뿐이므로, 남아 있는 같은 host 잠금은 예외 없이 죽은 엔진이
+    #    남긴 것이다. 안 지우면 그 잠금이 3시간 동안 수집을 막는다(2026-09-13 실사고).
+    stale = serve.clear_stale_local_lock()
+    if stale:
+        print(f"이전 엔진이 남긴 수집 잠금을 지웠습니다 — {stale.get('owner')} "
+              f"{stale.get('since')} (pid {stale.get('pid')})")
+    # 아카이브에 발굴표가 없으면 동봉본을 심는다 — 첫 진입이 20분 전수 발굴을 기다리지 않게.
+    serve.seed_workbook()
     threading.Thread(target=serve.scheduler, daemon=True).start()
     threading.Thread(target=serve.warm_ad_cache, daemon=True).start()
+    # 첫 화면 진입의 무거운 계산(오늘·운영표·추천·알림)을 미리 데운다.
+    threading.Thread(target=serve.warm_console_cache, daemon=True).start()
 
     class Server(ThreadingHTTPServer):
         allow_reuse_address = False

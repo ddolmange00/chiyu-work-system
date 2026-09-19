@@ -44,3 +44,11 @@ deliverables/**/*.zip
 
 # 사무소가 준 서식 원본(HWP 6종). 대리인 주민등록번호가 들어 있어 저장소에 담지 않음
 0. 직력자료 발급 서류.zip
+
+# 도구 부산물 — 열 때마다 다시 생긴다
+__pycache__/
+*.pyc
+.serena/cache/
+
+# 엔진이 돌면서 만든 키워드 산출물 사본. 원본은 산출물 폴더에 쌓인다(engine/build_html.py:53)
+product/apps/desktop/marketing/engine/dataset/

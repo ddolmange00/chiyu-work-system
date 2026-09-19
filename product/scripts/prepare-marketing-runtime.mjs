@@ -57,7 +57,9 @@ rmSync(archivePath, { force: true });
 // embeddable 배포본은 기본으로 site 를 끄기 때문에 pip 로 깐 꾸러미를 찾지 못한다.
 writeFileSync(
   path.join(target, `python${PYTHON_VERSION.split('.').slice(0, 2).join('')}._pth`),
-  'python312.zip\n.\nLib\\site-packages\n\n# site 를 켜야 pip 로 깐 꾸러미를 찾는다\nimport site\n',
+  // embeddable 파이썬은 ._pth 가 있으면 스크립트 폴더·PYTHONPATH 를 경로에 넣지 않아 `from chiyu import …` 가 죽는다
+  // (2026-09-13 실사고: 기기별 진입가 종료코드 1). 엔진 폴더를 두 배치(설치본 marketing\runtime 옆 · 개발 .runtime 옆) 모두 적는다.
+  ['python312.zip', '.', 'Lib/site-packages', '../engine', '../../apps/desktop/marketing/engine', '', '# site 를 켜야 pip 로 깐 꾸러미를 찾는다', 'import site', ''].join('\n'),
   'utf8'
 );
 
