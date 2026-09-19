@@ -1065,7 +1065,12 @@ def stat_quote(r, approv: dict) -> str:
 
 
 def why_ad(r) -> str:
-    """광고 추천 사유 한 줄. 숫자를 그대로 던지지 않는다."""
+    """광고 추천 사유. 숫자를 그대로 던지지 않는다.
+
+    🔴 미는 이유만 적으면 «왜 이것부터인가»의 절반만 말한 것이다(2026-09-20 지시).
+       추천을 뒤집을 수 있는 사실을 **같은 자리에** 둔다 — 다른 줄에 두면 안 읽힌다.
+       값은 전부 이 행에 이미 있는 것이고 새로 계산하지 않는다.
+    """
     bits = []
     if r["클릭률추정"] != "추정" and r["클릭률"] >= 4:
         bits.append(f"이 검색어를 본 사람의 <b>{r['클릭률']:.0f}%</b>가 광고를 실제로 누릅니다(평균 1.5%)")
@@ -1073,7 +1078,22 @@ def why_ad(r) -> str:
         bits.append(f"1등 자리는 {int(r['예상CPC']):,}원인데 <b>{int(r['진입가']):,}원</b>이면 노출 시작")
     if not bits:
         bits.append(f"클릭 한 번에 {int(r['진입가']):,}원")
-    return " · ".join(bits)
+
+    # 그래도 걸리는 것. 없으면 칸을 만들지 않는다 — 빈 「없음」은 근거가 아니다.
+    against = []
+    if str(r.get("검색량비고") or "") not in ("", "nan"):
+        against.append("검색량이 가려져 수요 크기를 모릅니다")
+    if str(r.get("경쟁정도") or "") == "높음":
+        against.append("입찰 경쟁이 「높음」입니다")
+    depth = r.get("노출광고수")
+    if pd.notna(depth) and int(depth) >= 7:
+        against.append(f"광고 자리 {int(depth)}개가 이미 찼습니다")
+    if r["클릭률추정"] == "추정":
+        against.append("클릭률이 실측이 아니라 추정값입니다")
+    line = " · ".join(bits)
+    if against:
+        line += f'<br><span class="against">그래도 — {" · ".join(against)}</span>'
+    return line
 
 
 def who(r) -> str:
@@ -2074,6 +2094,8 @@ color:var(--ink-muted);border-radius:3px;cursor:pointer}}
 .bar-row.hi .bar-lbl{{font-weight:700;color:var(--alert)}}
 .bar-val{{font-family:var(--m);font-size:12px;text-align:right;color:var(--ink-muted)}}
 .muted{{color:var(--ink-muted);font-size:12.5px}}
+/* 추천을 뒤집을 수 있는 사실. 미는 이유와 같은 칸에 두되 눈으로 갈리게 한다. */
+.against{{color:var(--warn);font-size:11.5px;display:inline-block;margin-top:2px}}
 .card.is-done{{border-left-color:var(--ink-faint);opacity:.9}}
 .done{{font-size:11px;background:var(--warn-bg);color:var(--warn);padding:2px 8px;border-radius:2px;font-weight:700}}
 .tl{{display:grid;grid-template-columns:52px 1fr auto;gap:9px;align-items:center;padding:7px 0;
