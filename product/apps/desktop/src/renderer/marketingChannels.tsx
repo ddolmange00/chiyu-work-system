@@ -9,6 +9,10 @@ import { AlertTriangle, CheckCircle2, RefreshCw, X } from 'lucide-react';
 import { requestApi } from './api.js';
 import { useAnalysis } from './analysisPages.js';
 import {
+  buildUtmUrl, channelById, cleanTag, normalizeBase, tagProblems, UTM_CHANNELS, valuesFor,
+  type UtmChannel, type UtmValues
+} from './utmLink.js';
+import {
   Area, Bars, ChartEmpty, ChartFrame, Curve, Curves, Line, Quadrant, Scatter, StackedBars,
   fmtCompact, fmtInterval, fmtNum, fmtPct, type Fit, type Interval
 } from './charts.js';
@@ -74,15 +78,16 @@ export function trackedUrl(tracking: Tracking | null | undefined, keyword: strin
   const base = String(tracking?.landingUrl ?? '').trim();
   // 엔진은 http(s) 로 시작하지 않는 주소를 400 으로 거절한다 — 보내기 전에 여기서 거른다.
   if (!base || !/^https?:\/\//i.test(base)) return '';
-  const pairs: Array<[string, string]> = [
-    ['utm_source', String(tracking?.source ?? 'naver')],
-    ['utm_medium', String(tracking?.medium ?? 'cpc')],
-    ['utm_campaign', String(tracking?.campaign ?? 'powerlink')]
-  ];
-  if (tracking?.termFromKeyword !== false && keyword.trim()) pairs.push(['utm_term', keyword.trim()]);
-  if (tracking?.content) pairs.push(['utm_content', String(tracking.content)]);
-  const query = pairs.filter(([, value]) => value.trim()).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
-  return query ? `${base}${base.includes('?') ? '&' : '?'}${query}` : base;
+  // 조립은 `utmLink` 한 곳에서만 한다(측정 링크 팝업과 같은 규칙·같은 함정 방어).
+  const built = buildUtmUrl({
+    base,
+    source: String(tracking?.source ?? 'naver'),
+    medium: String(tracking?.medium ?? 'cpc'),
+    campaign: String(tracking?.campaign ?? 'powerlink'),
+    content: String(tracking?.content ?? ''),
+    term: tracking?.termFromKeyword !== false ? keyword.trim() : ''
+  });
+  return built.ok ? built.url : '';
 }
 
 const nowMonday = () => {
@@ -867,14 +872,289 @@ type KinPayload = {
 
 const ageText = (hours: number | null | undefined) => hours === null || hours === undefined ? '경과 모름' : hours < 48 ? `${Math.round(hours)}시간 전` : `${Math.round(hours / 24)}일 전`;
 
+type CloudDraft = { busy: boolean; text: string; error: string; meta: string; copied: boolean };
+
+/** 초안을 맡길 두 통로. 기본은 값이 들지 않는 OpenRouter 무료 모델, 보조가 로그인한 Claude 다(대표님 2026-09-18). */
+type DraftEngine = 'openrouter' | 'claude';
+type DraftChoice = { engine: DraftEngine; model: string };
+const DRAFT_CHOICE_KEY = 'chiyu.kin.draft.model';
+
+/**
+ * 화면이 보여 줄 Claude 모델. 진짜 게이트는 메인(`claudeCliRuntime.resolveDraftModel`)이고
+ * 여기 있는 것은 이름표뿐이다 — 목록에 없는 값이 오면 메인이 기본으로 되돌린다.
+ */
+const CLAUDE_DRAFT_MODELS = [
+  { id: 'opus', name: 'Opus — 가장 꼼꼼합니다' },
+  { id: 'sonnet', name: 'Sonnet — 더 빠릅니다' }
+];
+
+/** 고른 모델은 다음에 열 때도 그대로 쓴다. 저장이 막혀 있어도 이번 선택은 그대로 돈다. */
+function readDraftChoice(): DraftChoice {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRAFT_CHOICE_KEY) ?? 'null') as Partial<DraftChoice> | null;
+    return { engine: saved?.engine === 'claude' ? 'claude' : 'openrouter', model: typeof saved?.model === 'string' ? saved.model : '' };
+  } catch { return { engine: 'openrouter', model: '' }; }
+}
+function writeDraftChoice(choice: DraftChoice): void {
+  try { localStorage.setItem(DRAFT_CHOICE_KEY, JSON.stringify(choice)); } catch { /* 저장 못 해도 화면은 그대로 쓴다 */ }
+}
+
+/**
+ * 목록에서 누른 한 건의 답변 초안 — 에이전트 탭으로 넘기지 않고 이 자리 팝업에서 만든다(대표님 2026-09-17).
+ *
+ * 모델 호출은 메인 프로세스가 한다(무료 모델 = `kinCloudDraft`, 로그인한 Claude = `claudeCliRuntime.ask`).
+ * 무료 모델은 법조 번호를 그럴듯하게 틀리게 적는 일이 잦아(2026-09-16 대조 14건 중 10건) 경고를 접거나
+ * 숨기지 않는다. 만든 초안은 저장하지 않는다 — 복사해서 쓴다.
+ *
+ * 연결·모델 고르기를 **이 팝업 안에서** 끝낸다(대표님 2026-09-18): 키가 없으면 여기서 받고, Claude 가
+ * 로그인돼 있지 않으면 여기서 로그인 창을 연다. 설정 화면으로 보내지 않는다 — 초안을 만들려던 자리가 여기다.
+ */
+function KinDraftDialog({ row, onClose }: { row: KinRow; onClose: () => void }) {
+  const frame = useRef<HTMLElement | null>(null);
+  const [draft, setDraft] = useState<CloudDraft>({ busy: true, text: '', error: '', meta: '', copied: false });
+  const [choice, setChoice] = useState<DraftChoice>(readDraftChoice);
+  const [panel, setPanel] = useState(false);
+  const [setup, setSetup] = useState<OpenRouterSetup | null>(null);
+  const [claude, setClaude] = useState<ClaudeCliStatus | null>(null);
+  const [keyInput, setKeyInput] = useState('');
+  const [working, setWorking] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const loadSetup = useCallback(async () => {
+    if (!window.chiyu?.marketingOpenRouterSetup) return;
+    setWorking('setup');
+    try { setSetup(await window.chiyu.marketingOpenRouterSetup()); }
+    catch (reason) { setNotice((reason as Error).message); }
+    finally { setWorking(''); }
+  }, []);
+  const loadClaude = useCallback(async (settle = false) => {
+    if (!window.chiyu?.claudeStatus) { setClaude({ installed: false, loggedIn: false }); return null; }
+    try { const next = await window.chiyu.claudeStatus(settle); setClaude(next); return next; }
+    catch (reason) {
+      // 상태를 못 읽었으면 「읽는 중」으로 두지 않는다 — 못 읽었다는 사실과 사유를 그대로 낸다.
+      setClaude({ installed: false, loggedIn: false, error: (reason as Error).message });
+      setNotice((reason as Error).message);
+      return null;
+    }
+  }, []);
+
+  const make = useCallback(async (picked: DraftChoice) => {
+    const bridge = window.chiyu;
+    if (!bridge?.marketingKinCloudDraft || !bridge.marketingKinClaudeDraft) {
+      setDraft({ busy: false, text: '', error: 'Windows 앱에서만 초안을 만듭니다.', meta: '', copied: false }); return;
+    }
+    setDraft({ busy: true, text: '', error: '', meta: '', copied: false });
+    setNotice('');
+    const body = row.body || row.snippet;
+    const payload = {
+      title: row.title, url: row.url, answers: row.answers ?? null,
+      ...(row.keyword ? { keyword: row.keyword } : {}), ...(body ? { body } : {})
+    };
+    try {
+      const result = picked.engine === 'claude'
+        ? await bridge.marketingKinClaudeDraft(payload, picked.model || undefined)
+        : await bridge.marketingKinCloudDraft(payload, picked.model || undefined);
+      if (result.ok) { setDraft({ busy: false, text: result.text, error: '', meta: `${result.model} · ${result.seconds}초`, copied: false }); return; }
+      setDraft({ busy: false, text: '', error: result.error, meta: '', copied: false });
+      // 못 만들었으면 고치는 자리를 바로 연다 — 키·로그인이 막힌 것이면 여기서 풀 수 있다.
+      setPanel(true);
+    } catch (reason) {
+      setDraft({ busy: false, text: '', error: (reason as Error).message, meta: '', copied: false });
+      setPanel(true);
+    }
+  }, [row]);
+
+  // 팝업이 열리면 지난번에 고른 모델로 한 장 만든다. 이 자동 실행은 한 번뿐이다.
+  const started = useRef(false);
+  useEffect(() => { if (started.current) return; started.current = true; void make(choice); }, [make, choice]);
+  // 연결 상태는 팝업이 열릴 때 한 번 묻는다 — 「바꾸기」를 눌렀을 때 기다리지 않게, 그리고 위 한 줄이
+  // 「기본 무료 모델」이 아니라 실제 모델 이름을 보이게. 실패해도 다시 두드리지 않는다(「다시 확인」이 있다).
+  const asked = useRef({ setup: false, claude: false });
+  useEffect(() => {
+    if (!asked.current.setup) { asked.current.setup = true; void loadSetup(); }
+    if (!asked.current.claude) { asked.current.claude = true; void loadClaude(); }
+  }, [loadSetup, loadClaude]);
+  // 설치·로그인 창은 밖에서 끝난다. 끝났는지 3초마다 보고, 5분이 지나면 그만 본다(에이전트 탭과 같은 규칙).
+  const claudeBusy = claude?.busy ?? null;
+  useEffect(() => {
+    if (claudeBusy !== 'login' && claudeBusy !== 'install') return;
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => { void (async () => {
+      if (Date.now() - startedAt > 300_000) { window.clearInterval(timer); await loadClaude(true); setNotice('시간이 지나 그만 확인합니다. 창에서 절차를 마치셨다면 「다시 확인」을 눌러 주십시오.'); return; }
+      const next = await loadClaude();
+      if (!next) return;
+      if (claudeBusy === 'login' && next.loggedIn) { window.clearInterval(timer); await loadClaude(true); setNotice('로그인됐습니다. 이제 Claude 로 초안을 쓸 수 있습니다.'); }
+      if (claudeBusy === 'install' && next.installed) { window.clearInterval(timer); await loadClaude(true); setNotice('설치를 확인했습니다. 이어서 「로그인」을 눌러 주십시오.'); }
+    })(); }, 3_000);
+    return () => window.clearInterval(timer);
+  }, [claudeBusy, loadClaude]);
+  useEffect(() => { frame.current?.focus(); }, []);
+  // Esc 로 닫고, Tab 은 이 상자 안에서만 돈다(키워드 상세 상자와 같은 규칙).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.stopPropagation(); onClose(); return; }
+      if (event.key !== 'Tab' || !frame.current) return;
+      const focusable = [...frame.current.querySelectorAll<HTMLElement>('button, input, [href], [tabindex]:not([tabindex="-1"])')].filter((node) => !node.hasAttribute('disabled'));
+      if (!focusable.length) return;
+      const first = focusable[0]!; const last = focusable[focusable.length - 1]!;
+      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(draft.text); setDraft((current) => ({ ...current, copied: true })); }
+    catch (reason) { setDraft((current) => ({ ...current, error: `복사하지 못했습니다 — ${(reason as Error).message}` })); }
+  };
+  const pick = (next: DraftChoice) => { setChoice(next); writeDraftChoice(next); };
+  const saveKey = async () => {
+    const key = keyInput.trim();
+    if (!key) { setNotice('OpenRouter API 키를 붙여 넣어 주십시오.'); return; }
+    if (!window.chiyu?.marketingOpenRouterKeySave) { setNotice('Windows 앱에서만 키를 저장합니다.'); return; }
+    setWorking('key'); setNotice('');
+    try {
+      const saved = await window.chiyu.marketingOpenRouterKeySave(key);
+      if (!saved.ok) { setNotice(saved.error); return; }
+      setSetup(saved.setup); setKeyInput('');
+      setNotice(saved.setup.connected ? '키를 저장하고 연결을 확인했습니다.' : saved.setup.error ?? '키를 저장했지만 연결되지 않았습니다. 키를 다시 확인해 주십시오.');
+    } catch (reason) { setNotice((reason as Error).message); }
+    finally { setWorking(''); }
+  };
+  const startClaude = async (what: 'login' | 'install') => {
+    const bridge = window.chiyu;
+    if (!bridge?.claudeLogin || !bridge.claudeInstall) { setNotice('Windows 앱에서만 Claude Code 를 연결합니다.'); return; }
+    setWorking(what); setNotice('');
+    try {
+      const next = what === 'login' ? await bridge.claudeLogin() : await bridge.claudeInstall();
+      setClaude(next);
+      setNotice(next.error ?? (what === 'login'
+        ? '로그인 창을 열었습니다. 브라우저에서 Claude 계정으로 승인해 주십시오 — 끝나면 이 자리가 알아서 바뀝니다.'
+        : '설치 창을 열었습니다. 창의 안내를 끝까지 따라가 주십시오.'));
+    } catch (reason) { setNotice((reason as Error).message); }
+    finally { setWorking(''); }
+  };
+
+  const openRouterModels = setup?.models ?? [];
+  const currentName = choice.engine === 'claude'
+    ? `로그인한 Claude · ${CLAUDE_DRAFT_MODELS.find((model) => model.id === choice.model)?.name.split(' — ')[0] ?? 'Opus'}`
+    : `OpenRouter · ${openRouterModels.find((model) => model.id === (choice.model || setup?.defaultModel))?.name ?? (choice.model || '기본 무료 모델')}`;
+  const claudeReady = Boolean(claude?.installed && claude.loggedIn);
+
+  return <div className="mkc-dialog-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="mkc-dialog mkc-kin-draft" role="dialog" aria-modal="true" aria-labelledby="mkc-kin-draft-title" ref={frame} tabIndex={-1}>
+      <header>
+        <div><h3 id="mkc-kin-draft-title">답변 초안</h3><p>{row.title}</p></div>
+        <button type="button" aria-label="닫기" className="mkc-dialog-close" onClick={onClose}><X /></button>
+      </header>
+
+      <div className="mkc-kin-draft-pick">
+        <p><b>모델</b> <span>{currentName}</span>{choice.engine === 'claude' && <em> · 구독 사용량을 씁니다</em>}</p>
+        <Btn kind="quiet" onClick={() => setPanel((open) => !open)}>{panel ? '접기' : '바꾸기'}</Btn>
+      </div>
+
+      {panel && <div className="mkc-kin-draft-panel">
+        {notice && <Note title="모델 연결">{notice}</Note>}
+
+        <fieldset>
+          <legend><label><input type="radio" name="mkc-kin-engine" checked={choice.engine === 'openrouter'}
+            onChange={() => pick({ engine: 'openrouter', model: setup?.defaultModel ?? '' })} /> OpenRouter 무료 모델 <em>기본</em></label></legend>
+          {working === 'setup' ? <Busy label="연결을 확인하는 중" />
+            : !setup?.configured ? <>
+              <p className="mkc-foot">키를 넣으면 값이 들지 않는 무료 모델로 초안을 씁니다. 카드 등록 없이 openrouter.ai 에서 발급합니다.</p>
+              <div className="mkc-kin-draft-key">
+                <input type="password" value={keyInput} autoComplete="off" placeholder="OpenRouter API 키를 붙여 넣으십시오"
+                  aria-label="OpenRouter API 키" onChange={(event) => setKeyInput(event.target.value)} />
+                <Btn disabled={working === 'key'} onClick={() => void saveKey()}>{working === 'key' ? '저장하는 중' : '저장하고 연결'}</Btn>
+                <Btn kind="quiet" onClick={() => void window.chiyu?.openExternalHttps('https://openrouter.ai/settings/keys')}>키 발급 페이지 열기</Btn>
+              </div>
+            </>
+            : !setup.connected ? <>
+              <Note tone="danger" title="키가 맞지 않습니다">{setup.error ?? '저장된 키로 연결하지 못했습니다.'}</Note>
+              <div className="mkc-kin-draft-key">
+                <input type="password" value={keyInput} autoComplete="off" placeholder="새 키를 붙여 넣으십시오"
+                  aria-label="OpenRouter API 키 다시 넣기" onChange={(event) => setKeyInput(event.target.value)} />
+                <Btn disabled={working === 'key'} onClick={() => void saveKey()}>{working === 'key' ? '저장하는 중' : '키 바꾸고 연결'}</Btn>
+                <Btn kind="quiet" disabled={working === 'setup'} onClick={() => void loadSetup()}>다시 확인</Btn>
+              </div>
+            </>
+            : <>
+              <p className="mkc-foot">연결됐습니다 · 값이 들지 않는 모델 {openRouterModels.length}개{setup.error ? ` · ${setup.error}` : ''}</p>
+              <div className="mkc-kin-draft-models" role="radiogroup" aria-label="OpenRouter 무료 모델">
+                {openRouterModels.map((model) => <label key={model.id}>
+                  <input type="radio" name="mkc-kin-model" checked={choice.engine === 'openrouter' && (choice.model || setup.defaultModel) === model.id}
+                    onChange={() => pick({ engine: 'openrouter', model: model.id })} />
+                  <span>{model.name}{model.id === setup.defaultModel ? ' · 기본' : ''}</span>
+                </label>)}
+              </div>
+            </>}
+        </fieldset>
+
+        <fieldset>
+          <legend><label><input type="radio" name="mkc-kin-engine" checked={choice.engine === 'claude'} disabled={!claudeReady}
+            onChange={() => pick({ engine: 'claude', model: choice.engine === 'claude' && choice.model ? choice.model : 'opus' })} /> 로그인한 Claude <em>보조</em></label></legend>
+          {!claude ? <Busy label="Claude Code 상태를 읽는 중" />
+            : !claude.installed ? <>
+              <p className="mkc-foot">이 컴퓨터에 Claude Code 가 없습니다. 설치한 뒤 사무소 계정으로 로그인하면 그 계정으로 초안을 씁니다.</p>
+              <div className="mkc-toolbar">
+                <Btn kind="secondary" disabled={working === 'install'} onClick={() => void startClaude('install')}>설치</Btn>
+                <Btn kind="quiet" onClick={() => void loadClaude(true)}>다시 확인</Btn>
+              </div>
+            </>
+            : !claude.loggedIn ? <>
+              <p className="mkc-foot">설치돼 있습니다{claude.version ? ` · ${claude.version}` : ''}. 로그인하면 그 계정의 모델로 초안을 씁니다.</p>
+              <div className="mkc-toolbar">
+                <Btn kind="secondary" disabled={working === 'login'} onClick={() => void startClaude('login')}>로그인</Btn>
+                <Btn kind="quiet" onClick={() => void loadClaude(true)}>다시 확인</Btn>
+              </div>
+            </>
+            : <>
+              <p className="mkc-foot">{claude.account ?? '로그인됨'}{claude.subscription ? ` · ${claude.subscription}` : ''} — 이 계정의 사용량을 씁니다.</p>
+              <div className="mkc-kin-draft-models" role="radiogroup" aria-label="Claude 모델">
+                {CLAUDE_DRAFT_MODELS.map((model) => <label key={model.id}>
+                  <input type="radio" name="mkc-kin-model" checked={choice.engine === 'claude' && (choice.model || 'opus') === model.id}
+                    onChange={() => pick({ engine: 'claude', model: model.id })} />
+                  <span>{model.name}</span>
+                </label>)}
+              </div>
+            </>}
+        </fieldset>
+
+        <div className="mkc-toolbar">
+          <Btn disabled={draft.busy} onClick={() => { setPanel(false); void make(choice); }}>이 모델로 초안 만들기</Btn>
+        </div>
+      </div>}
+
+      {draft.busy && <Busy label={choice.engine === 'claude'
+        ? 'Claude 가 초안을 쓰는 중 — 1~3분 걸립니다'
+        : '클라우드 모델이 초안을 쓰는 중 — 보통 30~60초 걸립니다'} />}
+      {draft.error && <Note tone="danger" title="초안을 만들지 못했습니다">{draft.error}</Note>}
+      {draft.text && <>
+        {choice.engine === 'claude'
+          ? <Note tone="warning" title="올리기 전에 법조 번호를 원문과 대조해 주십시오">AI 가 쓴 초안입니다. 국가법령정보센터에서 번호와 조문 제목을 확인한 뒤 올립니다.</Note>
+          : <Note tone="warning" title="올리기 전에 법조 번호를 원문과 대조해 주십시오">무료 모델은 조문 번호를 그럴듯하게 틀리게 적는 일이 잦습니다. 국가법령정보센터에서 번호와 조문 제목을 확인한 뒤 올립니다.</Note>}
+        <div className="mkc-kin-draft-text" aria-live="polite">{draft.text}</div>
+        <p className="mkc-foot">{draft.meta} · 저장되지 않습니다 — 복사해서 쓰십시오.</p>
+      </>}
+      <div className="mkc-toolbar mkc-kin-draft-actions">
+        <Btn disabled={!draft.text || draft.busy} onClick={() => void copy()}>{draft.copied ? '복사했습니다' : '초안 복사'}</Btn>
+        <Btn kind="secondary" disabled={draft.busy} onClick={() => void make(choice)}>다시 만들기</Btn>
+        <Btn kind="quiet" onClick={onClose}>닫기</Btn>
+      </div>
+    </section>
+  </div>;
+}
+
 /**
  * 오늘 답할 지식iN 질문(계약 §15.3·§15.5).
  *
  * 엔진이 새벽에 세워 둔 `kin-queue` 를 그대로 편다 — 화면이 다시 고르거나 점수를 매기지 않는다.
- * 초안은 메인 프로세스가 새벽에 만들어 아카이브에 두고, 여기서는 복사·열기만 한다.
+ * 초안은 메인 프로세스가 새벽에 만들어 아카이브에 두고, 여기서는 복사·열기만 한다. 아직 초안이 없는 질문은
+ * 「답변 초안」을 누르면 이 자리 팝업에서 클라우드 모델이 한 장 쓴다(`KinDraftDialog`).
  * 답변을 마치면 그 사실을 대기열에 적어 다음 날 같은 질문이 다시 올라오지 않게 한다.
  */
-export function KinOpportunities({ limit = 20, actor, onDraft }: { limit?: number; actor: string; onDraft: (question: string) => void }) {
+export function KinOpportunities({ limit = 20, actor }: { limit?: number; actor: string }) {
   const { data, error, loading, reload } = useEngine<KinPayload>('kin-queue', { limit });
   const freshness = useFreshness();
   const collecting = freshness?.collecting ?? false;
@@ -885,6 +1165,7 @@ export function KinOpportunities({ limit = 20, actor, onDraft }: { limit?: numbe
   const [message, setMessage] = useState('');
   // 「답변 완료」를 누른 줄은 다음 조회 전까지 화면에서 내린다(대기열 파일에는 이미 적혔다).
   const [finished, setFinished] = useState<string[]>([]);
+  const [drafting, setDrafting] = useState<KinRow | null>(null);
   const rows = (data?.rows ?? []).filter((row) => !row.done?.at && !finished.includes(String(row.docId ?? '')));
 
   const readDrafts = useCallback(async () => {
@@ -966,12 +1247,7 @@ export function KinOpportunities({ limit = 20, actor, onDraft }: { limit?: numbe
                 {drafted && docId
                   ? <><Btn kind="quiet" disabled={busy === docId} onClick={() => void copyDraft(docId)}>초안 복사</Btn>
                     <Btn kind="quiet" onClick={() => void openDraft(docId)}>초안 열기</Btn></>
-                  : <Btn kind="quiet" onClick={() => onDraft(`다음 지식iN 질문에 지식파트너 약관(홍보성 금지)에 맞는 답변 초안을 써 주세요. 웹 조회 없이 아래 본문만으로 쓰고, 근거가 되는 고시·법조·판례 번호는 확실한 것만 적으며, 사무소 이름은 서명에만 두세요.
-질문 제목: 「${row.title}」
-질문 주소: ${row.url}
-수집 시점 답변 수: ${row.answers === null || row.answers === undefined ? '모름' : `${row.answers}개`}
-질문 본문:
-${row.body ? row.body.slice(0, 1_200) : '(본문을 읽지 못했습니다 — 제목으로만 쓰고, 본문 확인이 필요한 부분은 그렇게 적으세요.)'}`)}>답변 초안</Btn>}
+                  : <Btn kind="quiet" onClick={() => setDrafting(row)}>답변 초안</Btn>}
                 {docId && <Btn kind="quiet" disabled={busy === docId} onClick={() => void markDone(docId)}>답변 완료</Btn>}
               </div>
             </div>
@@ -980,6 +1256,7 @@ ${row.body ? row.body.slice(0, 1_200) : '(본문을 읽지 못했습니다 — �
         })}</ol>
           : <Blank title="지금 답할 질문이 없습니다" why={data?.error ?? (data?.today === false ? '오늘 수집한 대기열이 아직 없습니다.' : '기준(답변 적음·48시간·미채택)에 걸리는 질문이 없습니다.')} todo="새벽 수집이 끝나면 오늘 답할 질문이 다시 채워집니다." />}
     {data?.collected_at && <p className="mkc-foot">{typeof data.source === 'string' ? data.source : data.source?.label ?? '지식iN 답변 대기열'} · {String(data.collected_at).replace('T', ' ')} 기준{typeof data.source === 'object' && data.source?.warning ? ` · ${data.source.warning}` : ''}</p>}
+    {drafting && <KinDraftDialog row={drafting} onClose={() => setDrafting(null)} />}
   </section>;
 }
 
@@ -1045,6 +1322,121 @@ export function KeywordCharts() {
 
 // ── 검색광고 탭 ─────────────────────────────────────────────────
 
+/**
+ * 측정 링크 만들기 — 매체를 고르면 그 매체의 규칙대로 주소가 완성된다.
+ *
+ * 알고리즘 출처는 인수인계 꾸러미(`utmLink.ts` 머리 주석). 화면은 우리 규격으로 다시 그렸다.
+ * 광고 등록에 쓰는 주소는 설정의 「랜딩 URL 과 utm」이 정본이고, 이 상자는 **광고 밖 매체**
+ * (당근·밴드·파워컨텐츠·플레이스·QR)와 키워드별 확인용이다.
+ */
+function UtmLinkDialog({ keywords, landingUrl, onClose }: { keywords: string[]; landingUrl: string; onClose: () => void }) {
+  const frame = useRef<HTMLElement | null>(null);
+  const [channelId, setChannelId] = useState(UTM_CHANNELS[0]!.id);
+  const channel: UtmChannel = channelById(channelId);
+  const [keyword, setKeyword] = useState(keywords[0] ?? '');
+  const [values, setValues] = useState<UtmValues>(() => valuesFor(UTM_CHANNELS[0]!, landingUrl, keywords[0] ?? ''));
+  const [copied, setCopied] = useState(false);
+
+  const pickChannel = (id: string) => {
+    const next = channelById(id);
+    setChannelId(id);
+    setValues((current) => valuesFor(next, current.base, keyword));
+    setCopied(false);
+  };
+  const pickKeyword = (next: string) => {
+    setKeyword(next);
+    if (channel.termMode === 'keyword') setValues((current) => ({ ...current, term: next }));
+    setCopied(false);
+  };
+  const set = (name: keyof UtmValues, value: string) => { setValues((current) => ({ ...current, [name]: value })); setCopied(false); };
+  const tidy = (name: 'source' | 'medium' | 'campaign' | 'content') => set(name, cleanTag(values[name]));
+
+  useEffect(() => { frame.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.stopPropagation(); onClose(); return; }
+      if (event.key !== 'Tab' || !frame.current) return;
+      const focusable = [...frame.current.querySelectorAll<HTMLElement>('button, input, select, [tabindex]:not([tabindex="-1"])')].filter((node) => !node.hasAttribute('disabled'));
+      if (!focusable.length) return;
+      const first = focusable[0]!; const last = focusable[focusable.length - 1]!;
+      if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+
+  const built = buildUtmUrl(values);
+  const copy = async () => {
+    if (!built.ok) return;
+    try { await navigator.clipboard.writeText(built.url); setCopied(true); } catch { setCopied(false); }
+  };
+  const field = (name: 'source' | 'medium' | 'campaign' | 'content', label: string) => {
+    const problems = tagProblems(values[name]);
+    return <label className="mkc-utm-field">
+      <span>utm_{name}<small>{label}</small></span>
+      <input value={values[name]} onChange={(event) => set(name, event.target.value)} onBlur={() => tidy(name)}
+        list={name === 'content' && channel.contentOptions ? 'mkc-utm-content-options' : undefined} />
+      {problems.length > 0 && <em className="mkc-utm-warn">{problems.join(' · ')} — 칸을 벗어나면 자동으로 바로잡습니다</em>}
+    </label>;
+  };
+
+  return <div className="mkc-dialog-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="mkc-dialog mkc-utm" role="dialog" aria-modal="true" aria-labelledby="mkc-utm-title" ref={frame} tabIndex={-1}>
+      <header>
+        <div><h3 id="mkc-utm-title">측정 링크 만들기</h3>
+          <p>매체를 고르면 그 매체의 규칙대로 주소가 완성됩니다. 만든 주소를 광고관리자에 붙여 넣으십시오.</p></div>
+        <button type="button" aria-label="닫기" className="mkc-dialog-close" onClick={onClose}><X /></button>
+      </header>
+
+      <div className="mkc-utm-chips" role="group" aria-label="매체">
+        {UTM_CHANNELS.map((item) => <button key={item.id} type="button"
+          className={`mkc-chip${item.id === channelId ? ' on' : ''}`} aria-pressed={item.id === channelId}
+          onClick={() => pickChannel(item.id)}>{item.name}</button>)}
+      </div>
+
+      <div className="mkc-utm-grid">
+        <label className="mkc-utm-field mkc-utm-wide">
+          <span>도착 주소<small>UTM 을 붙일 우리 홈페이지 주소</small></span>
+          <input value={values.base} onChange={(event) => set('base', event.target.value)}
+            onBlur={() => set('base', normalizeBase(values.base))} placeholder="https://chiyusanjae.com/" />
+        </label>
+        {field('source', '어디서 왔나')}
+        {field('medium', '어떤 방식인가')}
+        {field('campaign', '어느 집행인가')}
+        {field('content', channel.contentOptions ? '광고그룹 — 기기별로 나눈 뒤에 값이 맞습니다' : '소재 — 어느 광고·글이었나')}
+        {channel.contentOptions && <datalist id="mkc-utm-content-options">{channel.contentOptions.map((option) => <option key={option} value={option} />)}</datalist>}
+        {channel.termMode === 'keyword' && <label className="mkc-utm-field mkc-utm-wide">
+          <span>utm_term<small>검색어 — 등록된 검색어를 고르거나 직접 적습니다</small></span>
+          <div className="mkc-utm-term">
+            {keywords.length > 0 && <select value={keywords.includes(keyword) ? keyword : ''} onChange={(event) => pickKeyword(event.target.value)}>
+              <option value="">직접 적기</option>
+              {keywords.map((item) => <option key={item} value={item}>{item}</option>)}
+            </select>}
+            <input value={values.term} onChange={(event) => set('term', event.target.value)} placeholder="어깨 회전근개 산재" />
+          </div>
+        </label>}
+        {channel.termMode === 'macro' && <label className="mkc-utm-field mkc-utm-wide">
+          <span>utm_term<small>{channel.termNote}</small></span>
+          <input value={values.term} onChange={(event) => set('term', event.target.value)} />
+        </label>}
+      </div>
+      {channel.termMode === 'none' && <Note title="이 매체는 검색어 칸을 쓰지 않습니다">{channel.termWhy}</Note>}
+
+      <div className="mkc-utm-out">
+        <span>완성 주소</span>
+        <code className="mkc-url">{built.ok ? built.url : built.why}</code>
+      </div>
+      <Note tone={channel.danger ? 'warning' : 'info'} title={channel.where}>{channel.note}</Note>
+      <p className="mkc-foot">넣은 위치 기본값 — {channel.place}. 광고 등록에 실려 나가는 주소는 「API 설정」의 랜딩 URL·utm 이 정본입니다.</p>
+      <div className="mkc-toolbar mkc-utm-actions">
+        <Btn disabled={!built.ok} onClick={() => void copy()}>{copied ? '복사했습니다' : '주소 복사'}</Btn>
+        <Btn kind="quiet" onClick={onClose}>닫기</Btn>
+      </div>
+    </section>
+  </div>;
+}
+
 export function AdsWorkspace() {
   const { data, error, loading, reload } = useEngine<AdRegistry>('ad-registry', undefined, true);
   const limits = useSharedAnalysis<Limits>('marketingLimits');
@@ -1061,6 +1453,7 @@ export function AdsWorkspace() {
   const [editing, setEditing] = useState<string>('');
   const [draftBid, setDraftBid] = useState('');
   const [bidAsk, setBidAsk] = useState<{ keyword: string; bid: number; current: number | null } | null>(null);
+  const [utmOpen, setUtmOpen] = useState(false);
 
   const rows = useMemo(() => {
     const all = (data?.rows ?? []).filter((row) => status === 'all' || (row.status ?? 'on') === status);
@@ -1110,7 +1503,10 @@ export function AdsWorkspace() {
             <div><dt>비용 합계</dt><dd>{data?.demo ? '—' : won(totals?.cost ?? null)}</dd><small>{data?.demo ? '연습용 자료라 비워 둡니다' : '엔진 성과 집계'}</small></div>
             <div><dt>눌린 횟수</dt><dd>{data?.demo ? '—' : fmtNum(totals?.clk ?? null)}</dd><small>여기까지가 광고가 답할 수 있는 범위입니다</small></div>
     </dl>
-    <p className="mkc-foot">기준값 상한 {limits.data ? `입찰가 ${won(limits.data.maxBid)} · 월 ${won(limits.data.maxMonthCost)}` : '미설정'} · 켜고 끄기는 확인창을 누른 뒤에만 나갑니다 · 최종 주소 <span className="mkc-url">{urlPattern || (tracking.error ? `읽지 못했습니다 — ${tracking.error}` : '아직 없음 — 「API 설정」의 「랜딩 URL 과 utm」에 주소를 적으면 붙습니다')}</span></p>
+    <p className="mkc-foot">기준값 상한 {limits.data ? `입찰가 ${won(limits.data.maxBid)} · 월 ${won(limits.data.maxMonthCost)}` : '미설정'} · 켜고 끄기는 확인창을 누른 뒤에만 나갑니다 · 최종 주소 <span className="mkc-url">{urlPattern || (tracking.error ? `읽지 못했습니다 — ${tracking.error}` : '아직 없음 — 「API 설정」의 「랜딩 URL 과 utm」에 주소를 적으면 붙습니다')}</span>
+      {' '}<button type="button" className="mk-w-link" onClick={() => setUtmOpen(true)}>측정 링크 만들기</button></p>
+    {utmOpen && <UtmLinkDialog keywords={(data?.rows ?? []).map((row) => row.keyword).filter(Boolean)}
+      landingUrl={tracking.data?.landingUrl ?? ''} onClose={() => setUtmOpen(false)} />}
           {overBid.length > 0 && <Note tone="warning" title={`입찰가가 상한을 넘은 검색어 ${overBid.length}개`}>{overBid.slice(0, 5).map((row) => row.keyword).join(', ')}{overBid.length > 5 ? ' 외' : ''} — 설정의 상한({won(limits.data?.maxBid)})보다 높습니다.</Note>}
           <section className="mkc-section">
             <div className="section-head"><div><h2>등록 원장</h2><p>고른 검색어를 한 번에 내리거나 다시 켤 수 있습니다.</p></div>

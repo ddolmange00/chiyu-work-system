@@ -1038,7 +1038,8 @@ const marketingSettingsGroupNotes:Record<string,string>={
   '네이버 검색광고':'searchad.naver.com 에서 발급. 검색량·진입가·입찰가·키워드 등록·광고 성과에 씁니다.',
   '네이버 API HUB':'네이버 클라우드 콘솔에서 발급(검색광고와 별개). 블로그 문서 수(광고·블로그 괴리)·지식iN 내부검색·데이터랩 검색어 추이(계절)에 씁니다. 없으면 이 세 값이 비고 나머지는 그대로 돕니다.',
   '집행 안전 확인':'광고를 실제로 올릴 계정 ID 를 한 번 더 적어 다른 계정에 등록되는 사고를 막습니다.',
-  '지식iN 검색(Exa)':'네이버 통합검색에 오르는 지식iN 글을 찾습니다. 키가 없으면 Exa 공용 통로(무료·본문 짧음)로 돌고, 키를 넣으면 본문까지 받아 답변 수·채택을 더 잘 읽습니다.'
+  '지식iN 검색(Exa)':'네이버 통합검색에 오르는 지식iN 글을 찾습니다. 키가 없으면 Exa 공용 통로(무료·본문 짧음)로 돌고, 키를 넣으면 본문까지 받아 답변 수·채택을 더 잘 읽습니다.',
+  '지식iN 답변 초안(클라우드)':'「답변할 지식iN」 목록에서 「답변 초안」을 누르면 그 자리 팝업에서 무료 클라우드 모델이 초안을 씁니다(기본 Nemotron 3 Ultra — 팝업의 「모델」에서 다른 무료 모델이나 로그인한 Claude 로 바꿀 수 있고, 키도 거기서 바로 넣을 수 있습니다). 보내는 것은 공개 질문과 답변 양식뿐입니다. 무료는 키당 하루 50건이고, 법조 번호를 틀리게 적는 일이 잦아 올리기 전 원문 확인이 필요합니다.'
 };
 const marketingSettingsFields=[
   {name:'NAVER_API_KEY',label:'검색광고 액세스 라이선스',group:'네이버 검색광고',secret:true,placeholder:'저장할 새 값'},
@@ -1047,7 +1048,8 @@ const marketingSettingsFields=[
   {name:'NCP_APIGW_API_KEY_ID',label:'API HUB Key ID',group:'네이버 API HUB',secret:true,placeholder:'저장할 새 값'},
   {name:'NCP_APIGW_API_KEY',label:'API HUB Key',group:'네이버 API HUB',secret:true,placeholder:'저장할 새 값'},
   {name:'CHIYU_AD_CUSTOMER_ID',label:'치유 광고계정 확인 ID',group:'집행 안전 확인',secret:false,placeholder:'실제 집행 계정 숫자 ID'},
-  {name:'EXA_API_KEY',label:'Exa 검색 API 키 (선택)',group:'지식iN 검색(Exa)',secret:true,placeholder:'없어도 공용 통로로 동작'}
+  {name:'EXA_API_KEY',label:'Exa 검색 API 키 (선택)',group:'지식iN 검색(Exa)',secret:true,placeholder:'없어도 공용 통로로 동작'},
+  {name:'OPENROUTER_API_KEY',label:'OpenRouter API 키 (선택)',group:'지식iN 답변 초안(클라우드)',secret:true,placeholder:'openrouter.ai 에서 발급 · 카드 등록 없음'}
 ] as const;
 
 function connectionFailed(value:unknown):boolean{
@@ -1524,8 +1526,6 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
     };
     window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);
   },[runtime?.url,onViewChange]);
-  // 지식iN·결정 카드가 만든 질문은 한 경로로만 AI 탭에 들어간다.
-  const ask=useCallback((question:string)=>{setAiSeed(question);onViewChange('ai')},[onViewChange]);
   const saveSettings=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();if(!window.chiyu)return;setBusy(true);setMessage('인증 정보를 암호화해 저장하고 실제 연결을 확인하고 있습니다.');
     const patch=Object.fromEntries([...new FormData(event.currentTarget).entries()].map(([key,value])=>[key,String(value)]));
@@ -1548,7 +1548,7 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
     {view==='web'&&<WebTrafficWorkspace/>}
     {view==='public-data'&&<PublicDataAnalysis/>}
     {view==='knowledge'&&<div>
-      <KinOpportunities actor={actor} onDraft={ask}/>
+      <KinOpportunities actor={actor}/>
       {/* 예전 네 큐는 수집 경로가 달라 계속 쓴다. 기회 큐를 가리지 않게 접어 둔다. */}
       <details className="mkc-legacy-queues"><summary>출처별 수집 큐 — 교차 노출·내부검색·무답변·통합검색</summary><MarketingKnowledge/></details>
     </div>}
@@ -1568,7 +1568,7 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
       </header>
       {message&&<div className="marketing-settings-message" role="status">{message}</div>}
       <form onSubmit={saveSettings} className="marketing-settings-form">
-        {['네이버 검색광고','네이버 API HUB','집행 안전 확인','지식iN 검색(Exa)'].map(group=><fieldset key={group}><legend>{group}</legend>{marketingSettingsGroupNotes[group]&&<p className="marketing-settings-group-note">{marketingSettingsGroupNotes[group]}</p>}<div>{marketingSettingsFields.filter(field=>field.group===group).map(field=><label key={field.name}><span>{field.label}<small>{settings?.fields?.[field.name]?.configured?`저장됨${settings?.fields?.[field.name]?.hint?` · ${settings.fields[field.name]?.hint}`:''}`:'미설정'}</small></span><input name={field.name} type={field.secret?'password':'text'} inputMode={field.name.includes('CUSTOMER_ID')?'numeric':undefined} placeholder={field.placeholder} autoComplete="off"/></label>)}</div></fieldset>)}
+        {['네이버 검색광고','네이버 API HUB','집행 안전 확인','지식iN 검색(Exa)','지식iN 답변 초안(클라우드)'].map(group=><fieldset key={group}><legend>{group}</legend>{marketingSettingsGroupNotes[group]&&<p className="marketing-settings-group-note">{marketingSettingsGroupNotes[group]}</p>}<div>{marketingSettingsFields.filter(field=>field.group===group).map(field=><label key={field.name}><span>{field.label}<small>{settings?.fields?.[field.name]?.configured?`저장됨${settings?.fields?.[field.name]?.hint?` · ${settings.fields[field.name]?.hint}`:''}`:'미설정'}</small></span><input name={field.name} type={field.secret?'password':'text'} inputMode={field.name.includes('CUSTOMER_ID')?'numeric':undefined} placeholder={field.placeholder} autoComplete="off"/></label>)}</div></fieldset>)}
         <footer><Button variant="danger" disabled={busy} onClick={clearSettings}>저장값 모두 삭제</Button><span/><Button variant="secondary" disabled={busy} onClick={testSettings}>연결 다시 확인</Button><Button type="submit" disabled={busy}>{busy?'확인 중':'저장하고 연결 확인'}</Button></footer>
       </form>
       <MarketingTrackingSettings/>

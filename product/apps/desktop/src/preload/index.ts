@@ -21,8 +21,25 @@ contextBridge.exposeInMainWorld('chiyu', {
   printDocument: (html: string) => ipcRenderer.invoke('document:print', html),
   marketingStatus: () => ipcRenderer.invoke('marketing:status'),
   openMarketingArchive: () => ipcRenderer.invoke('marketing:archive-open'),
+  // 아카이브 폴더 위치(공유 저장소). 고른 폴더를 적어 두고 엔진을 그 폴더로 다시 세운다.
+  marketingArchivePath: () => ipcRenderer.invoke('marketing:archive-path'),
+  chooseMarketingArchivePath: () => ipcRenderer.invoke('marketing:archive-path-set'),
+  resetMarketingArchivePath: () => ipcRenderer.invoke('marketing:archive-path-reset'),
   // 엔진 조회 중계. 이름은 메인이 화이트리스트로 거른다.
   marketingConsole: (name: string, query?: Record<string, string | number>) => ipcRenderer.invoke('marketing:console', name, query),
+  marketingConsoleWrite: (name: string, body?: Record<string, unknown>) => ipcRenderer.invoke('marketing:console-write', name, body ?? {}),
+  marketingMergeKnowledge: (lines: string) => ipcRenderer.invoke('marketing:knowledge-merge', lines),
+  // 새벽 초안(계약 §15.4). 만드는 것은 메인이 하고 화면은 상태를 묻고 결과를 읽기만 한다.
+  marketingDraftsStatus: () => ipcRenderer.invoke('marketing:drafts-status'),
+  marketingDraftsRun: () => ipcRenderer.invoke('marketing:drafts-run'),
+  marketingDraftRead: (docId: string) => ipcRenderer.invoke('marketing:draft-read', docId),
+  marketingDraftOpen: (docId: string) => ipcRenderer.invoke('marketing:draft-open', docId),
+  marketingBriefingRead: () => ipcRenderer.invoke('marketing:briefing-read'),
+  // 목록에서 누른 한 건의 초안. 무료 클라우드 모델로 쓰거나, 로그인한 Claude 로 쓴다(모델은 화면이 고른다).
+  marketingKinCloudDraft: (row: Record<string, unknown>, model?: string) => ipcRenderer.invoke('marketing:kin-cloud-draft', row, model ?? ''),
+  marketingKinClaudeDraft: (row: Record<string, unknown>, model?: string) => ipcRenderer.invoke('marketing:kin-claude-draft', row, model ?? ''),
+  marketingOpenRouterSetup: () => ipcRenderer.invoke('marketing:openrouter-setup'),
+  marketingOpenRouterKeySave: (key: string) => ipcRenderer.invoke('marketing:openrouter-key-save', key),
   marketingSettingsStatus: () => ipcRenderer.invoke('marketing:settings-status'),
   saveMarketingSettings: (patch: Record<string,string>) => ipcRenderer.invoke('marketing:settings-save', patch),
   testMarketingSettings: () => ipcRenderer.invoke('marketing:settings-test'),

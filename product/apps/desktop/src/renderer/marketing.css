@@ -1547,6 +1547,125 @@
   padding: 4px;
 }
 .mkc-dialog-close svg { width: 18px; height: 18px; }
+/* 지식iN 답변 초안 팝업 — 글 한 장이라 표 상자보다 좁게, 줄바꿈은 모델이 쓴 그대로 둔다. */
+.mkc-dialog.mkc-kin-draft { width: min(760px,100%); }
+.mkc-kin-draft>.notice, .mkc-kin-draft>.mkc-busy { margin-top: 16px; }
+.mkc-kin-draft-text {
+  border: 1px solid var(--rule,#e3e8e6);
+  background: #fafbfb;
+  color: #1b1f1e;
+  border-radius: 8px;
+  margin-top: 16px;
+  padding: 16px 18px;
+  font-size: 15px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mkc-kin-draft-actions { justify-content: flex-end; margin-top: 16px; }
+/* 모델 고르는 자리 — 한 줄로 무엇으로 쓰는지 보이고, 「바꾸기」를 누를 때만 펼친다. */
+.mkc-kin-draft-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--rule,#e3e8e6);
+  border-radius: 8px;
+  background: #fafbfb;
+}
+.mkc-kin-draft-pick p { margin: 0; font-size: 14px; color: var(--muted,#5f6b68); }
+.mkc-kin-draft-pick b { color: #1b1f1e; margin-right: 8px; font-weight: 600; }
+.mkc-kin-draft-pick span { color: #1b1f1e; }
+.mkc-kin-draft-pick em { font-style: normal; color: var(--muted,#5f6b68); }
+.mkc-kin-draft-panel { margin-top: 12px; display: grid; gap: 12px; }
+.mkc-kin-draft-panel fieldset {
+  border: 1px solid var(--rule,#e3e8e6);
+  border-radius: 8px;
+  padding: 12px 14px 14px;
+  margin: 0;
+}
+.mkc-kin-draft-panel legend { padding: 0 6px; font-size: 14px; font-weight: 600; color: #1b1f1e; }
+.mkc-kin-draft-panel legend label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.mkc-kin-draft-panel legend em { font-style: normal; font-size: 12px; font-weight: 400; color: var(--muted,#5f6b68); border: 1px solid var(--rule,#e3e8e6); border-radius: 99px; padding: 0 7px; }
+.mkc-kin-draft-panel .mkc-foot { margin: 8px 0 0; }
+.mkc-kin-draft-panel .notice, .mkc-kin-draft-panel .mkc-busy, .mkc-kin-draft-panel .mkc-toolbar { margin-top: 10px; }
+.mkc-kin-draft-key { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.mkc-kin-draft-key input {
+  flex: 1 1 260px;
+  min-width: 0;
+  border: 1px solid var(--rule,#e3e8e6);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #1b1f1e;
+  background: #fff;
+}
+/* 무료 모델은 스무 개가 넘는다 — 상자 안에서만 굴러가게 두고 팝업 자체는 길어지지 않게 한다. */
+.mkc-kin-draft-models { margin-top: 10px; max-height: 190px; overflow-y: auto; display: grid; gap: 2px; scrollbar-width: thin; scrollbar-color: #cfd8d5 #f4f7f6; }
+.mkc-kin-draft-models label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #1b1f1e;
+  cursor: pointer;
+}
+.mkc-kin-draft-models label:hover { background: #f1f5f4; }
+/* 무료 모델이 스무 개가 넘는 날도 있다 — 막대를 늘 보여 아래에 더 있다는 것을 숨기지 않는다. */
+.mkc-kin-draft-models::-webkit-scrollbar { width: 8px; }
+.mkc-kin-draft-models::-webkit-scrollbar-thumb { background: #cfd8d5; border-radius: 99px; }
+.mkc-kin-draft-models::-webkit-scrollbar-track { background: #f4f7f6; border-radius: 99px; }
+
+/* 측정 링크 만들기 — 매체 칩 + 값 칸. 인수인계본의 색·폰트는 쓰지 않고 우리 토큰만 쓴다. */
+.mkc-dialog.mkc-utm { width: min(840px,100%); }
+.mkc-utm-chips { flex-wrap: wrap; gap: 8px; margin-top: 16px; display: flex; }
+.mkc-utm-chips .mkc-chip[aria-pressed="true"], .mkc-chip.on {
+  border-color: var(--accent,#1f6f5c);
+  color: var(--accent,#1f6f5c);
+  background: #1f6f5c14;
+  font-weight: 600;
+}
+.mkc-utm-grid {
+  grid-template-columns: repeat(auto-fit,minmax(15rem,1fr));
+  gap: 16px;
+  margin-top: 16px;
+  display: grid;
+}
+.mkc-utm-field { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mkc-utm-field.mkc-utm-wide { grid-column: 1/-1; }
+.mkc-utm-field>span { color: #111; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.mkc-utm-field>span small { color: var(--muted,#5f6b68); font-size: 12px; font-weight: 400; }
+.mkc-utm-field input, .mkc-utm-field select {
+  border: 1px solid var(--rule,#d8dedc);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 14px;
+  min-width: 0;
+}
+.mkc-utm-term { display: flex; gap: 8px; min-width: 0; }
+.mkc-utm-term select { flex: 0 1 14rem; }
+.mkc-utm-term input { flex: 1 1 12rem; }
+.mkc-utm-warn { color: var(--warn-ink,#8a5a00); font-size: 12px; font-style: normal; }
+.mkc-utm-out {
+  border: 1px solid var(--rule,#e3e8e6);
+  background: #fafbfb;
+  border-radius: 8px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.mkc-utm-out>span { color: var(--muted,#5f6b68); font-size: 12px; font-weight: 600; }
+.mkc-utm-out .mkc-url { font-size: 14px; overflow-wrap: anywhere; }
+.mkc-utm-actions { justify-content: flex-end; margin-top: 16px; }
 .mkc-dialog-grid {
   grid-template-columns: repeat(auto-fit,minmax(18rem,1fr));
   gap: 22px;

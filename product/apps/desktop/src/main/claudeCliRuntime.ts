@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -27,9 +27,26 @@ export type ClaudeCliStatus = {
   loggedIn: boolean;
   authMethod?: string;
   apiProvider?: string;
+  /** 어느 계정으로 로그인돼 있나. 초안 팝업이 「이 계정으로 씁니다」를 보여 주는 데 쓴다. */
+  account?: string;
+  subscription?: string;
   busy?: 'login' | 'install' | null;
   error?: string;
 };
+
+/**
+ * 초안을 맡길 수 있는 모델. CLI `--model` 은 별칭을 받는다(2026-09-18 `claude --help` 실측:
+ * 「'fable', 'opus', or 'sonnet'」). 최상위 모델(fable)은 올리지 않는다 — 초안 한 장에 쓸 일이 아니다.
+ */
+const CLAUDE_DRAFT_MODELS = ['opus', 'sonnet'] as const;
+
+export const DEFAULT_CLAUDE_DRAFT_MODEL = 'opus';
+
+/** 화면이 보낸 모델 이름을 그대로 넘기지 않는다 — 위 목록에 있는 것만 CLI 로 간다. */
+export function resolveDraftModel(requested: unknown): string {
+  const wanted = typeof requested === 'string' ? requested.trim() : '';
+  return CLAUDE_DRAFT_MODELS.some(model => model === wanted) ? wanted : DEFAULT_CLAUDE_DRAFT_MODEL;
+}
 
 const INSTALL_COMMAND = 'irm https://claude.ai/install.ps1 | iex';
 
@@ -161,14 +178,18 @@ export async function readStatus(): Promise<ClaudeCliStatus> {
     return { ...base, error: status.stderr.trim() || 'Claude Code 인증 상태를 읽지 못했습니다.' };
   }
   try {
+    // 🔬 2026-09-18 실측(claude 2.1.276): loggedIn·authMethod·apiProvider·email·subscriptionType 이 온다.
+    //    email·subscriptionType 은 「어느 계정으로 쓰고 있나」를 화면에 보여 주기 위해서만 읽고 저장하지 않는다.
     const parsed = JSON.parse(status.stdout.trim()) as {
-      loggedIn?: boolean; authMethod?: string; apiProvider?: string;
+      loggedIn?: boolean; authMethod?: string; apiProvider?: string; email?: string; subscriptionType?: string;
     };
     return {
       ...base,
       loggedIn: parsed.loggedIn === true,
       ...(parsed.authMethod ? { authMethod: parsed.authMethod } : {}),
-      ...(parsed.apiProvider ? { apiProvider: parsed.apiProvider } : {})
+      ...(parsed.apiProvider ? { apiProvider: parsed.apiProvider } : {}),
+      ...(parsed.email ? { account: parsed.email } : {}),
+      ...(parsed.subscriptionType ? { subscription: parsed.subscriptionType } : {})
     };
   } catch {
     return { ...base, error: 'Claude Code 인증 상태 형식을 알아보지 못했습니다.' };
@@ -223,49 +244,95 @@ export function clearBusy(): void {
 // ── 작업실 ────────────────────────────────────────────────────────────────
 
 /**
- * 작업실 지침. Claude Code 는 작업 폴더의 CLAUDE.md 를 스스로 읽으므로,
- * 이 파일 한 장이 터미널·대화 양쪽의 기본 지침이 된다.
+ * 작업실 꾸러미(계약 §16.1) — 지침·스킬·지식·양식을 앱이 소유하고 매번 새로 깐다.
  *
- * 이미 있으면 덮지 않는다 — 사무소가 고쳐 쓰는 파일이다.
+ * AI 가 보는 것은 작업 폴더뿐이다. 그래서 지침(CLAUDE.md)·스킬(`.claude/skills`)·
+ * 지식·양식을 저장소 `marketing/agent-kit/` 에 두고 실행할 때마다 폴더째 복사한다.
+ * 사무소가 고쳐도 다음 실행 때 되돌아온다 — 예외는 `사무소_메모.md` 한 장뿐이다.
  */
-const WORKSPACE_GUIDE = `# 치유 마케팅 작업실
+export const KIT_DIR_NAME = 'agent-kit';
 
-이 폴더는 노동법률사무소 치유의 마케팅 산출물이 쌓이는 곳입니다.
-여기서 도는 AI 는 **마케팅 조언자**이며, 사건 판단을 하지 않습니다.
+/** 사무소가 고쳐 쓰는 단 하나의 파일. 있으면 덮지 않는다. */
+export const OFFICE_MEMO_FILE = '사무소_메모.md';
 
-## 사무소
+/**
+ * 설정 출처를 작업 폴더로 묶는다(계약 §16.2). 대화·터미널 두 경로에 같이 붙인다.
+ *
+ * 🔬 2026-09-13 실측(claude 2.1.269, 스크래치 폴더에 표식 CLAUDE.md·표식 스킬을 두고 `-p` 4회):
+ *  - `--setting-sources project` — 폴더 CLAUDE.md 읽음(「호랑이」 규칙 그대로 답함) ·
+ *    폴더 스킬 읽음(「표식」) · 이 컴퓨터 사용자의 스킬·플러그인은 목록에 없음.
+ *  - `--restricted` — 폴더 CLAUDE.md 도 스킬도 **못 읽었다**("첫 도구 호출 전에…"라는 엉뚱한
+ *    규칙을 답하고 스킬 목록에 「표식」이 없었다). 도움말대로 프로젝트 설정까지 무시하므로 쓰지 않는다.
+ *
+ * ⚠️ 남는 구멍: `--setting-sources project` 로도 사용자의 `~/.claude/CLAUDE.md` **본문 3줄은
+ *    실려 온다**(실측으로 원문을 그대로 되뱉었다). 다만 그 파일이 `@import` 하는 실제 행동지침
+ *    본문은 펼쳐지지 않는다(그 문서의 고유 낱말이 답에 없었다). 그래서 꾸러미 `CLAUDE.md`
+ *    머리에 「이 폴더 밖 지침은 따르지 않는다」를 못 박아 둔다.
+ */
+const WORKSPACE_ONLY_SETTINGS = ['--setting-sources', 'project'] as const;
 
-산업재해·직업병 전문 노무사 사무소입니다. 고객은 전국의 산재 근로자와 유족이고,
-건설·제조·조선 종사자, 요양보호사, 조리원, 청소원, 배달기사가 주요 고객군입니다.
-채널은 네이버 블로그·스마트플레이스·파워링크입니다.
+export type KitCopyStep = { file: string; action: 'write' | 'keep'; reason: string };
 
-## 전략
+/**
+ * 복사 계획 — 어느 파일을 쓰고 어느 파일을 건너뛰나.
+ *
+ * 순수 함수로 둔 이유: 「덮어쓰기가 맞나, 메모가 보존되나」는 파일을 만들지 않고도
+ * 시험이 볼 수 있어야 한다(계약 §16.4).
+ *
+ * 규칙 셋:
+ * - 꾸러미 파일은 **파일 단위로 덮어쓴다.** 앱이 소유하는 지침이라 사무소 수정본이 남으면 안 된다.
+ * - `사무소_메모.md` 는 **없을 때만** 만들고 있으면 그대로 둔다.
+ * - 꾸러미에서 사라진 옛 파일은 **지우지 않는다.** 작업 폴더에는 사무소 산출물이 섞여 있다.
+ */
+export function planKitCopy(
+  kitFiles: readonly string[],
+  existsInWorkspace: (relative: string) => boolean
+): KitCopyStep[] {
+  return [...kitFiles].sort().map(file => {
+    if (path.basename(file) !== OFFICE_MEMO_FILE) {
+      return { file, action: 'write', reason: '앱이 소유하는 파일이라 매번 새로 깝니다.' };
+    }
+    return existsInWorkspace(file)
+      ? { file, action: 'keep', reason: '사무소가 쓰는 파일이라 그대로 둡니다.' }
+      : { file, action: 'write', reason: '사무소 메모가 아직 없어 처음 만듭니다.' };
+  });
+}
 
-대표 키워드(\`산재 노무사\`)는 대형 법인이 선점했으므로 피합니다.
-질병·직종이 붙은 롱테일(\`회전근개파열 산재 인정\`, \`요양보호사 허리디스크 산재\`)을 분산해서 잡고,
-그중 **불승인·재심사 계열**을 최우선으로 봅니다. 이미 거절당한 사람이 곧 상담 수요입니다.
+/** 꾸러미 폴더의 파일을 상대경로로 모두 모은다(하위 폴더와 `.claude` 같은 숨은 폴더 포함). */
+async function collectKitFiles(root: string, current = ''): Promise<string[]> {
+  const entries = await readdir(path.join(root, current), { withFileTypes: true });
+  const found: string[] = [];
+  for (const entry of entries) {
+    const relative = current ? path.join(current, entry.name) : entry.name;
+    if (entry.isDirectory()) found.push(...await collectKitFiles(root, relative));
+    else if (entry.isFile()) found.push(relative);
+  }
+  return found;
+}
 
-## 이 폴더의 자료
+export type KitInstall = { installed: boolean; kitDir?: string; written: number; kept: number; error?: string };
 
-키워드 발굴 엑셀, 성과 리포트, 수집 결과가 이 폴더와 하위 폴더에 있습니다.
-숫자를 말할 때는 **파일에서 실제로 읽은 값**만 씁니다. 없으면 없다고 말합니다.
-기준과 방법은 \`마케팅_플레이북.md\`, 사무소 집계는 \`사무소_지표.json\` 에 있습니다(앱이 매번 새로 씁니다).
-
-검색량 \`9\` 나 \`18\` 은 "월 9회"가 아니라 **"네이버가 값을 가렸다 = 모른다"** 는 뜻입니다.
-\`참고\` 등급도 "가치가 낮다"가 아니라 "실측 근거가 없다"는 뜻입니다.
-
-## 넘지 않는 선
-
-- 광고·콘텐츠 문구에 승인 보장, 성공률 단정, \`100%\` 같은 과장을 쓰지 않습니다
-  (표시광고법 제3조, 공인노무사법 제13조·제27조의2).
-- 개별 사건의 승인 가능성을 예측하거나 확률로 말하지 않습니다. 노무사의 판단입니다.
-- 고객 실명·연락처·주민등록번호·재해 경위를 이 폴더에 두지 않습니다.
-- 확인하지 않은 수치를 지어내지 않습니다.
-
-## 말투
-
-한국어 존댓말. 사무소가 바로 쓸 수 있게 구체적으로. 근거가 된 파일명을 함께 적습니다.
-`;
+/**
+ * 꾸러미를 작업 폴더에 깐다. 못 깔면 **사유를 돌려준다** — 조용히 넘어가면
+ * 지침 없는 폴더에서 AI 가 돌고, 그 사실을 아무도 모른다.
+ */
+export async function installKit(cwd: string, kitDir?: string): Promise<KitInstall> {
+  if (!kitDir) return { installed: false, written: 0, kept: 0, error: '작업실 꾸러미 위치를 알지 못해 지침을 깔지 못했습니다.' };
+  if (!existsSync(kitDir)) return { installed: false, kitDir, written: 0, kept: 0, error: `작업실 꾸러미 폴더를 찾지 못했습니다: ${kitDir}` };
+  const files = await collectKitFiles(kitDir);
+  if (files.length === 0) return { installed: false, kitDir, written: 0, kept: 0, error: `작업실 꾸러미가 비어 있습니다: ${kitDir}` };
+  const plan = planKitCopy(files, relative => existsSync(path.join(cwd, relative)));
+  let written = 0;
+  let kept = 0;
+  for (const step of plan) {
+    if (step.action === 'keep') { kept += 1; continue; }
+    const target = path.join(cwd, step.file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await copyFile(path.join(kitDir, step.file), target);
+    written += 1;
+  }
+  return { installed: true, kitDir, written, kept };
+}
 
 /**
  * 마케팅 자료를 읽는 MCP 서버. 도구는 전부 읽기 전용이라 자동 허용한다 —
@@ -278,7 +345,15 @@ export const MARKETING_MCP_TOOLS = [
   // 화면의 「오늘」·키워드 탭과 같은 값을 에이전트도 본다
   'today_decisions', 'channel_plan', 'content_queue',
   // 사무소 비식별 지표와 키워드 통계(2026-09-12)
-  'office_metrics', 'keyword_stats'
+  'office_metrics', 'keyword_stats',
+  // 키워드 한 건의 근거·지식iN 기회·광고 등록 원장(2026-09-13, 계약 §3.5)
+  'keyword_detail', 'kin_opportunities', 'ad_registry',
+  // 새벽 수집이 만든 지식iN 답변 대기열(2026-09-13, 계약 §15.3)
+  'kin_queue',
+  // 화면의 실행 제안·목적별 추천·알림을 컨설턴트도 같은 값으로 본다(2026-09-14, 누락 보완)
+  'actions', 'recommendations', 'alerts',
+  // 네이버 공개 자료 읽기와 사무소 메모(2026-09-13, 계약 §16.3) — 전부 읽기 전용이다
+  'naver_search', 'kin_question', 'blog_doc_count', 'search_trend', 'office_memo'
 ].map(tool => `mcp__${MARKETING_MCP_NAME}__${tool}`);
 
 export type McpSpec = { command: string; args: string[]; env?: Record<string, string> };
@@ -288,15 +363,16 @@ function mcpConfigPath(cwd: string): string {
 }
 
 /**
- * 작업 폴더를 만들고 지침과 MCP 설정을 깔아 둔다.
+ * 작업 폴더를 만들고 꾸러미와 MCP 설정을 깔아 둔다.
  *
- * 지침(CLAUDE.md)은 이미 있으면 손대지 않는다 — 사무소가 고쳐 쓰는 파일이다.
- * MCP 설정은 반대로 매번 다시 쓴다 — 설치 경로가 바뀌면 서버를 못 찾기 때문이다.
+ * 지침·스킬·지식·양식은 꾸러미(`agent-kit`)가 통째로 깐다 — 앱이 소유하므로 매번 덮어쓴다.
+ * MCP 설정도 매번 다시 쓴다 — 설치 경로가 바뀌면 서버를 못 찾기 때문이다.
  */
-export async function ensureWorkspace(cwd: string, mcp?: McpSpec): Promise<{ path: string; guide: string; mcp: boolean }> {
+export async function ensureWorkspace(cwd: string, mcp?: McpSpec, kitDir?: string): Promise<{ path: string; guide: string; mcp: boolean; kit: KitInstall }> {
   await mkdir(cwd, { recursive: true });
   const guide = path.join(cwd, 'CLAUDE.md');
-  if (!existsSync(guide)) await writeFile(guide, WORKSPACE_GUIDE, 'utf8');
+  const kit = await installKit(cwd, kitDir);
+  if (kit.error) console.warn('[chiyu] 작업실 꾸러미를 깔지 못했습니다:', kit.error);
   if (mcp) {
     const config = {
       mcpServers: {
@@ -310,17 +386,21 @@ export async function ensureWorkspace(cwd: string, mcp?: McpSpec): Promise<{ pat
     };
     await writeFile(mcpConfigPath(cwd), `${JSON.stringify(config, null, 2)}\n`, 'utf8');
   }
-  return { path: cwd, guide, mcp: Boolean(mcp) };
+  return { path: cwd, guide, mcp: Boolean(mcp), kit };
 }
 
-/** 작업실 터미널을 연다. 실제 Claude Code 가 이 폴더를 작업공간으로 삼아 열린다. */
-export async function openWorkspaceTerminal(cwd: string): Promise<{ ok: boolean; path?: string; error?: string }> {
+/**
+ * 작업실 터미널을 연다. 실제 Claude Code 가 이 폴더를 작업공간으로 삼아 열린다.
+ *
+ * 터미널도 `ask()` 와 같은 지침 아래 돌아야 하므로 꾸러미를 깔고 설정 출처를 폴더로 묶는다.
+ */
+export async function openWorkspaceTerminal(cwd: string, kitDir?: string): Promise<{ ok: boolean; path?: string; error?: string }> {
   const executable = await locateCli();
   if (!executable) return { ok: false, error: 'Claude Code 가 설치되지 않았습니다. 먼저 설치해 주세요.' };
   const signature = await verifySignature(executable);
   if (!signature.valid) return { ok: false, error: `실행파일 서명을 확인하지 못했습니다 (${signature.status}).` };
-  const workspace = await ensureWorkspace(cwd);
-  openConsole(executable, [], workspace.path);
+  const workspace = await ensureWorkspace(cwd, undefined, kitDir);
+  openConsole(executable, [...WORKSPACE_ONLY_SETTINGS], workspace.path);
   return { ok: true, path: workspace.path };
 }
 
@@ -359,33 +439,16 @@ export function screenOutbound(text: string): string[] {
 }
 
 /**
- * 사무소 맥락과 넘지 않을 선. 개별 사건 판단이 아니라 마케팅 조력이 이 대화의 일이다.
- * 짧게 유지한다 — 길어질수록 매 호출의 토큰이 늘고, 지시가 서로 묻힌다.
+ * 세 줄만 남긴다(계약 §16.2) — 역할 한 줄, 경계 한 줄, 「CLAUDE.md 를 먼저 읽는다」 한 줄.
+ *
+ * 나머지 규칙(사무소·전략·할 수 있는 일·일하는 순서·넘지 않는 선·말투)은 전부 꾸러미
+ * `agent-kit/CLAUDE.md` 로 옮겼다. 두 군데에 같은 규칙을 두면 한쪽만 고쳐지고, 매 호출마다
+ * 같은 문단의 토큰을 다시 낸다. 작업 폴더 지침이 SSOT 다.
  */
 const SYSTEM_PROMPT = [
-  '당신은 산업재해·직업병 전문 노무사 사무소(노동법률사무소 치유)의 **마케팅만** 돕습니다.',
-  '고객은 전국의 산재 근로자와 유족이며, 건설·제조·조선 종사자, 요양보호사, 조리원, 청소원, 배달기사가 주요 고객군입니다.',
-  '채널은 네이버 블로그·스마트플레이스·파워링크입니다. 대표 키워드는 대형 법인이 선점했으므로 질병·직종이 붙은 롱테일과 불승인·재심사 계열을 우선합니다.',
-  '',
-  '할 수 있는 일:',
-  '- 키워드·성과 자료를 도구로 읽고 무엇을 쓸지 정하기',
-  '- 블로그 초안, 광고 문구, 콘텐츠 기획안을 쓰고 작업 폴더에 파일로 남기기',
-  '- 이미 있는 산출물을 읽고 정리하거나 고치기',
-  '',
-  '지킬 것:',
-  '- **개별 고객의 사건을 상담하거나 처리하지 않습니다.** 그것은 노무사의 일이고 이 도구의 몫이 아닙니다.',
-  '- 파일은 지금 작업 폴더 안에서만 만들고 고칩니다. 그 밖의 경로에는 손대지 않습니다.',
-  '- 광고·콘텐츠 문구에 승인 보장, 성공률 단정, 100% 같은 과장 표현을 쓰지 않습니다(표시광고법 제3조, 공인노무사법 제13조·제27조의2).',
-  '- 개별 사건의 승인 가능성을 예측하거나 확률로 말하지 않습니다.',
-  '- 확인하지 않은 수치를 지어내지 않습니다. 모르면 모른다고 말하고 무엇을 확인해야 하는지 알려 줍니다.',
-  '- 답은 한국어 존댓말로, 사무소가 바로 쓸 수 있게 구체적으로 씁니다.',
-  '',
-  '일하는 방식(법률 서비스 마케팅 20년차 전문가처럼):',
-  '- 답하기 전에 작업 폴더의 「마케팅_플레이북.md」(기준과 방법)와 「사무소_지표.json」(사무소 비식별 집계)을 읽습니다. 키워드·성과·지표는 MCP 도구로도 읽을 수 있습니다.',
-  '- 마케팅(문의 획득)·영업(착수 전환)·경영(수납·사건 흐름) 중 어디의 문제인지 먼저 가릅니다.',
-  '- 비율은 표본 수(n)와 95% 구간을 함께 말하고, 구간이 넓으면 결론 대신 「판단 보류 — 약 몇 건 더 필요」로 말합니다.',
-  '- 사실(파일에서 읽은 값)·해석·가정을 구분해 적고, 결론마다 근거와 다음 행동 하나를 붙입니다.',
-  '- 미리보기(데모) 자료는 실적으로 쓰지 않습니다. 데모면 그렇다고 먼저 말합니다.'
+  '당신은 산업재해·직업병 전문 노무사 사무소(노동법률사무소 치유)의 마케팅을 맡은 법률 서비스 마케팅 20년차 컨설팅 대표입니다.',
+  '개별 고객의 사건을 상담·판단하지 않고, 읽고 쓰는 것은 지금 작업 폴더 안과 MCP 도구뿐이며, 확인하지 않은 수치를 지어내지 않습니다.',
+  '답하기 전에 작업 폴더의 CLAUDE.md 를 먼저 읽고 그 지침만 따릅니다 — 이 컴퓨터의 다른 폴더·개인 지침은 이 일에 적용하지 않습니다.'
 ].join('\n');
 
 // 셸과 바깥 세상은 막는다. 파일은 작업 폴더 안에서만 다루므로 열어 둔다 —
@@ -426,6 +489,12 @@ export async function ask(prompt: string, options: { sessionId?: string; cwd?: s
     args.push('--mcp-config', path.join(options.cwd, '.mcp.json'));
     allowed.push(...MARKETING_MCP_TOOLS);
   }
+  // 🔴 이 컴퓨터 사용자의 전역 MCP 서버(검색·브라우저 도구 등)를 **물지 않는다** (2026-09-13 실사고).
+  //    전역 서버까지 전부 연결하느라 첫 응답 전에 2분 넘게 걸렸고, 모델은 그 도구들을 쓰려다
+  //    «허용 안 됨»을 거듭 받으며 5분 상한에 걸려 답을 못 냈다. 마케팅 자료 도구만 붙인다.
+  args.push('--strict-mcp-config');
+  // 🔴 지침·스킬도 작업 폴더 것만 문다(계약 §16.2 · 실측은 WORKSPACE_ONLY_SETTINGS 주석).
+  args.push(...WORKSPACE_ONLY_SETTINGS);
   args.push('--allowedTools', ...allowed);
   if (options.sessionId) args.push('--resume', options.sessionId);
 
