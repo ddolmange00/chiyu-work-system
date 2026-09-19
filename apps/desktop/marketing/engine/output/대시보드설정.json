@@ -1,0 +1,24 @@
+{
+ "enabled": true,
+ "time": "07:00",
+ "tasks": [
+  "kin3",
+  "support",
+  "device",
+  "perf",
+  "keywords_daily",
+  "html"
+ ],
+ "auto": {
+  "enabled": true,
+  "daily": [
+   "kin3",
+   "support",
+   "device",
+   "perf",
+   "keywords_daily"
+  ],
+  "keywords_days": 7,
+  "v": 2
+ }
+}

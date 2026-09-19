@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><title>지식iN 질문 스텁 — 파서 시험용</title></head>
+<body>
+<!--
+  실제 kin.naver.com 질문 페이지(2026-09-13 수집)에서 파서가 읽는 자리만 잘라 온 스텁이다.
+  닉네임·프로필 주소 등 개인정보는 지웠고, 답변 본문은 한 줄로 줄였다.
+  아래 네 자리가 `chiyu/kin_queue.parse_question` 이 읽는 전부다.
+    ① div.endTitleSection  ② span.blind 작성일  ③ div.questionDetail
+    ④ span._answerCount · div#answer_N.answerArea 안의 div.additionalInfo 채택 배지
+  맨 아래 «틀»(doT 템플릿)에도 「채택」이라는 글자가 들어 있다 — 페이지 전체에서 찾으면
+  모든 질문이 «채택됨»이 되는 함정이라 답변 블록 안에서만 찾는지 여기서 확인한다.
+-->
+<div class="contentArea _contentWrap">
+<div class="endTitleSection">
+				
+				
+				<span class="iconQuestion">
+					<svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+						<circle cx="15.2378" cy="19.0464" r="12.857" stroke="#08A958" stroke-width="3.63636" stroke-linecap="round" stroke-linejoin="round"/>
+						<path d="M20.7427 24.5532L27.1902 31.0008" stroke="#08A958" stroke-width="3.63636" stroke-linecap="round" stroke-linejoin="round"/>
+						<rect x="33.3325" y="29.2852" width="4.09091" height="4.09091" rx="2.04545" fill="#08A958"/>
+					</svg>
+					<span class="blind">질문</span>
+				</span>
+				
+
+				
+				
+					
+					
+					
+						산재 불승인 후 심사청구 관련 문의드립니다. (어깨관절 탈구)
+					
+				
+
+				
+				
+			</div>
+<div class="userInfo userInfo__bullet">
+				
+				
+					<span class="infoHeadItem">
+						
+							
+								작성자****
+							
+							
+						
+					</span>
+				
+				<span class="infoItem">조회수 70</span>
+				
+					<span class="infoItem"><span class="blind">작성일</span>2026.08.28</span>
+				
+			</div>
+<div class="questionDetail _hashtagHighlightingContents" data-tag="">
+<p data-start="154" data-end="203" class="PDq2pG_selectionAnchorContainer">업무 중 사고로 우측 어깨를 다쳐 산재 요양급여 신청을 했는데 불승인 처분을 받았습니다.<span aria-hidden="true" class="PDq2pG_selectionAnchor"></span></p>
+<p data-start="154" data-end="203" class="PDq2pG_selectionAnchorContainer"><br></p>
+<p data-start="208" data-end="362">사고는 단상 위에서 짐을 정리하다가 발을 헛디뎌 추락을 막기 위해 오른팔로 고정된 봉을 강하게 잡는 과정에서 발생했습니다. 당시 몸의 하중과 회전력이 오른쪽 어깨에 집중되면서 어깨가 크게 돌아가고 파열음과 함께 통증이 발생했고, 사고 당일 아침에 바로 병원 진료를 받았습니다.</p>
+<p data-start="208" data-end="362"><br></p>
+</div>
+</div>
+
+<div class="answerCount"><span class="_answerCount">2</span>개 답변</div>
+
+<div id="answer_1" class="answerArea _contentWrap _answer ">
+  <div class="answerDetail"><p>첫 번째 답변입니다. 채택된 답변의 예시입니다.</p></div>
+  <div class="answerInfo">
+    <p class="answerDate">2026.08.29.</p>
+<div class="additionalInfo ">
+			<ul class="infoList">
+					
+				
+				
+					<li>
+						<strong class="title">채택</strong>
+						<p class="description">질문자가 채택한 답변입니다.</p>
+					</li>
+				
+				
+
+					
+				
+
+				
+				
+			</ul>
+
+			
+
+			
+		</div>
+  </div>
+</div>
+
+<div id="answer_2" class="answerArea _contentWrap _answer ">
+  <div class="answerDetail"><p>두 번째 답변입니다. 배지가 없습니다. 본문에 «채택» 이라는 말이 나와도 채택이 아닙니다.</p></div>
+  <div class="answerInfo"><p class="answerDate">2026.08.30.</p></div>
+</div>
+
+<script id="answerTemplate" type="text/html">
+<div class="additionalInfo {{? it.isHyperClovaXAnswer || it.isKinIAnswer}}_hyperClovaXAnswerAdditionalInfo{{{?}}">
+			<ul class="infoList">
+				
+				{{? it.selectBest && it.netizenBest}}
+					<li>
+						<strong class="title">채택</strong>
+						<p class="description">질문자⋅지식인이 채택한 답변입니다.</p>
+					</li>
+				{{?? it.selectBest}}
+					<li>
+						<strong class="title">채택</strong>
+						<p class="description">질문자가 채택한 답변입니다.</p>
+					</li>
+				{{?? it.netizenBest}}
+					<li>
+						<strong class="title">채택</strong>
+						<p class="description">지식인 채택 답변입니다.</p>
+					</li>
+				{{?}}
+
+				
+				
+</script>
+</body>
+</html>

@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>치유 — 마케팅 분석</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#workspace">본문으로 건너뛰기</a>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="주요 메뉴">
+      <a class="brand" href="#" aria-label="치유 홈">치유</a>
+      <nav class="primary-nav">
+        <button class="nav-item" type="button" aria-label="홈" disabled><span aria-hidden="true">⌂</span><span>홈</span></button>
+        <button class="nav-item" type="button" aria-label="사건" disabled><span aria-hidden="true">□</span><span>사건</span></button>
+        <button class="nav-item" type="button" aria-label="고객" disabled><span aria-hidden="true">○</span><span>고객</span></button>
+        <button class="nav-item active" id="marketing-nav" type="button" data-section="marketing" aria-label="마케팅" aria-current="page"><span aria-hidden="true">⌁</span><span>마케팅</span></button>
+        <button class="nav-item" id="settings-nav" type="button" data-section="settings" aria-label="설정"><span aria-hidden="true">⚙</span><span>설정</span></button>
+      </nav>
+      <div class="safety-state"><span class="safety-dot" aria-hidden="true"></span><span>안전 장치 정상</span></div>
+    </aside>
+
+    <div class="app-main">
+      <header class="command-bar">
+        <label class="global-search" for="keyword-search">
+          <span class="search-icon" aria-hidden="true"></span>
+          <input id="keyword-search" type="search" autocomplete="off" placeholder="키워드 검색" aria-label="키워드·질병·증상 통합 검색" aria-describedby="search-hint">
+          <kbd id="search-hint">Ctrl K</kbd>
+        </label>
+        <button class="button live-search-button" id="live-keyword-search" type="button">실시간 조회</button>
+        <div class="command-meta"><span id="freshness">데이터 확인 중</span><span class="meta-rule"></span><span id="analysis-state">엔진 연결 중</span></div>
+        <button class="button primary" id="run-analysis" type="button">분석 실행</button>
+        <div class="settings-command" id="settings-command" hidden><button class="button quiet command-back" id="settings-command-back" type="button">← 마케팅</button><span>연동 설정</span><small id="app-version">치유 v—</small></div>
+        <button class="icon-button mobile-settings" id="mobile-settings" type="button" aria-label="설정 열기">⚙</button>
+      </header>
+
+      <main id="workspace" class="workspace" tabindex="-1">
+        <div id="marketing-workspace">
+        <header class="page-header">
+          <div>
+            <h1>마케팅 분석</h1>
+            <p>검색 수요, 광고 경쟁, 비용과 실행 기회를 한 화면에서 비교합니다.</p>
+          </div>
+        </header>
+
+        <nav class="subtabs" aria-label="마케팅 화면" role="tablist">
+          <button class="subtab active" id="today-tab" role="tab" type="button" data-tab="today" aria-controls="today-view" aria-selected="true" tabindex="0">오늘</button>
+          <button class="subtab" id="analysis-tab" role="tab" type="button" data-tab="analysis" aria-controls="analysis-view" aria-selected="false" tabindex="-1">키워드 분석</button>
+          <button class="subtab" id="knowledge-tab" role="tab" type="button" data-tab="knowledge" aria-controls="knowledge-view" aria-selected="false" tabindex="-1">지식iN</button>
+          <button class="subtab" id="ads-tab" role="tab" type="button" data-tab="ads" aria-controls="ads-view" aria-selected="false" tabindex="-1">광고 등록</button>
+          <button class="subtab" id="performance-tab" role="tab" type="button" data-tab="performance" aria-controls="performance-view" aria-selected="false" tabindex="-1">성과</button>
+          <button class="subtab" id="operations-tab" role="tab" type="button" data-tab="operations" aria-controls="operations-view" aria-selected="false" tabindex="-1">운영</button>
+          <button class="subtab" id="algorithms-tab" role="tab" type="button" data-tab="algorithms" aria-controls="algorithms-view" aria-selected="false" tabindex="-1">알고리즘 <span class="count" id="algorithm-count">48</span></button>
+          <button class="subtab" id="archive-tab" role="tab" type="button" data-tab="archive" aria-controls="archive-view" aria-selected="false" tabindex="-1">아카이브</button>
+          <button class="subtab subtab-jump" id="ai-tab" type="button" data-jump="ai" tabindex="-1">AI 에이전트</button>
+        </nav>
+
+        <div id="source-notice" class="source-notice" role="status" hidden></div>
+        <section id="selection-dock" class="selection-dock" hidden aria-label="선택한 키워드 실행 메뉴">
+          <div><b><span id="selected-count">0</span>개 선택</b><span id="selected-summary">등록할 키워드를 체크하세요.</span></div>
+          <div class="dock-actions"><button class="button quiet" id="clear-selection" type="button">선택 해제</button><button class="button primary" id="review-ads" type="button">광고 등록 검토</button></div>
+        </section>
+        <section id="today-view" class="view active" role="tabpanel" aria-labelledby="today-tab" tabindex="0">
+          <!-- 자료 상태 띠. 연습용이면 노란 띠, 실제면 기준 시각 한 줄. 스크롤해도 붙어 있는다.
+               예전에는 데모 경고와 기준 시각이 화면 맨 위와 맨 아래로 갈라져 있어
+               아래까지 내려가야 「이게 언제 것인지」를 알 수 있었다. -->
+          <div class="stamp-band" id="today-band" role="status" data-mode="loading">
+            <p class="stamp-band-text" id="today-band-text"></p>
+            <div class="stamp-band-tail"><time class="stamp-band-time" id="today-stamp"></time><button class="stamp-band-go" id="today-band-go" type="button" hidden>설정 열기</button></div>
+          </div>
+          <div class="today-grid">
+            <div class="today-main">
+              <!-- 엔진이 만든 한 문장을 그대로 쓴다. 쪼개지 않는다 — 분기가 네 종이라
+                   정규식으로 나누면 문구가 바뀔 때 조용히 깨진다. -->
+              <p class="today-line" id="today-line">오늘 화면을 준비하고 있습니다…</p>
+              <h3 class="today-deck-head" id="today-deck-head">오늘 정하실 것</h3>
+              <div class="today-cards" id="today-cards"></div>
+            </div>
+            <aside class="today-side" aria-labelledby="today-evidence-head">
+              <section class="side-card">
+                <h3 class="side-card-head" id="today-evidence-head">오늘의 근거</h3>
+                <div id="today-evidence"></div>
+              </section>
+              <section class="side-card" id="today-connect" hidden>
+                <h3 class="side-card-head">광고 결과</h3>
+                <p class="side-card-body" id="today-connect-body"></p>
+                <button class="side-card-go" id="today-connect-go" type="button">설정 열기</button>
+              </section>
+            </aside>
+          </div>
+        </section>
+        <section id="analysis-view" class="view" role="tabpanel" aria-labelledby="analysis-tab" tabindex="0" hidden>
+          <div class="context-strip" aria-label="분석 요약">
+            <span><b id="summary-total">—</b> 전체 키워드</span>
+            <span><b id="summary-recommended">—</b> 추천 통과</span>
+            <span><b id="summary-priority">—</b> 우선 검토</span>
+            <span><b id="summary-hidden">—</b> 검색량 미공개</span>
+          </div>
+          <div class="analysis-grid">
+            <section class="data-panel" aria-labelledby="keyword-table-title">
+              <h2 id="keyword-table-title" class="sr-only">키워드 비교표</h2>
+              <div class="filter-bar">
+                <label class="select-wrap"><span class="sr-only">키워드 분류</span><select id="view-filter"><option value="all">전체 키워드</option><option value="recommended">추천 키워드</option><option value="disease">질병 롱테일</option><option value="symptom">증상 유입</option><option value="segment">고객군별</option><option value="local">지역·간판</option></select></label>
+                <button class="filter-button" type="button" data-grade="S">S등급</button>
+                <label class="select-wrap"><span class="sr-only">경쟁 정도</span><select id="competition-filter"><option value="all">모든 경쟁</option><option value="낮음">낮은 경쟁</option><option value="중간">중간 경쟁</option><option value="높음">높은 경쟁</option></select></label>
+                <button class="filter-button" id="clear-filters" type="button">필터 초기화</button>
+                <button class="filter-button view-utility" id="saved-view" type="button">보기 저장</button>
+                <button class="filter-button view-utility" id="export-view" type="button" aria-label="현재 보기 CSV 내보내기">CSV</button>
+                <span class="result-count" id="result-count">—</span>
+              </div>
+              <div class="table-scroll" tabindex="0" aria-label="키워드 비교표, 좌우로 스크롤 가능">
+                <table class="keyword-table">
+                  <colgroup>
+                    <col class="col-select">
+                    <col class="col-keyword">
+                    <col class="col-volume">
+                    <col class="col-intent">
+                    <col class="col-competition">
+                    <col class="col-cpc">
+                    <col class="col-score">
+                    <col class="col-channel">
+                    <col class="col-gap">
+                    <col class="col-action">
+                  </colgroup>
+                  <thead><tr>
+                    <th scope="col" class="select-col"><input id="select-page" type="checkbox" aria-label="현재 페이지 모두 선택"></th>
+                    <th scope="col"><button class="sort-button" data-sort="keyword">키워드</button></th>
+                    <th scope="col" class="num"><button class="sort-button" data-sort="volume">수요</button></th>
+                    <th scope="col">검색 의도</th>
+                    <th scope="col">경쟁</th>
+                    <th scope="col" class="num"><button class="sort-button" data-sort="cpc">클릭비</button></th>
+                    <th scope="col" class="num"><button class="sort-button active" data-sort="score">점수</button></th>
+                    <th scope="col">채널</th>
+                    <th scope="col" class="num"><abbr title="광고 경쟁 백분위 − 블로그 공급 백분위(p). +일수록 돈은 몰리는데 글이 적다">괴리</abbr></th>
+                    <th scope="col">추천</th>
+                  </tr></thead>
+                  <tbody id="keyword-rows"><tr><td colspan="10" class="empty-row">데이터를 불러오는 중입니다.</td></tr></tbody>
+                </table>
+              </div>
+              <footer class="table-footer"><span id="pagination-label">—</span><div class="pagination"><button class="icon-button" id="prev-page" type="button" aria-label="이전 페이지">‹</button><span id="page-label">1 / 1</span><button class="icon-button" id="next-page" type="button" aria-label="다음 페이지">›</button></div></footer>
+            </section>
+            <aside class="detail-panel" id="keyword-detail" aria-live="polite"><p class="detail-empty">키워드를 선택하면 근거를 표시합니다.</p></aside>
+          </div>
+          <section id="live-keyword-results" class="live-results" hidden aria-labelledby="live-keyword-title">
+            <div class="section-heading compact"><div><h2 id="live-keyword-title">실시간 키워드 조회</h2><p id="live-keyword-meta">네이버 검색광고 API 결과</p></div><button class="button quiet" id="close-live-keywords" type="button">닫기</button></div>
+            <div class="table-scroll"><table class="compact-table"><thead><tr><th><span class="sr-only">선택</span></th><th>키워드</th><th class="num">월간 수요</th><th class="num">PC</th><th class="num">모바일</th><th>경쟁</th><th class="num">최소 진입가</th></tr></thead><tbody id="live-keyword-rows"></tbody></table></div>
+          </section>
+        </section>
+
+        <section id="knowledge-view" class="view" role="tabpanel" aria-labelledby="knowledge-tab" tabindex="0" hidden>
+          <div class="section-heading"><div><h2>지식iN 작업 큐</h2><p>네이버 출처별 역할을 분리해 답변할 질문과 수동 확인 대상을 고릅니다.</p></div><div class="section-actions"><button class="button quiet" id="manual-kin" type="button">통합검색 수동 등록</button><button class="button quiet" id="refresh-knowledge" type="button">통합검색 수집 갱신</button></div></div>
+          <form id="knowledge-search-form" class="inline-query"><label for="knowledge-query">API HUB로 지식iN 질문 찾기</label><div><input id="knowledge-query" type="search" maxlength="100" placeholder="예: 허리디스크 산재 불승인"><button class="button primary" type="submit">질문 조회</button></div></form>
+          <div id="knowledge-summary" class="context-strip" aria-label="지식iN 수집 요약"></div>
+          <div class="knowledge-layout">
+            <nav class="knowledge-categories" aria-label="지식iN 출처별 작업 큐">
+              <button class="category-button active" type="button" data-knowledge="overlap" aria-pressed="true"><span><b>교차 노출</b><small>통합검색·내부검색 중복</small></span><strong id="kin-overlap-count">0</strong></button>
+              <button class="category-button" type="button" data-knowledge="internal" aria-pressed="false"><span><b>지식iN 내부검색</b><small>API HUB 검색 결과</small></span><strong id="kin-internal-count">0</strong></button>
+              <button class="category-button" type="button" data-knowledge="few" aria-pressed="false"><span><b>무답변 기회</b><small>답변 0–1개 질문</small></span><strong id="kin-few-count">0</strong></button>
+              <button class="category-button" type="button" data-knowledge="total" aria-pressed="false"><span><b>통합검색 확인함</b><small>수동 등록·확인 대기</small></span><strong id="kin-total-count">0</strong></button>
+            </nav>
+            <div id="knowledge-content" class="knowledge-list"><p class="loading-line">실측 지식iN 데이터를 불러오는 중입니다.</p></div>
+          </div>
+        </section>
+
+        <section id="ads-view" class="view" role="tabpanel" aria-labelledby="ads-tab" tabindex="0" hidden>
+          <div class="section-heading"><div><h2>광고 등록</h2><p>선택한 키워드를 기존 안전 관문으로 미리 계산한 뒤 일시중지 상태로 등록합니다.</p></div><span class="status-chip muted" id="ads-ready-state">선택 대기</span></div>
+          <div class="ads-layout">
+            <form id="ad-plan-form" class="ads-controls">
+              <fieldset><legend>등록 대상</legend><div id="ad-selected-list" class="selected-token-list"><p>분석표에서 키워드를 체크하세요.</p></div></fieldset>
+              <div class="field-grid two compact-fields">
+                <div class="field"><label for="ad-device">광고면</label><select id="ad-device"><option value="모바일">모바일</option><option value="PC">PC</option></select></div>
+                <div class="field"><label for="ad-basis">입찰 기준</label><select id="ad-basis"><option value="진입가">월 안전 진입가</option><option value="하루진입가">하루 진입가</option><option value="막차가">마지막 노출가</option></select></div>
+                <div class="field"><label for="ad-group">광고그룹</label><select id="ad-group"><option value="">계정 조회 필요</option></select></div>
+                <div class="field"><label for="ad-max-bid">키워드당 상한</label><input id="ad-max-bid" type="number" min="70" step="10" value="3000"></div>
+                <div class="field"><label for="ad-max-month">한 번의 등록 월 상한</label><input id="ad-max-month" type="number" min="1000" step="1000" value="100000"></div>
+              </div>
+              <div class="form-actions"><button class="button quiet" id="load-ad-groups" type="button">광고그룹 조회</button><button class="button primary" type="submit">등록 전 계산</button></div>
+            </form>
+            <section class="ad-preview" aria-labelledby="ad-preview-title"><div class="preview-head"><h3 id="ad-preview-title">등록 미리보기</h3><button class="button primary" id="push-ads" type="button" disabled>실제 등록</button></div><div id="ad-plan-result" class="preview-empty">계산 전에는 네이버 계정에 아무것도 쓰지 않습니다.</div></section>
+          </div>
+          <section class="creative-workspace" aria-labelledby="creative-title"><div class="section-heading compact"><div><h2 id="creative-title">광고 문구와 소재</h2><p>원본 엔진의 규격 검사로 제목·설명 초안을 만든 뒤 광고그룹에 등록합니다.</p></div><button class="button quiet" id="generate-ad-copy" type="button">선택 키워드 문구 만들기</button></div><div id="ad-copy-content" class="preview-empty">키워드를 선택하면 문구 후보를 만듭니다.</div></section>
+        </section>
+
+        <section id="performance-view" class="view" role="tabpanel" aria-labelledby="performance-tab" tabindex="0" hidden>
+          <div class="section-heading"><div><h2>광고 성과</h2><p>노출은 집행 상태로, 클릭과 비용은 성과로 분리해 봅니다.</p></div><button class="button quiet" id="refresh-performance" type="button">실측 새로고침</button></div>
+          <div id="performance-content"><p class="loading-line">실측 성과를 불러오는 중입니다.</p></div>
+        </section>
+
+        <section id="operations-view" class="view" role="tabpanel" aria-labelledby="operations-tab" tabindex="0" hidden>
+          <div class="section-heading"><div><h2>운영 통제실</h2><p>수집 일정, 광고 안전 상한, 실행 준비 상태를 한곳에서 확인합니다.</p></div><button class="button quiet" id="refresh-operations" type="button">상태 새로고침</button></div>
+          <div id="operations-content" class="operations-layout"><p class="loading-line">운영 상태를 불러오는 중입니다.</p></div>
+        </section>
+
+        <section id="algorithms-view" class="view" role="tabpanel" aria-labelledby="algorithms-tab" tabindex="0" hidden>
+          <div class="section-heading"><div><h2>알고리즘 구성</h2><p>GitHub 원본 모듈 전체의 역할과 노출 위치를 추적합니다.</p></div><label class="inline-search"><span class="sr-only">알고리즘 검색</span><input id="algorithm-search" type="search" placeholder="모듈·기능 검색"></label></div>
+          <div class="algorithm-layout"><nav id="algorithm-categories" class="category-list" aria-label="알고리즘 분류"></nav><div class="algorithm-table-wrap"><table class="algorithm-table"><thead><tr><th>기능</th><th>모듈</th><th>설명</th><th>화면</th><th>상태</th></tr></thead><tbody id="algorithm-rows"></tbody></table></div></div>
+        </section>
+        <section id="archive-view" class="view" role="tabpanel" aria-labelledby="archive-tab" tabindex="0" hidden>
+          <div class="section-heading"><div><h2>데이터 아카이브</h2><p>앱 업데이트와 관계없이 이 한 곳을 분석·지식iN·광고·성과의 정본으로 사용합니다.</p></div><button class="button primary" id="open-archive" type="button">폴더 열기</button></div>
+          <div id="archive-summary" class="archive-summary"></div>
+          <div class="table-scroll"><table class="archive-table"><thead><tr><th>산출물</th><th>파일</th><th>범위</th><th class="num">크기</th><th>갱신</th></tr></thead><tbody id="archive-rows"></tbody></table></div>
+        </section>
+        </div>
+
+        <section id="settings-workspace" class="settings-workspace" aria-labelledby="settings-title" hidden>
+          <header class="settings-header">
+            <div>
+              <span class="eyebrow">API CONNECTIONS</span>
+              <h1 id="settings-title" tabindex="-1">데이터 연동 설정</h1>
+              <p>네이버 인증 정보를 한 번 저장하면 분석·운영 기능이 다음 호출부터 자동으로 사용합니다.</p>
+            </div>
+            <button class="button quiet" id="settings-back" type="button">마케팅으로 돌아가기</button>
+          </header>
+
+          <div class="settings-layout">
+            <aside class="connection-overview" aria-labelledby="connection-overview-title">
+              <div class="overview-head"><h2 id="connection-overview-title">연결 상태</h2><span class="status-chip muted" id="overall-connection">확인 중</span></div>
+              <div id="settings-message" class="settings-message" role="status" aria-live="polite">저장 상태를 확인하고 있습니다.</div>
+              <dl class="connection-list">
+                <div class="connection-row"><dt><span class="connection-dot" id="searchads-dot" aria-hidden="true"></span><span>검색광고 API<small>수요·경쟁·입찰 데이터</small></span></dt><dd id="searchads-state">확인 중</dd></div>
+                <div class="connection-row"><dt><span class="connection-dot" id="apihub-dot" aria-hidden="true"></span><span>API HUB<small>블로그·웹·지식iN 검색 데이터</small></span></dt><dd id="apihub-state">확인 중</dd></div>
+                <div class="connection-row"><dt><span class="connection-dot" id="encryption-dot" aria-hidden="true"></span><span>보안 저장소<small>Windows 사용자 암호화</small></span></dt><dd id="encryption-state">확인 중</dd></div>
+              </dl>
+              <div class="security-note"><b>키는 이 화면으로 다시 불러오지 않습니다.</b><p>저장된 값은 현재 Windows 사용자 계정으로 암호화되며, Python 분석 엔진에는 실행 중에만 전달됩니다.</p></div>
+              <button class="button quiet wide" id="test-connections" type="button">연결 다시 확인</button>
+            </aside>
+
+            <form id="settings-form" class="settings-form" novalidate>
+              <section class="settings-group" aria-labelledby="searchads-title">
+                <div class="settings-group-head"><div><h2 id="searchads-title">네이버 검색광고</h2></div><a href="https://searchad.naver.com/" target="_blank" rel="noreferrer">관리 화면 열기 ↗</a></div>
+                <p>키워드 검색량, 경쟁 정도, 예상 클릭비와 광고계정 구조를 조회합니다.</p>
+                <div class="field-grid">
+                  <div class="field"><label for="NAVER_API_KEY">API 키 <em>Access License</em></label><span class="secret-input"><input id="NAVER_API_KEY" name="NAVER_API_KEY" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="변경할 때만 입력" aria-describedby="NAVER_API_KEY-hint"><button class="reveal-button" type="button" data-reveal="NAVER_API_KEY" aria-label="API 키 표시">보기</button></span><small id="NAVER_API_KEY-hint">미저장</small></div>
+                  <div class="field"><label for="NAVER_SECRET_KEY">비밀키 <em>Secret Key</em></label><span class="secret-input"><input id="NAVER_SECRET_KEY" name="NAVER_SECRET_KEY" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="변경할 때만 입력" aria-describedby="NAVER_SECRET_KEY-hint"><button class="reveal-button" type="button" data-reveal="NAVER_SECRET_KEY" aria-label="비밀키 표시">보기</button></span><small id="NAVER_SECRET_KEY-hint">미저장</small></div>
+                  <div class="field"><label for="NAVER_CUSTOMER_ID">CUSTOMER ID</label><input id="NAVER_CUSTOMER_ID" name="NAVER_CUSTOMER_ID" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="32" placeholder="숫자만 입력" aria-describedby="NAVER_CUSTOMER_ID-hint"><small id="NAVER_CUSTOMER_ID-hint">미저장</small></div>
+                </div>
+              </section>
+
+              <section class="settings-group" aria-labelledby="apihub-title">
+                <div class="settings-group-head"><div><h2 id="apihub-title">네이버 API HUB</h2></div><a href="https://console.ncloud.com/" target="_blank" rel="noreferrer">콘솔 열기 ↗</a></div>
+                <p>블로그·뉴스·웹·지식iN 검색 결과를 호출해 키워드 맥락과 콘텐츠 기회를 보강합니다.</p>
+                <div class="field-grid two">
+                  <div class="field"><label for="NCP_APIGW_API_KEY_ID">Key ID <em>X-NCP-APIGW-API-KEY-ID</em></label><span class="secret-input"><input id="NCP_APIGW_API_KEY_ID" name="NCP_APIGW_API_KEY_ID" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="변경할 때만 입력" aria-describedby="NCP_APIGW_API_KEY_ID-hint"><button class="reveal-button" type="button" data-reveal="NCP_APIGW_API_KEY_ID" aria-label="Key ID 표시">보기</button></span><small id="NCP_APIGW_API_KEY_ID-hint">미저장</small></div>
+                  <div class="field"><label for="NCP_APIGW_API_KEY">Key <em>X-NCP-APIGW-API-KEY</em></label><span class="secret-input"><input id="NCP_APIGW_API_KEY" name="NCP_APIGW_API_KEY" type="password" autocomplete="off" spellcheck="false" maxlength="4096" placeholder="변경할 때만 입력" aria-describedby="NCP_APIGW_API_KEY-hint"><button class="reveal-button" type="button" data-reveal="NCP_APIGW_API_KEY" aria-label="Key 표시">보기</button></span><small id="NCP_APIGW_API_KEY-hint">미저장</small></div>
+                </div>
+              </section>
+
+              <section class="settings-group compact" aria-labelledby="safety-title">
+                <div class="settings-group-head"><div><h2 id="safety-title">집행 계정 안전 확인</h2></div><span class="optional-label">광고 운영 시 필수</span></div>
+                <p>실제 광고 등록·중단 전에 허용된 계정인지 한 번 더 대조합니다. 검색광고 CUSTOMER ID와 같은 계정이라면 같은 숫자를 입력합니다.</p>
+                <div class="field narrow"><label for="CHIYU_AD_CUSTOMER_ID">허용할 광고계정 ID</label><input id="CHIYU_AD_CUSTOMER_ID" name="CHIYU_AD_CUSTOMER_ID" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="32" placeholder="숫자만 입력" aria-describedby="CHIYU_AD_CUSTOMER_ID-hint"><small id="CHIYU_AD_CUSTOMER_ID-hint">미저장</small></div>
+              </section>
+
+              <div class="settings-actions">
+                <p>빈 칸은 기존 저장값을 유지합니다. 저장하면 연결을 확인하고 분석 엔진을 자동으로 다시 연결합니다.</p>
+                <div><button class="button danger-quiet" id="clear-credentials" type="button">저장값 모두 삭제</button><button class="button primary" id="save-settings" type="submit">저장하고 연결 확인</button></div>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+
+      <footer class="pipeline-strip" aria-label="분석 진행 상태"><span class="stage done">수집</span><span class="line"></span><span class="stage done">확장</span><span class="line"></span><span class="stage done">점수화</span><span class="line"></span><span class="stage" id="pipeline-tail">검토 대기</span></footer>
+    </div>
+  </div>
+
+  <dialog id="run-dialog" class="run-dialog" aria-labelledby="run-dialog-title">
+    <form method="dialog">
+      <div class="dialog-head"><div><span class="eyebrow">분석 실행</span><h2 id="run-dialog-title">실측 키워드 수집을 시작할까요?</h2></div><button class="icon-button" value="cancel" aria-label="닫기">×</button></div>
+      <p class="dialog-copy">저장된 네이버 API 키로 실제 키워드 데이터를 수집해 고정 아카이브에 저장합니다. 광고 등록·중단은 포함되지 않습니다.</p>
+      <div class="run-options">
+        <button class="run-option" id="run-live" type="button"><b>실제 키워드 수집 시작</b><span>공식 API · 약 20분 · 검색광고 API 키 필요</span></button>
+      </div>
+      <p class="dialog-note">예시 데이터는 실측 화면에 표시하지 않습니다.</p>
+    </form>
+  </dialog>
+  <dialog id="kin-collect-dialog" class="run-dialog kin-collect-dialog" aria-labelledby="kin-collect-title">
+    <form method="dialog">
+      <div class="dialog-head"><div><span class="eyebrow">통합검색 1위 수동 수집</span><h2 id="kin-collect-title">확인한 지식iN 결과를 등록합니다.</h2></div><button class="icon-button" value="cancel" aria-label="닫기">×</button></div>
+      <p class="dialog-copy">네이버 통합검색은 자동 수집이 허용되지 않습니다. ‘통합검색 수집’ 목록에서 검색을 열고, 북마클릿으로 복사한 줄을 아래에 붙여넣으세요.</p>
+      <div class="kin-collect-actions"><button class="button quiet" id="copy-kin-bookmarklet" type="button">수집 북마클릿 복사</button><small>복사한 내용을 브라우저 북마크의 주소에 붙여넣으면 됩니다.</small></div>
+      <label class="dialog-field" for="kin-collect-lines">검색어[탭]제목[탭]링크 · 여러 줄 가능</label>
+      <textarea id="kin-collect-lines" rows="8" placeholder="산재 불승인&#9;질문 제목&#9;https://kin.naver.com/qna/detail.naver?docId=..."></textarea>
+      <div class="dialog-actions"><button class="button quiet" value="cancel">취소</button><button class="button primary" id="save-kin-lines" type="button">아카이브에 등록</button></div>
+    </form>
+  </dialog>
+  <dialog id="ad-confirm-dialog" class="run-dialog" aria-labelledby="ad-confirm-title">
+    <form method="dialog"><div class="dialog-head"><div><span class="eyebrow">광고 실행 확인</span><h2 id="ad-confirm-title">미리보기의 키워드를 등록할까요?</h2></div><button class="icon-button" value="cancel" aria-label="닫기">×</button></div><p class="dialog-copy" id="ad-confirm-copy">대상 계정과 광고그룹, 상한을 다시 확인하세요. 등록 직후에는 모두 일시중지 상태입니다.</p><div class="dialog-actions"><button class="button quiet" value="cancel">취소</button><button class="button danger" id="confirm-push-ads" value="default">확인하고 등록</button></div></form>
+  </dialog>
+  <dialog id="pause-confirm-dialog" class="run-dialog" aria-labelledby="pause-confirm-title">
+    <form method="dialog"><div class="dialog-head"><div><span class="eyebrow">광고 상태 변경</span><h2 id="pause-confirm-title">선택한 광고를 변경할까요?</h2></div><button class="icon-button" value="cancel" aria-label="닫기">×</button></div><p class="dialog-copy" id="pause-confirm-copy"></p><div class="dialog-actions"><button class="button quiet" value="cancel">취소</button><button class="button danger" id="confirm-pause-ads" value="default">변경 실행</button></div></form>
+  </dialog>
+  <dialog id="clear-dialog" class="run-dialog clear-dialog" aria-labelledby="clear-dialog-title">
+    <form method="dialog">
+      <div class="dialog-head"><div><span class="eyebrow">보안 설정 초기화</span><h2 id="clear-dialog-title">저장된 API 인증 정보를 삭제할까요?</h2></div><button class="icon-button" value="cancel" aria-label="닫기">×</button></div>
+      <p class="dialog-copy">Windows 암호화 저장소의 키가 모두 삭제되고 분석 엔진이 인증 정보 없이 다시 시작됩니다. 이 작업은 되돌릴 수 없습니다.</p>
+      <div class="dialog-actions"><button class="button quiet" value="cancel">취소</button><button class="button danger" id="confirm-clear" value="default">모두 삭제</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="live-region" class="sr-only" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

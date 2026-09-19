@@ -1,0 +1,11 @@
+{
+  "name": "@chiyu/case-forms",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./src/index.d.cts",
+      "default": "./src/index.cjs"
+    }
+  },
+  "types": "./src/index.d.cts"
+}

@@ -1,0 +1,20 @@
+# 설치하면 다시 생기는 것
+node_modules/
+dist/
+dist-main/
+dist-renderer/
+preview-dist/
+release/
+
+# 만들어 쓰는 것 — 파이썬 런타임·판례 아카이브·로그·비밀값
+.runtime/
+*.log
+.env
+.env.demo
+
+# 산출물
+artifacts/
+backups/
+outputs/
+test-results/
+playwright-report/

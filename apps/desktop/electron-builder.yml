@@ -1,0 +1,22 @@
+appId: kr.chiyu.worksystem
+productName: 치유 업무 시스템
+artifactName: 치유_업무시스템_설치_${version}.${ext}
+directories:
+  output: release
+win:
+  target: nsis
+  icon: assets/icon-chiyu.ico
+nsis:
+  include: build/installer.nsh
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: true
+  installerIcon: assets/icon-chiyu.ico
+  uninstallerIcon: assets/icon-chiyu.ico
+files:
+  - dist-main/**
+  - dist-renderer/**
+extraResources:
+  - from: ../../.runtime/local/public-archive.sqlite3
+    to: archive/public-archive.sqlite3
