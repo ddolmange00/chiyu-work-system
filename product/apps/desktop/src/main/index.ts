@@ -364,6 +364,8 @@ app.whenReady().then(async () => {
     'freshness',
     // 2026-09-13 계약 §12.1 — 목적별 추천·알림·입찰 상한 실험. 계산만 하고 광고를 켜지 않는다.
     'recommendations', 'alerts', 'what-if', 'actions', 'estimate',
+    // 2026-09-20 — 「하루 X 원이면 어느 검색어를 켜나」. 계산만 하고 등록하지 않는다.
+    'budget-plan',
     // 2026-09-13 계약 §15.3·§15.5 — 오늘 답할 지식iN 질문과 새벽 자동수집 설정. 둘 다 읽기다.
     'kin-queue', 'schedule']);
   const consoleRead = async (name: unknown, query: unknown) => {

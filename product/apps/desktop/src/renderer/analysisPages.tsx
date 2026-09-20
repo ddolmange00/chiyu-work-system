@@ -341,7 +341,9 @@ const keywordNum = (value: unknown) => {
  * `fmtWon` 은 1만원 이상을 만원 단위로 반올림한다(66,666원도 74,999원도 「7만원」).
  * 그림 눈금에는 맞지만 사무소가 광고 계정에 그대로 넣는 금액에는 안 된다.
  */
-const won = (value: number) => `${Math.round(value).toLocaleString('ko-KR')}원`;
+// 모름(null)을 받는다 — 예산 계획이 «값이 없다»와 «0원»을 갈라 보여야 한다.
+const won = (value: number | null | undefined) =>
+  value === null || value === undefined ? '—' : `${Math.round(value).toLocaleString('ko-KR')}원`;
 
 /** 진입가 칸 — 만원 단위로 반올림하지 않는다. 사무소가 광고 계정에 그대로 넣는 금액이다. */
 const keywordBid = (value: unknown) => {
@@ -472,6 +474,122 @@ export function KeywordAnalysis({ onSelect, collecting = false }: { onSelect?: (
     {data?.source && <p className="keyword-catalog-source">{data.source.label}
       {data.source.file ? ` · 파일 ${data.source.file}` : ''}{data.source.archive ? ` · 폴더 ${data.source.archive}` : ''}
       {updated ? ` · ${updated} 갱신` : ''}{data.source.warning ? ` · ${data.source.warning}` : ''}</p>}
+  </section>;
+}
+
+/** 엔진 `budget_plan` 이 내는 모양. 화면은 계산하지 않고 옮기기만 한다. */
+type PlanRow = {
+  keyword: string; bid: number; bid_unknown: boolean; volume: number | null; hidden: boolean;
+  ctr: number; ctr_measured: boolean; clicks: number; cost: number;
+  intent?: string | null; disease?: string | null; job?: string | null; grade?: string | null;
+  why?: string;
+};
+type PlanGroup = {
+  key: string; label: string; daily: number; budget: number;
+  candidates: number; picked: number; clicks: number; cost: number; ratio: number | null;
+  rows: PlanRow[]; dropped: PlanRow[];
+};
+type BudgetPlan = {
+  daily: number; days: number; groups: PlanGroup[];
+  totals?: { budget: number; cost: number; ratio: number | null; clicks: number;
+             picked: number; candidates: number; band: { low: number; high: number } } | null;
+  notes?: string[];
+};
+
+/**
+ * 예산으로 키워드 고르기.
+ *
+ * ⚠️ `marketingChannels.BudgetPlanner` 와 다른 것이다 — 그쪽은 **매체 사이**에 돈을
+ *    나누고(파워링크·블로그·플레이스), 이쪽은 **검색어 사이**에 나눈다.
+ *
+ * 🔴 「좋은 키워드를 다 켜는 것」이 아니라 「하루 예산이 감당하는 만큼 켜는 것」이다
+ *    (대표님 지시 2026-09-20). 계산은 전부 엔진(`budget_plan`)이 하고 화면은 값을 편다 —
+ *    여기서 다시 세면 표와 화면이 다른 숫자를 말한다.
+ */
+export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string) => void } = {}) {
+  const [daily, setDaily] = useState('2000');
+  const [days, setDays] = useState('14');
+  const [applied, setApplied] = useState({ daily: '2000', days: '14' });
+  const [open, setOpen] = useState<string>('');
+  const [data, setData] = useState<BudgetPlan | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true); setError('');
+    void readConsole<BudgetPlan>('budget-plan', { daily: applied.daily, days: applied.days })
+      .then((value) => { if (alive) setData(value); })
+      .catch((reason: Error) => { if (alive) setError(reason.message); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [applied]);
+
+  const totals = data?.totals ?? null;
+  return <section className="surface budget-planner">
+    <div className="section-head"><div><h2>예산으로 고르기</h2>
+      <p>하루 얼마를 쓸지 정하면 그 안에 드는 검색어만 남깁니다. 등록은 검색광고 화면에서 누릅니다.</p></div></div>
+
+    <form className="budget-planner-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault(); setApplied({ daily, days });
+    }}>
+      <label><span>하루 예산</span>
+        <input inputMode="numeric" value={daily} onChange={(e) => setDaily(e.target.value.replace(/[^\d]/g, ''))} maxLength={6} />
+        <small>원</small></label>
+      <label><span>기간</span>
+        <input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/[^\d]/g, ''))} maxLength={2} />
+        <small>일</small></label>
+      <Btn type="submit" kind="secondary" disabled={loading}>{loading ? '세는 중' : '다시 세기'}</Btn>
+    </form>
+
+    {error && <Trouble title="예산 계획을 세우지 못했습니다" what="엔진이 키워드 표를 읽지 못했습니다." cause={error} />}
+    {!error && totals && <>
+      <div className="budget-planner-totals">
+        <div><dt>고른 검색어</dt><dd><b>{totals.picked.toLocaleString('ko-KR')}</b> / {totals.candidates.toLocaleString('ko-KR')}</dd></div>
+        <div><dt>예상 클릭</dt><dd><b>{totals.clicks.toLocaleString('ko-KR')}</b>회</dd></div>
+        <div><dt>예상 소진</dt><dd><b>{won(totals.cost)}</b><small>{won(totals.band.low)}~{won(totals.band.high)}</small></dd></div>
+        <div><dt>기간 예산</dt><dd><b>{won(totals.budget)}</b><small>소진율 {Math.round((totals.ratio ?? 0) * 100)}%</small></dd></div>
+      </div>
+
+      <div className="budget-planner-groups">
+        {(data?.groups ?? []).map((group) => {
+          const pct = Math.round((group.ratio ?? 0) * 100);
+          const expanded = open === group.key;
+          return <article key={group.key} className="budget-wallet">
+            <button type="button" className="budget-wallet-head" aria-expanded={expanded}
+              onClick={() => setOpen(expanded ? '' : group.key)}>
+              <span className="budget-wallet-name">{group.label}<small>후보 {group.candidates}개 중 {group.picked}개</small></span>
+              <span className="budget-wallet-bar" aria-hidden="true"><i style={{ width: `${Math.min(pct, 100)}%` }} /></span>
+              <span className="budget-wallet-num">{won(group.cost)}<small>지갑 {won(group.budget)} · {pct}%</small></span>
+            </button>
+            {expanded && <div className="budget-wallet-body">
+              {group.rows.length ? <table className="budget-wallet-table">
+                <thead><tr><th>검색어</th><th>입찰가</th><th>월검색</th><th>클릭률</th><th>예상클릭</th><th>예상소진</th></tr></thead>
+                <tbody>{group.rows.map((row) => (
+                  <tr key={row.keyword}>
+                    <th scope="row"><button type="button" className="linkish" onClick={() => onSelect?.(row.keyword)}>{row.keyword}</button></th>
+                    <td>{won(row.bid)}{row.bid_unknown && <small title="네이버가 진입가를 주지 않아 최저가로 겁니다"> 최저가</small>}</td>
+                    <td>{row.hidden ? <span className="muted" title="네이버가 월 10회 미만은 값을 가립니다">가려짐</span> : (row.volume ?? 0).toLocaleString('ko-KR')}</td>
+                    <td>{row.ctr}%{!row.ctr_measured && <small title="검색량이 작아 실측 클릭률을 믿을 수 없어 기본값을 씁니다"> 기본</small>}</td>
+                    <td>{row.clicks}</td>
+                    <td>{won(row.cost)}</td>
+                  </tr>))}</tbody>
+              </table> : <p className="budget-wallet-empty">이 지갑에 들어간 검색어가 없습니다.</p>}
+              {group.dropped.length > 0 && <details className="budget-wallet-dropped">
+                <summary>예산을 넘겨 뺀 검색어 {group.dropped.length}개</summary>
+                <ul>{group.dropped.map((row) => (
+                  <li key={row.keyword}><b>{row.keyword}</b> {won(row.cost)} — {row.why}</li>))}</ul>
+              </details>}
+            </div>}
+          </article>;
+        })}
+      </div>
+
+      {(data?.notes ?? []).length > 0 && <ul className="budget-planner-notes">
+        {(data?.notes ?? []).map((note) => <li key={note}>{note}</li>)}</ul>}
+    </>}
+    {!error && !totals && !loading && <Trouble title="예산 계획을 세우지 못했습니다"
+      what="수집한 키워드 표가 없거나 광고 후보가 하나도 없습니다." cause="키워드 수집을 먼저 돌려 주십시오." />}
   </section>;
 }
 

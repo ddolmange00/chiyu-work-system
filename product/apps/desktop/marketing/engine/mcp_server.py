@@ -154,6 +154,13 @@ def alerts(_args: dict[str, Any]) -> dict[str, Any]:
     return _text(console_data.alerts())
 
 
+def budget_plan(args: dict[str, Any]) -> dict[str, Any]:
+    """하루 예산에 맞는 키워드 목록. 계산만 한다 — 등록은 사무소가 화면에서 누른다."""
+    keys = ("daily", "days", "rowCap", "costlyOver", "fill")
+    return _text(console_data.budget_plan(
+        {k: str(args[k]) for k in keys if args.get(k) is not None}))
+
+
 def actions(_args: dict[str, Any]) -> dict[str, Any]:
     """오늘 무엇을 실행할까(계약 §13.1). 읽기만 한다 — 여기서 광고를 바꾸지 않는다."""
     return _text(console_data.actions())
@@ -468,6 +475,30 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
+        "name": "budget_plan",
+        "title": "예산으로 고르기 — 하루 얼마면 어느 검색어를 켜나",
+        "description": (
+            "하루 예산과 기간을 주면 그 안에 드는 검색어 목록을 지갑 넷(값비싼 구간·불승인/재심사·"
+            "직종·질병)으로 나눠 받습니다. 줄마다 예상 클릭 수와 예상 소진액이 붙고, 지갑마다 "
+            "소진율과 «예산을 넘겨 뺀 줄»이 사유와 함께 옵니다. "
+            "🔴 「입찰 상한을 X 로 하면 몇 개가 켜지나」를 묻는 what-if 와 다릅니다 — 이쪽은 "
+            "「하루 X 원을 쓰겠다면 무엇을 켜나」입니다. "
+            "🔴 소진액은 클릭이 입찰가만큼 나갔을 때의 값이라 상한선입니다. 사무소 실측에서 실제 "
+            "클릭 단가는 입찰가의 절반 안팎이었습니다. 검색량이 가려진 줄은 「10회 미만」의 최대치인 "
+            "9회로 셉니다 — 0 이 아니라 모름입니다. "
+            "🔴 계산만 합니다. 등록은 사무소가 화면에서 누릅니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "daily": {"type": "integer", "description": "하루 예산(원). 기본 2,000"},
+                "days": {"type": "integer", "description": "기간(일). 기본 14"},
+                "rowCap": {"type": "number", "description": "한 줄이 지갑 예산에서 차지할 수 있는 최대 비율. 기본 0.3"},
+                "costlyOver": {"type": "integer", "description": "이 진입가를 넘으면 「값비싼 구간」 지갑으로. 기본 1,000원"},
+            },
+        },
+    },
+    {
         "name": "actions",
         "title": "실행 제안 — 오늘 무엇을 바꾸나",
         "description": (
@@ -598,6 +629,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "ad_registry": ad_registry,
     "recommendations": recommendations,
     "alerts": alerts,
+    "budget_plan": budget_plan,
     # 계약 §16.3 — 네이버 공개 자료 읽기 다섯.
     "naver_search": naver_search,
     "kin_question": kin_question,

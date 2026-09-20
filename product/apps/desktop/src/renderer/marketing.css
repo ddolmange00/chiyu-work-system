@@ -2609,6 +2609,90 @@
 /* 에이전트 탭에서는 떠 있는 막대가 같은 대화를 두 번 보여 준다 — 그 화면에서만 감춘다. */
 .professional-desk:has(.marketing-content-ai) .ai-dock { display: none; }
 
+/* ── 예산으로 키워드 고르기 (2026-09-20) ─────────────────────────────
+   매체 사이 배분(`.mk-dash` 의 BudgetPlanner)과 다른 화면이다 — 이쪽은
+   검색어 사이에 하루 예산을 나눈다. 계산은 엔진이 하고 여기서는 읽는 순서만 만든다. */
+.professional-desk .budget-planner { min-width: 0; }
+.professional-desk .budget-planner-form {
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 0 14px;
+  display: flex;
+}
+.professional-desk .budget-planner-form label { align-items: baseline; gap: 6px; display: flex; }
+.professional-desk .budget-planner-form label>span { color: var(--muted); font-size: 12px; }
+.professional-desk .budget-planner-form input {
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  width: 6.5rem;
+  padding: 6px 8px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.professional-desk .budget-planner-form label>small { color: var(--muted); font-size: 12px; }
+.professional-desk .budget-planner-totals {
+  border-bottom: 1px solid var(--line);
+  grid-template-columns: repeat(auto-fit,minmax(9rem,1fr));
+  gap: 12px 20px;
+  padding: 12px 0 14px;
+  display: grid;
+}
+.professional-desk .budget-planner-totals>div { min-width: 0; }
+.professional-desk .budget-planner-totals dt { color: var(--muted); font-size: 11px; font-weight: 750; }
+.professional-desk .budget-planner-totals dd { margin: 2px 0 0; font-size: 13px; }
+.professional-desk .budget-planner-totals dd b { font-size: 17px; font-weight: 700; }
+.professional-desk .budget-planner-totals dd small { color: var(--muted); font-size: 11px; display: block; }
+
+.professional-desk .budget-planner-groups { gap: 8px; padding: 12px 0; display: grid; }
+.professional-desk .budget-wallet { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.professional-desk .budget-wallet-head {
+  background: none;
+  border: 0;
+  grid-template-columns: minmax(8rem,1fr) minmax(4rem,2fr) minmax(7rem,auto);
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 12px;
+  display: grid;
+  cursor: pointer;
+  text-align: left;
+}
+.professional-desk .budget-wallet-head:hover { background: var(--surface-2); }
+.professional-desk .budget-wallet-name { min-width: 0; font-size: 13px; font-weight: 650; }
+.professional-desk .budget-wallet-name small { color: var(--muted); font-size: 11px; font-weight: 400; display: block; }
+.professional-desk .budget-wallet-bar { background: var(--surface-2); border-radius: 999px; height: 6px; display: block; }
+.professional-desk .budget-wallet-bar i { background: var(--brand); border-radius: 999px; height: 100%; display: block; }
+.professional-desk .budget-wallet-num { font-size: 13px; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+.professional-desk .budget-wallet-num small { color: var(--muted); font-size: 11px; font-weight: 400; display: block; }
+.professional-desk .budget-wallet-body { border-top: 1px solid var(--line); padding: 10px 12px 12px; }
+.professional-desk .budget-wallet-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.professional-desk .budget-wallet-table th, .professional-desk .budget-wallet-table td {
+  text-align: right; padding: 5px 6px; font-variant-numeric: tabular-nums; }
+.professional-desk .budget-wallet-table th:first-child, .professional-desk .budget-wallet-table td:first-child { text-align: left; }
+.professional-desk .budget-wallet-table thead th { color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); }
+.professional-desk .budget-wallet-table tbody tr + tr th, .professional-desk .budget-wallet-table tbody tr + tr td {
+  border-top: 1px solid var(--rule-soft,var(--line)); }
+.professional-desk .budget-wallet-table small { color: var(--muted); font-size: 10.5px; }
+.professional-desk .budget-wallet-table .linkish {
+  background: none; border: 0; padding: 0; color: var(--brand-strong); font: inherit; cursor: pointer; text-align: left; }
+.professional-desk .budget-wallet-table .linkish:hover { text-decoration: underline; }
+.professional-desk .budget-wallet-empty, .professional-desk .budget-wallet-dropped { color: var(--muted); font-size: 12px; }
+.professional-desk .budget-wallet-dropped { margin-top: 10px; }
+.professional-desk .budget-wallet-dropped summary { cursor: pointer; padding: 4px 0; }
+.professional-desk .budget-wallet-dropped ul { margin: 4px 0 0; padding-left: 18px; }
+.professional-desk .budget-planner-notes { color: var(--muted); margin: 0; padding: 0 0 0 18px; font-size: 11.5px; line-height: 1.6; }
+
+@media (max-width: 720px) {
+  .professional-desk .budget-wallet-head { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .professional-desk .budget-wallet-num { text-align: left; }
+  .professional-desk .budget-wallet-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .professional-desk .budget-wallet-table tbody th, .professional-desk .budget-wallet-table tbody td { display: block; text-align: left; padding: 2px 0; }
+  .professional-desk .budget-wallet-table tbody tr + tr th { border-top: 1px solid var(--line); padding-top: 8px; }
+  .professional-desk .budget-wallet-table tbody tr + tr td { border-top: 0; }
+}
+
 /* ── 키워드 한 장 — 근거를 펴는 세 자리 (2026-09-20) ─────────────────
    「왜 이 검색어가 표에 있나」·점수 항목표·요금표의 배율 한 줄. 값은 전부
    엔진이 준 것이고 여기서는 읽는 순서만 만든다. */

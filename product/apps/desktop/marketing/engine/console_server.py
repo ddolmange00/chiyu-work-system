@@ -141,6 +141,10 @@ class ConsoleHandler(serve.Handler):
         elif path == "/api/console/what-if":
             # 입찰 상한 실험. 읽기만 하고 상한을 바꾸지 않는다 — 저장은 설정 화면이 한다.
             self._json(console_data.what_if(_flat_query(parsed.query)))
+        elif path == "/api/console/budget-plan":
+            # 「하루 X 원이면 어느 검색어를 켜나」. 계산만 하고 등록하지 않는다 —
+            # 돈이 나가는 경로는 `ads/push` 하나뿐이다(`adpush` 머리말).
+            self._json(console_data.budget_plan(_flat_query(parsed.query)))
         elif path == "/api/console/freshness":
             # 자료가 얼마나 묵었나(계약 §10.1). **아무것도 실행하지 않는다** —
             # 화면이 진입할 때마다 부르므로 여기서 수집을 걸면 매번 네이버를 부른다.

@@ -2925,6 +2925,184 @@ def what_if(params: dict[str, str] | None = None) -> dict[str, Any]:
     }
 
 
+# ── 예산으로 키워드 고르기 (계약 외 · 대표님 지시 2026-09-20) ──────────────
+#
+# 🔴 `what_if` 와 묻는 것이 다르다.
+#       what_if     「입찰 상한을 X 로 하면 몇 개가 켜지고 얼마가 드나」
+#       budget_plan 「하루 X 원을 쓰겠다면 **어느 검색어를 켜야 하나**」
+#    앞의 것은 상한 하나로 전체를 자르고, 이것은 예산이 감당하는 만큼만 담는다.
+#
+# 🔴 계산은 `adscore` 의 식을 그대로 쓴다 — 상한클릭 = 검색량 × 클릭률 ÷ 100.
+#    다만 `adscore.build()` 는 **검색량이 실측된 줄만** 다룬다(그 함수 주석).
+#    미공개 구간은 그 식을 잇되 검색량을 「10회 미만」의 최대치로 잡는다.
+#    이 구간을 버리면 롱테일이 통째로 사라진다(`hidden.py` 와 같은 판단).
+HIDDEN_VOLUME_CEIL = 9      # 「10회 미만」이 취할 수 있는 최대값
+MONTH_DAYS = 30.4
+# 한 줄이 그룹 예산을 독식하면 나머지가 통째로 밀린다. 실측에서 검색어 하나가
+# 대조군 예산의 80%를 먹어 9줄을 밀어냈다(2026-09-20).
+DEFAULT_ROW_CAP = 0.30
+# 예산을 꽉 채우지 않는다 — 클릭률 추정이 빗나갈 여지를 남긴다.
+DEFAULT_FILL = 0.85
+
+_PLAN_GROUPS = (
+    ("costly",  "값비싼 구간"),     # 진입가가 높아 예산을 실제로 먹는 줄
+    ("denial",  "불승인·재심사"),
+    ("job",     "직종·고객군"),
+    ("disease", "질병·보상"),
+)
+
+
+def _plan_group(row: dict[str, Any], bid: int, costly_over: int) -> str:
+    """어느 지갑에 넣을 것인가. **새 분류를 만들지 않는다** — 엔진의 `검색의도`와
+    `매칭직종` 을 그대로 읽고, 비용이 큰 줄만 따로 뗀다(`wallet.py` 의 지갑 분리)."""
+    if bid > costly_over:
+        return "costly"
+    if str(row.get("검색의도") or "").startswith("1_"):
+        return "denial"
+    if str(row.get("매칭직종") or "").strip():
+        return "job"
+    return "disease"
+
+
+def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
+    """하루 예산에 맞는 키워드 목록.
+
+    `daily` 하루 예산(원) · `days` 기간(일) · `rowCap` 줄당 상한(0~1) ·
+    `costlyOver` 이 금액을 넘는 진입가는 「값비싼 구간」으로 분리(원).
+    """
+    from chiyu import adpush, adscore
+
+    params = params or {}
+
+    def _num(name: str, default: float, lo: float, hi: float) -> float:
+        raw = str(params.get(name) or "").strip()
+        if not raw:
+            return default
+        try:
+            value = float(raw)
+        except ValueError:
+            return default
+        return min(max(value, lo), hi)
+
+    daily = int(_num("daily", 2000, 70, 100_000))
+    days = int(_num("days", 14, 1, 90))
+    row_cap = _num("rowCap", DEFAULT_ROW_CAP, 0.05, 1.0)
+    costly_over = int(_num("costlyOver", 1000, 70, 100_000))
+    fill = _num("fill", DEFAULT_FILL, 0.5, 1.0)
+
+    df, source = _frame("all")
+    notes: list[str] = [source.get("warning")] if source.get("warning") else []
+    if df.empty or "키워드" not in df:
+        return {"daily": daily, "days": days, "groups": [], "totals": None,
+                "source": source, "notes": notes + ["수집한 키워드 표가 없습니다."]}
+
+    # 실측 클릭률은 `adscore` 가 판정한다(검색량이 작으면 못 믿는다는 하한 포함).
+    ctr_by_kw: dict[str, float] = {}
+    try:
+        scored = adscore.build(df)
+        if not scored.empty:
+            for _, item in scored.iterrows():
+                value = _clean(item.get("클릭률"))
+                if value is not None and str(item.get("클릭률추정") or "") != "추정":
+                    ctr_by_kw[str(item.get("키워드") or "")] = float(value)
+    except Exception as exc:  # noqa: BLE001 — 사유를 화면에 그대로 올린다
+        notes.append(f"실측 클릭률을 읽지 못해 전부 기본값({adscore.FALLBACK_CTR}%)으로 셉니다 — {exc}")
+
+    ceiling = adpush.bid_ceiling()
+    rows: list[dict[str, Any]] = []
+    for _, item in df.iterrows():
+        row = _row_dict(item)
+        kw = str(row.get("키워드") or "").strip()
+        if not kw or str(row.get("제외사유") or "").strip():
+            continue
+        ads = _clean(row.get("노출광고수")) or 0
+        if int(ads) < 1:                       # 광고주가 하나도 없으면 수요 신호가 없다
+            continue
+        bid = _clean(row.get("최소노출입찰가"))
+        # 🔴 진입가를 못 받은 줄을 버리지 않는다. 네이버는 검색량이 가려진 말의
+        #    진입가를 주지 않는데 그 구간이 롱테일 독점 구간이다(`hidden.py`).
+        #    「얼마인지 모른다」가 「얼마가 나갈지 모른다」는 아니다 — 최저가로 건다.
+        unknown_bid = bid is None
+        bid = adscore.MIN_BID_FLOOR if unknown_bid else int(bid)
+        if bid > ceiling:                      # 상한을 넘는 줄은 애초에 등록되지 않는다
+            continue
+        hidden = bool(str(row.get("검색량비고") or "").strip())
+        volume = _clean(row.get("총검색량"))
+        volume = HIDDEN_VOLUME_CEIL if hidden else (int(volume) if volume is not None else None)
+        if volume is None:
+            continue
+        ctr = ctr_by_kw.get(kw, adscore.FALLBACK_CTR)
+        clicks = volume * ctr / 100 * days / MONTH_DAYS
+        rows.append({
+            "keyword": kw, "bid": bid, "bid_unknown": unknown_bid,
+            "volume": (None if hidden else volume), "hidden": hidden,
+            "ctr": round(ctr, 2), "ctr_measured": kw in ctr_by_kw,
+            "clicks": round(clicks, 2),
+            # 🔴 실제 CPC 는 입찰가보다 낮다(사무소 실측 입찰 70~200원에 CPC 99원).
+            #    그래도 입찰가로 잡는다 — 예산은 최악을 기준으로 세워야 넘치지 않는다.
+            "cost": int(round(clicks * bid)),
+            "intent": row.get("검색의도"), "disease": row.get("매칭질병"),
+            "job": row.get("매칭직종"), "grade": row.get("추천등급"),
+            "group": _plan_group(row, bid, costly_over),
+        })
+
+    buckets: dict[str, list[dict[str, Any]]] = {key: [] for key, _ in _PLAN_GROUPS}
+    for row in rows:
+        buckets[row["group"]].append(row)
+
+    # 지갑은 균등이 아니라 **줄 수 비례**로 나눈다. 롱테일은 줄이 많고 한 줄이
+    # 거의 안 쓰므로, 균등하게 주면 값비싼 구간이 먼저 말라붙는다.
+    total_rows = sum(len(v) for v in buckets.values()) or 1
+    groups: list[dict[str, Any]] = []
+    for key, label in _PLAN_GROUPS:
+        pool = buckets[key]
+        share = len(pool) / total_rows
+        group_daily = max(int(daily * share), 0)
+        budget = group_daily * days
+        limit, row_limit = budget * fill, budget * row_cap
+        # 검색량이 있는 줄을 먼저 본다 — 판정에 쓸 신호가 그쪽에 있다.
+        pool.sort(key=lambda x: (x["hidden"], -(x["volume"] or 0), -x["cost"]))
+        used, taken, dropped = 0, [], []
+        for row in pool:
+            if row["cost"] > row_limit:
+                dropped.append({**row, "why": "한 줄이 이 지갑 예산을 독식합니다"})
+                continue
+            if taken and used + row["cost"] > limit:
+                dropped.append({**row, "why": "남은 예산을 넘깁니다"})
+                continue
+            used += row["cost"]; taken.append(row)
+        groups.append({
+            "key": key, "label": label, "daily": group_daily, "budget": budget,
+            "candidates": len(pool), "picked": len(taken),
+            "clicks": round(sum(x["clicks"] for x in taken), 1), "cost": used,
+            "ratio": round(used / budget, 3) if budget else None,
+            "rows": taken, "dropped": dropped[:20],
+        })
+
+    cost = sum(g["cost"] for g in groups)
+    budget = sum(g["budget"] for g in groups)
+    if not ctr_by_kw:
+        notes.append(f"실측 클릭률이 붙은 검색어가 없어 전부 기본값 {adscore.FALLBACK_CTR}% 로 셌습니다.")
+    notes.append(
+        f"검색량이 가려진 줄은 「10회 미만」의 최대치인 {HIDDEN_VOLUME_CEIL}회로 셌습니다 — "
+        "0 이 아니라 모름이고, 실제는 이보다 적을 수 있습니다.")
+    notes.append(
+        "소진액은 클릭이 **입찰가만큼** 나갔을 때의 값입니다. 사무소 실측에서 실제 "
+        "클릭 단가는 입찰가의 절반 안팎이었으므로(입찰 70~200원에 CPC 99원) "
+        "실제 소진은 이보다 적을 것입니다.")
+    return {
+        "daily": daily, "days": days, "rowCap": row_cap, "costlyOver": costly_over,
+        "groups": groups,
+        "totals": {"budget": budget, "cost": cost,
+                   "ratio": round(cost / budget, 3) if budget else None,
+                   "clicks": round(sum(g["clicks"] for g in groups), 1),
+                   "picked": sum(g["picked"] for g in groups),
+                   "candidates": sum(g["candidates"] for g in groups),
+                   "band": {"low": int(cost * (1 - CLICK_BAND)), "high": int(cost * (1 + CLICK_BAND))}},
+        "source": source, "notes": notes,
+    }
+
+
 def ad_registry() -> dict[str, Any]:
     """등록한 광고 키워드 원장(계약 §3.3) — 실행 로그 + 성과 결합."""
     index, meta = _ad_log_index()

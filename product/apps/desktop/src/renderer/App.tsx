@@ -14,7 +14,7 @@ import { DOCUMENT_SOURCES, fillCaseDocuments, type CustomDocument, type Document
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
 import { TemplateCanvas } from './TemplateCanvas.js';
 import { diseaseLabels, inquirySources, LOST_REASON_OPTIONS, statusLabels, toLocalInput } from './labels.js';
-import { AnalysisAssumptionsEditor, BidCapsWidget, ChannelCostEditor, KeywordAnalysis, KeywordMarketStats, LimitAdvice, ManagementAnalysis, MarketingLimitsEditor, PipelineStrip, PublicDataAnalysis, SalesAnalysis, useAdSpend } from './analysisPages.js';
+import { AnalysisAssumptionsEditor, BidCapsWidget, ChannelCostEditor, KeywordAnalysis, KeywordBudgetPlanner, KeywordMarketStats, LimitAdvice, ManagementAnalysis, MarketingLimitsEditor, PipelineStrip, PublicDataAnalysis, SalesAnalysis, useAdSpend } from './analysisPages.js';
 import {
   ActionsWidget, adSpendFrom, AdsWorkspace, AlertsWidget, BidSimulator, BriefingWidget, BudgetPlanner, ChannelLedger, ChannelPlanTable, DataStatusRow,
   engineSay, FreshnessBar, KeywordCharts, KeywordDetailDialog, KeywordEconomics, KinOpportunities, KpiStrip,
@@ -1518,6 +1518,8 @@ function MarketingKeywords({onOpenSettings}:{onOpenSettings:()=>void}){
   const freshness=useFreshness();
   return <div className="analysis marketing-analysis marketing-keyword-analysis">
     <KeywordAnalysis onSelect={setKeyword} collecting={Boolean(freshness?.collecting)}/>
+    {/* 「좋은 것을 다 켜는 것」이 아니라 「예산이 감당하는 만큼 켜는 것」. 계산은 엔진이 한다. */}
+    <KeywordBudgetPlanner onSelect={setKeyword}/>
     <details className="keyword-market" onToggle={event=>setMarket(event.currentTarget.open)}>
       <summary>시장 구조 보기</summary>
       {market&&<><KeywordCharts/><KeywordMarketStats/></>}

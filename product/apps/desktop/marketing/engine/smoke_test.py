@@ -245,6 +245,11 @@ def check_console() -> bool:
         ("alerts",
          lambda: console_data.alerts(),
          ("source", "generated_at", "items")),
+        # 2026-09-20 — 「하루 X 원이면 어느 검색어를 켜나」. 지갑마다 소진율과
+        # «예산을 넘겨 뺀 줄»이 사유와 함께 와야 한다.
+        ("budget-plan",
+         lambda: console_data.budget_plan({"daily": "2000", "days": "14"}),
+         ("daily", "days", "groups", "totals", "source", "notes")),
         # 계약 §13.1 — 실행 제안. 성과가 데모면 제안이 **비어 있어야** 정상이고,
         # 그 사유가 적혀 있어야 한다(가짜 제안 금지).
         ("actions",
