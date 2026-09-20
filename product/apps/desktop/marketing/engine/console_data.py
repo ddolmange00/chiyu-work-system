@@ -2956,6 +2956,7 @@ def what_if(params: dict[str, str] | None = None) -> dict[str, Any]:
 #    이 구간을 버리면 롱테일이 통째로 사라진다(`hidden.py` 와 같은 판단).
 HIDDEN_VOLUME_CEIL = 9      # 「10회 미만」이 취할 수 있는 최대값
 MONTH_DAYS = 30.4
+DAYS_BASE = 14              # 클릭 하한을 말할 때 기준이 되는 기간(2주)
 # 한 줄이 그룹 예산을 독식하면 나머지가 통째로 밀린다. 실측에서 검색어 하나가
 # 대조군 예산의 80%를 먹어 9줄을 밀어냈다(2026-09-20).
 DEFAULT_ROW_CAP = 0.30
@@ -2989,6 +2990,7 @@ def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
     `costlyOver` 이 금액을 넘는 진입가는 「값비싼 구간」으로 분리(원).
     """
     from chiyu import adpush, adscore
+    from chiyu import channel as channel_mod
 
     params = params or {}
 
@@ -3007,8 +3009,20 @@ def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
     row_cap = _num("rowCap", DEFAULT_ROW_CAP, 0.05, 1.0)
     costly_over = int(_num("costlyOver", 1000, 70, 100_000))
     fill = _num("fill", DEFAULT_FILL, 0.5, 1.0)
+    # 🔴 2026-09-20. 하한·상한이 없어 206개가 담겼고 **그중 193개가 예상 클릭
+    #    0.05회**였다(2주에 한 번도 안 눌린다는 뜻이다). 켜 두면 관리만 늘고
+    #    판정에는 못 쓴다.
+    #
+    #    🔴 그런데 하한을 2주 0.1회로 두면 **불승인·재심사 12개가 통째로 빠진다** —
+    #       그 계열은 검색량이 전부 가려져 있어 계산상 0.05회다. 전략 최우선 묶음을
+    #       계산 한 줄로 지울 수는 없다. 그래서 기본은 0.05(가려진 줄의 값)로 두고,
+    #       크기는 **지갑당 등록 상한**으로 잡는다. 「눌릴 줄」과 「노출만 볼 줄」의
+    #       구분은 화면이  로 한다.
+    min_clicks = _num("minClicks", 0.0, 0.0, 100.0) * days / DAYS_BASE
+    max_per_group = int(_num("maxPerGroup", 20, 1, 500))
 
     df, source = _frame("all")
+    df = _with_channel(df)
     notes: list[str] = [source.get("warning")] if source.get("warning") else []
     if df.empty or "키워드" not in df:
         return {"daily": daily, "days": days, "groups": [], "totals": None,
@@ -3033,6 +3047,14 @@ def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
         kw = str(row.get("키워드") or "").strip()
         if not kw or str(row.get("제외사유") or "").strip():
             continue
+        # 🔴 기관·서식을 찾는 말을 빼는 판정은 `channel.route` 가 이미 한다
+        #    (`adscore.AD_NOISE`). 그걸 안 보고 있어서 「산업재해조사표양식」(월 710)과
+        #    「산재보험공단」(월 370)이 검색량 상위로 담겼다 — 둘 다 노무사를 찾는
+        #    사람이 아니다. 판정을 여기서 다시 하지 않고 그 열을 읽는다.
+        # 🔴 NOISE 만 걸렀더니 SKIP(건너뜀)이 그대로 담겼다 — 권역 밖 「전주산재」가
+        #    그렇게 들어왔다(2026-09-20). 둘 다 「광고로 사지 않는다」는 판정이다.
+        if str(row.get("채널") or "") in (channel_mod.NOISE, channel_mod.SKIP):
+            continue
         ads = _clean(row.get("노출광고수")) or 0
         if int(ads) < 1:                       # 광고주가 하나도 없으면 수요 신호가 없다
             continue
@@ -3050,15 +3072,29 @@ def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
         if volume is None:
             continue
         ctr = ctr_by_kw.get(kw, adscore.FALLBACK_CTR)
-        clicks = volume * ctr / 100 * days / MONTH_DAYS
+        # 🔴 이 값은 «예상»이 아니라 «바닥»이다 (2026-09-20 정정).
+        #
+        #    검색량 × 클릭률은 「그 말 그대로 검색한 사람」만 센다. 그런데 네이버
+        #    검색광고는 **확장검색**으로 뜬다 — 등록한 키워드 하나가 유사 검색어
+        #    여럿에서, 모바일·PC·파트너 지면에서 노출된다.
+        #
+        #    실측이 그 차이를 보여 준다(#070). 「구로노무사」가 70원 입찰로
+        #    **90일 13만 노출**이었다. 월 검색량 수백 회짜리 말이다. 16개 키워드
+        #    90일 클릭 377건을 키워드당으로 펴면 **2주 3.7클릭**인데, 이 식으로는
+        #    0.1클릭이 나온다 — **37배 낮다.**
+        #
+        #    배수를 지어내 곱하지 않는다. 그것이 이 도구가 진입가에서 이미 겪은
+        #    실수다(도구 추정이 실제보다 214배 비쌌다). 대신 **이름을 바꾸고
+        #    한계를 말한다** — 실제 클릭·소진은 이보다 많을 수 있고, 돈을 실제로
+        #    막는 것은 이 숫자가 아니라 **광고그룹 일예산**이다.
+        clicks_min = volume * ctr / 100 * days / MONTH_DAYS
         rows.append({
             "keyword": kw, "bid": bid, "bid_unknown": unknown_bid,
             "volume": (None if hidden else volume), "hidden": hidden,
             "ctr": round(ctr, 2), "ctr_measured": kw in ctr_by_kw,
-            "clicks": round(clicks, 2),
-            # 🔴 실제 CPC 는 입찰가보다 낮다(사무소 실측 입찰 70~200원에 CPC 99원).
-            #    그래도 입찰가로 잡는다 — 예산은 최악을 기준으로 세워야 넘치지 않는다.
-            "cost": int(round(clicks * bid)),
+            "ads": int(ads),
+            "clicks_min": round(clicks_min, 2),
+            "cost_min": int(round(clicks_min * bid)),
             "intent": row.get("검색의도"), "disease": row.get("매칭질병"),
             "job": row.get("매칭직종"), "grade": row.get("추천등급"),
             "group": _plan_group(row, bid, costly_over),
@@ -3079,25 +3115,38 @@ def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
         budget = group_daily * days
         limit, row_limit = budget * fill, budget * row_cap
         # 검색량이 있는 줄을 먼저 본다 — 판정에 쓸 신호가 그쪽에 있다.
-        pool.sort(key=lambda x: (x["hidden"], -(x["volume"] or 0), -x["cost"]))
+        # 🔴 **클릭 추정으로 줄 세우지 않는다** (2026-09-20 정정). 그 값은 실측보다
+        #    37배 낮은 바닥값이라, 그걸로 자르면 엉뚱한 줄이 잘린다.
+        #    대신 «수요가 증명된 순»으로 본다 —
+        #      ① 검색량이 공개된 줄(네이버가 값을 줄 만큼 검색이 있다)
+        #      ② 광고 자리가 많은 줄(광고주가 그만큼 돈을 걸고 있다)
+        #      ③ 검색량이 큰 줄
+        pool.sort(key=lambda x: (x["hidden"], -x["ads"], -(x["volume"] or 0), x["cost_min"]))
         used, taken, dropped = 0, [], []
         for row in pool:
-            if row["cost"] > row_limit:
+            if min_clicks and row["clicks_min"] < min_clicks:
+                dropped.append({**row,
+                                "why": f"최소 추정 {days}일 {row['clicks_min']}회 — 하한 미만"})
+                continue
+            if row["cost_min"] > row_limit:
                 dropped.append({**row, "why": "한 줄이 이 지갑 예산을 독식합니다"})
                 continue
-            if taken and used + row["cost"] > limit:
+            if len(taken) >= max_per_group:
+                dropped.append({**row, "why": f"이 지갑의 등록 상한 {max_per_group}개를 넘습니다"})
+                continue
+            if taken and used + row["cost_min"] > limit:
                 dropped.append({**row, "why": "남은 예산을 넘깁니다"})
                 continue
-            used += row["cost"]; taken.append(row)
+            used += row["cost_min"]; taken.append(row)
         groups.append({
             "key": key, "label": label, "daily": group_daily, "budget": budget,
             "candidates": len(pool), "picked": len(taken),
-            "clicks": round(sum(x["clicks"] for x in taken), 1), "cost": used,
+            "clicks_min": round(sum(x["clicks_min"] for x in taken), 1), "cost_min": used,
             "ratio": round(used / budget, 3) if budget else None,
             "rows": taken, "dropped": dropped[:20],
         })
 
-    cost = sum(g["cost"] for g in groups)
+    cost = sum(g["cost_min"] for g in groups)
     budget = sum(g["budget"] for g in groups)
     if not ctr_by_kw:
         notes.append(f"실측 클릭률이 붙은 검색어가 없어 전부 기본값 {adscore.FALLBACK_CTR}% 로 셌습니다.")
@@ -3105,15 +3154,20 @@ def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
         f"검색량이 가려진 줄은 「10회 미만」의 최대치인 {HIDDEN_VOLUME_CEIL}회로 셌습니다 — "
         "0 이 아니라 모름이고, 실제는 이보다 적을 수 있습니다.")
     notes.append(
-        "소진액은 클릭이 **입찰가만큼** 나갔을 때의 값입니다. 사무소 실측에서 실제 "
-        "클릭 단가는 입찰가의 절반 안팎이었으므로(입찰 70~200원에 CPC 99원) "
-        "실제 소진은 이보다 적을 것입니다.")
+        "🔴 클릭·소진은 «예상»이 아니라 «바닥»입니다. 검색량 × 클릭률은 그 말 그대로 "
+        "검색한 사람만 세는데, 네이버 검색광고는 확장검색으로 유사 검색어·여러 지면에 "
+        "함께 뜹니다. 사무소 실측에서 「구로노무사」 하나가 90일 13만 노출이었고, "
+        "16개 키워드의 키워드당 클릭을 2주로 펴면 3.7회인데 이 식으로는 0.1회가 "
+        "나옵니다 — 37배 낮습니다. 실제 클릭·소진은 이보다 많을 수 있습니다.")
+    notes.append(
+        "그래서 **돈을 실제로 막는 것은 이 숫자가 아니라 광고그룹 일예산**입니다. "
+        "소진액은 «이 정도는 나간다»의 바닥이지 «이 이상은 안 나간다»가 아닙니다.")
     return {
         "daily": daily, "days": days, "rowCap": row_cap, "costlyOver": costly_over,
         "groups": groups,
-        "totals": {"budget": budget, "cost": cost,
+        "totals": {"budget": budget, "cost_min": cost,
                    "ratio": round(cost / budget, 3) if budget else None,
-                   "clicks": round(sum(g["clicks"] for g in groups), 1),
+                   "clicks_min": round(sum(g["clicks_min"] for g in groups), 1),
                    "picked": sum(g["picked"] for g in groups),
                    "candidates": sum(g["candidates"] for g in groups),
                    "band": {"low": int(cost * (1 - CLICK_BAND)), "high": int(cost * (1 + CLICK_BAND))}},

@@ -494,18 +494,20 @@ export function KeywordAnalysis({ onSelect, collecting = false }: { onSelect?: (
 /** 엔진 `budget_plan` 이 내는 모양. 화면은 계산하지 않고 옮기기만 한다. */
 type PlanRow = {
   keyword: string; bid: number; bid_unknown: boolean; volume: number | null; hidden: boolean;
-  ctr: number; ctr_measured: boolean; clicks: number; cost: number;
+  ctr: number; ctr_measured: boolean; ads: number;
+  // 🔴 «예상»이 아니라 «바닥»이다 — 확장검색 노출을 못 세어 실측보다 37배 낮다.
+  clicks_min: number; cost_min: number;
   intent?: string | null; disease?: string | null; job?: string | null; grade?: string | null;
   why?: string;
 };
 type PlanGroup = {
   key: string; label: string; daily: number; budget: number;
-  candidates: number; picked: number; clicks: number; cost: number; ratio: number | null;
+  candidates: number; picked: number; clicks_min: number; cost_min: number; ratio: number | null;
   rows: PlanRow[]; dropped: PlanRow[];
 };
 type BudgetPlan = {
   daily: number; days: number; groups: PlanGroup[];
-  totals?: { budget: number; cost: number; ratio: number | null; clicks: number;
+  totals?: { budget: number; cost_min: number; ratio: number | null; clicks_min: number;
              picked: number; candidates: number; band: { low: number; high: number } } | null;
   notes?: string[];
 };
@@ -543,6 +545,11 @@ export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string
   return <section className="surface budget-planner">
     <div className="section-head"><div><h2>예산으로 고르기</h2>
       <p>하루 얼마를 쓸지 정하면 그 안에 드는 검색어만 남깁니다. 등록은 검색광고 화면에서 누릅니다.</p></div></div>
+    <p className="budget-planner-warn">🔴 클릭·소진은 <b>«예상»이 아니라 «바닥»</b>입니다.
+      검색량 × 클릭률은 그 말 그대로 검색한 사람만 세는데, 네이버 검색광고는 확장검색으로
+      유사 검색어·여러 지면에 함께 뜹니다. 사무소 실측에서 「구로노무사」 하나가 90일 13만 노출이었고,
+      실측을 키워드당 2주로 펴면 3.7회인데 이 식으로는 0.1회가 나옵니다 — <b>37배 낮습니다.</b>
+      돈을 실제로 막는 것은 이 숫자가 아니라 <b>광고그룹 일예산</b>입니다.</p>
 
     <form className="budget-planner-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
       event.preventDefault(); setApplied({ daily, days });
@@ -560,8 +567,8 @@ export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string
     {!error && totals && <>
       <div className="budget-planner-totals">
         <div><dt>고른 검색어</dt><dd><b>{totals.picked.toLocaleString('ko-KR')}</b> / {totals.candidates.toLocaleString('ko-KR')}</dd></div>
-        <div><dt>예상 클릭</dt><dd><b>{totals.clicks.toLocaleString('ko-KR')}</b>회</dd></div>
-        <div><dt>예상 소진</dt><dd><b>{won(totals.cost)}</b><small>{won(totals.band.low)}~{won(totals.band.high)}</small></dd></div>
+        <div><dt>클릭(최소)</dt><dd><b>{totals.clicks_min.toLocaleString('ko-KR')}</b>회<small>이보다 많을 수 있습니다</small></dd></div>
+        <div><dt>소진(최소)</dt><dd><b>{won(totals.cost_min)}</b><small>{won(totals.band.low)}~{won(totals.band.high)}</small></dd></div>
         <div><dt>기간 예산</dt><dd><b>{won(totals.budget)}</b><small>소진율 {Math.round((totals.ratio ?? 0) * 100)}%</small></dd></div>
       </div>
 
@@ -574,25 +581,25 @@ export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string
               onClick={() => setOpen(expanded ? '' : group.key)}>
               <span className="budget-wallet-name">{group.label}<small>후보 {group.candidates}개 중 {group.picked}개</small></span>
               <span className="budget-wallet-bar" aria-hidden="true"><i style={{ width: `${Math.min(pct, 100)}%` }} /></span>
-              <span className="budget-wallet-num">{won(group.cost)}<small>지갑 {won(group.budget)} · {pct}%</small></span>
+              <span className="budget-wallet-num">{won(group.cost_min)}<small>지갑 {won(group.budget)} · {pct}%</small></span>
             </button>
             {expanded && <div className="budget-wallet-body">
               {group.rows.length ? <table className="budget-wallet-table">
-                <thead><tr><th>검색어</th><th>입찰가</th><th>월검색</th><th>클릭률</th><th>예상클릭</th><th>예상소진</th></tr></thead>
+                <thead><tr><th>검색어</th><th>입찰가</th><th>월검색</th><th>클릭률</th><th>클릭(최소)</th><th>소진(최소)</th></tr></thead>
                 <tbody>{group.rows.map((row) => (
                   <tr key={row.keyword}>
                     <th scope="row"><button type="button" className="linkish" onClick={() => onSelect?.(row.keyword)}>{row.keyword}</button></th>
                     <td>{won(row.bid)}{row.bid_unknown && <small title="네이버가 진입가를 주지 않아 최저가로 겁니다"> 최저가</small>}</td>
                     <td>{row.hidden ? <span className="muted" title="네이버가 월 10회 미만은 값을 가립니다">가려짐</span> : (row.volume ?? 0).toLocaleString('ko-KR')}</td>
                     <td>{row.ctr}%{!row.ctr_measured && <small title="검색량이 작아 실측 클릭률을 믿을 수 없어 기본값을 씁니다"> 기본</small>}</td>
-                    <td>{row.clicks}</td>
-                    <td>{won(row.cost)}</td>
+                    <td>{row.clicks_min}</td>
+                    <td>{won(row.cost_min)}</td>
                   </tr>))}</tbody>
               </table> : <p className="budget-wallet-empty">이 지갑에 들어간 검색어가 없습니다.</p>}
               {group.dropped.length > 0 && <details className="budget-wallet-dropped">
                 <summary>예산을 넘겨 뺀 검색어 {group.dropped.length}개</summary>
                 <ul>{group.dropped.map((row) => (
-                  <li key={row.keyword}><b>{row.keyword}</b> {won(row.cost)} — {row.why}</li>))}</ul>
+                  <li key={row.keyword}><b>{row.keyword}</b> {won(row.cost_min)} — {row.why}</li>))}</ul>
               </details>}
             </div>}
           </article>;
