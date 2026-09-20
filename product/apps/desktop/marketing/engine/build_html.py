@@ -1125,7 +1125,15 @@ def build() -> str:
     grp = pd.read_excel(KW, sheet_name="고객군별")
     full = pd.read_excel(KW, sheet_name="전체키워드")
     sign = pd.read_excel(KW, sheet_name="지역·간판")
-    symp = pd.read_excel(KW, sheet_name="증상유입")
+    # 🔴 「증상 유입」은 **없을 수 있는 시트**다 (2026-09-20). 그 표는 검색량 500 이상의
+    #    생활어만 담는데, 그런 말이 한 건도 안 잡힌 수집이 실제로 나왔다. 그때
+    #    `read_excel` 이 ValueError 로 죽어 **대시보드 전체가 안 그려졌다** — 보조
+    #    채널 하나가 비었다고 요약·광고·성과까지 같이 사라질 이유가 없다.
+    #    빈 표로 이어 가고, 그 사실은 아래 섹션이 「없음」으로 적는다.
+    try:
+        symp = pd.read_excel(KW, sheet_name="증상유입")
+    except ValueError:
+        symp = pd.DataFrame(columns=full.columns)
 
     # ── 기기별 진입가 (#19) ────────────────────────────────────────
     # 🔴 **여기서 채워야 한다.** 배지는 `adcopy_html()` 안에서 붙는데, 그 함수는
