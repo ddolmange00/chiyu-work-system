@@ -327,6 +327,8 @@ type KeywordCatalogRow = {
 };
 type KeywordCatalogPayload = {
   rows: KeywordCatalogRow[]; total: number; page: number; limit: number; pages: number;
+  // 산재와 무관해 숨긴 줄 수. 「수집이 덜 됐나」로 읽히지 않게 화면이 말해야 한다.
+  relevance?: string; excluded?: number;
   // `file`·`archive` 는 「어느 폴더의 어느 파일을 읽었나」다(계약 §14.4). 각주에 그대로 적는다.
   source?: { label?: string; warning?: string; file?: string | null; archive?: string | null; updated_at?: string | null };
 };
@@ -391,6 +393,9 @@ export function KeywordAnalysis({ onSelect, collecting = false }: { onSelect?: (
   const [sort, setSort] = useState('score');
   const [direction, setDirection] = useState('desc');
   const [page, setPage] = useState(1);
+  // 기본은 산재 관련만. 실측에서 전체 26,093행 중 24,277행이 무관이었고,
+  // 점수는 관련성과 무관하게 매겨져 「곽생로산후조리원」이 상위를 점령했다.
+  const [relevance, setRelevance] = useState<'relevant' | 'all'>('relevant');
   const [data, setData] = useState<KeywordCatalogPayload | null>(null);
   const [chips, setChips] = useState<IntentChip[] | null>(null);
   const [summary, setSummary] = useState<{ total?: number } | null>(null);
@@ -399,10 +404,10 @@ export function KeywordAnalysis({ onSelect, collecting = false }: { onSelect?: (
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
-    try { setData(await readConsole<KeywordCatalogPayload>('keywords', { view: 'all', q: intent, grade, sort, direction, page, limit: 50 })); }
+    try { setData(await readConsole<KeywordCatalogPayload>('keywords', { view: 'all', q: intent, grade, sort, direction, page, limit: 50, relevance })); }
     catch (reason) { setError((reason as Error).message); }
     finally { setLoading(false); }
-  }, [direction, grade, intent, page, sort]);
+  }, [direction, grade, intent, page, relevance, sort]);
   useEffect(() => { void load(); }, [load]);
 
   // 의도별 개수는 엔진이 센 것만 쓴다 — 한 쪽(50행)으로 전체를 추정하지 않는다.
@@ -434,6 +439,15 @@ export function KeywordAnalysis({ onSelect, collecting = false }: { onSelect?: (
 
     <div className="keyword-strip">
       <span className="keyword-strip-count"><b>{total.toLocaleString('ko-KR')}</b> 검색어</span>
+      {/* 🔴 「산재와 무관」은 엔진의 `제외사유` 판정이다. 여기서 다시 판정하지 않고
+          숨길지 말지만 고른다. 몇 줄을 숨겼는지 반드시 적는다 — 안 적으면 수집이
+          덜 된 것으로 읽힌다. */}
+      <label className="keyword-strip-relevance">
+        <input type="checkbox" checked={relevance === 'all'}
+          onChange={(event) => { setRelevance(event.target.checked ? 'all' : 'relevant'); setPage(1); }} />
+        <span>산재와 무관한 것도 보기{typeof data?.excluded === 'number' && data.excluded > 0
+          ? ` (${data.excluded.toLocaleString('ko-KR')}개 숨김)` : ''}</span>
+      </label>
       <div className="keyword-strip-chips" role="tablist" aria-label="검색 의도">
         <button type="button" role="tab" aria-selected={intent === ''} className={intent === '' ? 'active' : ''} onClick={() => pick('')}>전체</button>
         {(chips ?? INTENT_STAGES.map((stage) => ({ stage, count: 0, label: INTENT_FALLBACK[stage] ?? String(stage) }))).map((chip) => {

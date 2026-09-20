@@ -129,10 +129,17 @@ class SeedPlan:
         return len(self.broad) + len(self.exact)
 
 
+# 교차 조합에서 쓸 사전 앞쪽 개수. 사전이 발생 빈도순이라 앞이 곧 큰 갈래다.
+CROSS_JOBS = 18
+CROSS_DISEASES = 28
+
+
 def generate_seeds(
     vocab: Vocabulary,
-    include_cross: bool = False,
-    cross_limit: int = 120,
+    # 🔴 기본을 켠다(2026-09-20). 「직종 × 질병」이 이 사무소의 전략인데 꺼져
+    #    있어 한 번도 돌지 않았다. 상한은 아래 CROSS_* 로 좁힌다.
+    include_cross: bool = True,
+    cross_limit: int = 400,
 ) -> SeedPlan:
     """시드 키워드 목록 생성 (broad / exact 두 갈래)."""
     plan = SeedPlan()
@@ -153,15 +160,26 @@ def generate_seeds(
 
     seeds = plan.broad  # include_cross 블록 호환용
 
-    # ── 1) 단독 시드 — 수확이 압도적으로 크다 ────────────────────────────
-    # 실측: 시드 1개당 연관 키워드 240개 반환 (상한에 걸릴 정도).
-    # 반환된 것의 98.7%가 실측 검색량을 가진다.
+    # ── 1) 질병·직종 시드 — **산재 맥락과 함께만 던진다** ────────────────
+    #
+    # 🔴 2026-09-20 정정. 전에는 낱말을 **단독으로** 던졌다("테니스엘보", "조리사").
+    #    주석은 "시드 1개당 240개"라며 수확을 자랑했는데, 그 240개가 무엇이었는지
+    #    실측으로 확인하니 대부분 산재와 무관했다.
+    #
+    #        테니스엘보 → 테니스엘보보호대 · 테니스엘보밴드 · 테니스엘보병원
+    #        조리사     → CHEF · COOK · 조리사자격증
+    #        택배기사   → 택배기사소통카페
+    #        (그 밖에 춘천건강관리협회 · 수면음악 · 비즈마켓 · 장스소아과…)
+    #
+    #    실측 26,093행 중 **24,277행(93%)**이 「산재 연관성 낮음」이었고, 점수는
+    #    관련성과 무관하게 매겨져 「곽생로산후조리원 62.5점」이 목록 상위를 먹었다.
+    #    수확이 큰 것과 쓸 것이 나오는 것은 다르다 — 맥락을 붙여 좁힌다.
     for disease in vocab.diseases:
-        add(disease)
+        add(f"{disease} 산재")
     for job in vocab.jobs:
-        add(job)
+        add(f"{job} 산재")
     for phrase in vocab.symptom_phrases:
-        add(phrase)
+        add(f"{phrase} 산재")
 
     # ── 2) 두 단어 시드 — 산재 맥락으로 좁힌다 (시드당 60개) ─────────────
     # 한 단어 패턴만 붙인다. 세 단어가 되는 순간 수확이 0이 된다(아래 참고).
@@ -193,10 +211,17 @@ def generate_seeds(
             add_exact(f"{job} {pattern}")
 
     if include_cross:
-        # '요양보호사 허리디스크 산재' 류. 조합 수가 많아(직종 x 질병) 기본은 꺼둔다.
+        # 🔴 「직종 × 질병」은 이 사무소 전략 그 자체다 — 「요양보호사 허리디스크 산재」.
+        #    그런데 기본이 꺼져 있어 한 번도 돌지 않았다(2026-09-20 발견).
+        #
+        #    전부 걸면 62 × 89 = 5,518 조합이라 호출이 감당이 안 된다. 그래서
+        #    **사전 앞쪽부터** 쓴다 — `jobs.txt`·`diseases.txt` 는 실제 발생
+        #    빈도순으로 적혀 있다(노동부 2024 질병종류별 · 공단 최초요양 승인
+        #    151,753건). 앞쪽이 곧 고객이 많은 갈래이고, 이것이 「상위 분류에서
+        #    하위로 내려가며 조합한다」는 뜻이다.
         added = 0
-        for job in vocab.jobs:
-            for disease in vocab.diseases:
+        for job in vocab.jobs[:CROSS_JOBS]:
+            for disease in vocab.diseases[:CROSS_DISEASES]:
                 if added >= cross_limit:
                     break
                 before = len(plan.exact)

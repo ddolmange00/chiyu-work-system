@@ -247,6 +247,10 @@ def check_console() -> bool:
          ("source", "generated_at", "items")),
         # 2026-09-20 — 「하루 X 원이면 어느 검색어를 켜나」. 지갑마다 소진율과
         # «예산을 넘겨 뺀 줄»이 사유와 함께 와야 한다.
+        # 2026-09-20 — 목록은 산재 무관을 기본으로 숨기고, 몇 줄을 숨겼는지 말해야 한다.
+        ("keywords(관련만)",
+         lambda: console_data.keyword_payload({"view": "all", "limit": "10"}),
+         ("rows", "total", "relevance", "excluded", "source")),
         ("budget-plan",
          lambda: console_data.budget_plan({"daily": "2000", "days": "14"}),
          ("daily", "days", "groups", "totals", "source", "notes")),

@@ -397,6 +397,20 @@ def keyword_payload(params: dict[str, str]) -> dict[str, Any]:
     view = params.get("view", "all")
     df, source = _frame(view)
     df = _with_channel(df)
+
+    # 🔴 산재와 무관한 줄을 기본으로 숨긴다 (2026-09-20).
+    #    엔진은 이미 `제외사유` 에 「산재 연관성 낮음」을 적어 두는데 이 표가 그것을
+    #    보지 않았다. 실측 26,093행 중 **24,277행(93%)**이 그런 줄이고, 점수는
+    #    관련성과 무관하게 매겨지므로 「곽생로산후조리원 62.5점」이 상위를 점령했다.
+    #    지우지는 않는다 — `relevance=all` 로 볼 수 있다(무엇이 왜 빠졌는지 확인용).
+    relevance = str(params.get("relevance") or "relevant").strip().lower()
+    excluded_total = 0
+    if "제외사유" in df:
+        reason = df["제외사유"].fillna("").astype(str).str.strip()
+        excluded_total = int((reason != "").sum())
+        if relevance != "all":
+            df = df[reason == ""]
+
     q = params.get("q", "").strip().lower()
     if q:
         searchable = [c for c in ("키워드", "매칭질병", "매칭직종", "검색표현",
@@ -435,6 +449,10 @@ def keyword_payload(params: dict[str, str]) -> dict[str, Any]:
     return {
         "rows": rows,
         "total": total,
+        # 「무엇을 숨겼나」를 화면이 말할 수 있어야 한다 — 안 적으면 사무소는
+        # 수집이 덜 된 것으로 읽는다.
+        "relevance": relevance,
+        "excluded": excluded_total,
         "page": page,
         "limit": limit,
         "pages": max(1, math.ceil(total / limit)),

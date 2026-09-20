@@ -2609,6 +2609,17 @@
 /* 에이전트 탭에서는 떠 있는 막대가 같은 대화를 두 번 보여 준다 — 그 화면에서만 감춘다. */
 .professional-desk:has(.marketing-content-ai) .ai-dock { display: none; }
 
+.professional-desk .keyword-strip-relevance {
+  color: var(--muted);
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 11.5px;
+  display: flex;
+  cursor: pointer;
+}
+.professional-desk .keyword-strip-relevance input { margin: 0; }
+
 /* ── 예산으로 키워드 고르기 (2026-09-20) ─────────────────────────────
    매체 사이 배분(`.mk-dash` 의 BudgetPlanner)과 다른 화면이다 — 이쪽은
    검색어 사이에 하루 예산을 나눈다. 계산은 엔진이 하고 여기서는 읽는 순서만 만든다. */
