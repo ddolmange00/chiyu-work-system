@@ -179,6 +179,41 @@ def check_links() -> bool:
     return True
 
 
+def check_channel_route() -> bool:
+    """채널 배정 — 「진입가를 모른다」를 「판정 못 한다」로 끝내지 않는가.
+
+    🔴 2026-09-20. 이 가지가 없어 예산 계획이 고른 206개 중 158개(77%)가
+       상세에서 「판단 보류」로 떴다. 화면 둘이 같은 검색어를 다르게 말했다.
+       네이버는 검색량이 가려진 말의 진입가를 주지 않는데 그 구간이 롱테일
+       독점 구간이다 — 광고주가 붙어 있으면(자리 ≥ 1) 최저가로 켜 보는 자리다.
+    """
+    say("[0/3] 채널 배정 계약 확인  (진입가 미상 + 광고자리)")
+    import pandas as pd
+
+    from chiyu import channel
+
+    rows = pd.DataFrame([
+        {"키워드": "배관공산재", "최소노출입찰가": None, "블로그문서수": None,
+         "노출광고수": 3, "검색의도": "2_실행(신청·보상)"},
+        {"키워드": "아무도안사는말", "최소노출입찰가": None, "블로그문서수": None,
+         "노출광고수": 0, "검색의도": "4_기타"},
+    ])
+    routed = channel.route(rows, bid_cap=3_000)
+    got = list(routed["채널"])
+    if got[0] != channel.AD:
+        say(f"      실패 — 진입가 미상인데 광고 자리 3개인 줄이 «{got[0]}» 로 갔습니다")
+        return False
+    if got[1] != channel.UNKNOWN:
+        say(f"      실패 — 광고주도 없는 줄이 «{got[1]}» 로 갔습니다(판정불가여야 합니다)")
+        return False
+    why = str(routed["채널사유"].iloc[0])
+    if "미상" not in why or "자리" not in why:
+        say(f"      실패 — 사유에 «왜 광고인지»가 없습니다: {why}")
+        return False
+    say(f"      OK — 진입가 미상+자리 3개 → 광고 / 자리 0개 → 판정불가")
+    return True
+
+
 def check_console() -> bool:
     """화면이 부르는 읽기 엔드포인트가 계약대로 나오는가.
 
@@ -191,6 +226,8 @@ def check_console() -> bool:
        둘 다 읽기 전용이고 광고를 바꾸지 않는다.
     """
     ok = check_freshness()
+    say("")
+    ok = check_channel_route() and ok
     say("")
     ok = check_links() and ok
     say("")
