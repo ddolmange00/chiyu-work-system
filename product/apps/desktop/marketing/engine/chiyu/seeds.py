@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Sequence
 
 from .config import DATA_DIR
 
@@ -57,6 +58,8 @@ class Vocabulary:
     patterns: list[str] = field(default_factory=list)
     base: list[str] = field(default_factory=list)
     stopwords: list[str] = field(default_factory=list)
+    # 산재 밖 노무 업무(괴롭힘·임금체불·해고…). 산재 말이 함께 있을 때만 남긴다.
+    other_work: list[str] = field(default_factory=list)
     # 생활어 -> 정식 상병명 ("어깨 힘줄" -> "회전근개파열")
     symptoms: dict[str, str] = field(default_factory=dict)
 
@@ -69,6 +72,7 @@ class Vocabulary:
             patterns=read_list(d / "patterns.txt"),
             base=read_list(d / "base.txt"),
             stopwords=read_list(d / "stopwords.txt"),
+            other_work=read_list(d / "other_work.txt"),
             symptoms=read_mapping(d / "symptoms.txt"),
         )
         if not (vocab.diseases or vocab.jobs or vocab.base):
@@ -134,12 +138,39 @@ CROSS_JOBS = 18
 CROSS_DISEASES = 28
 
 
+ACCOUNT_FILE = "성과_추세.json"
+
+
+def account_keywords(out_dir: Path) -> list[str]:
+    """광고 계정에 실제로 걸려 있는 검색어(성과 수집 파일). 없거나 데모면 빈 목록.
+
+    🔴 왜 (2026-09-28). 계정에서 클릭을 모으는 말 가운데 수집 표에 **아예 없는** 것이
+       있었다 — 「인공관절산재」(90일 34클릭)·「난청보상」·「산재장해급여」. 씨앗이 거기까지
+       뻗지 못했기 때문이다. 그러면 등록 화면은 그 말을 「기준 밖(수집 표에 없음)」으로만
+       말할 수 있다. 사무소가 이미 돈을 걸고 있는 말은 **직접 물어서** 표에 넣는다.
+       클릭이 난 말은 연관어 발굴(broad)까지 한다 — 그 주변에 비슷한 말이 있다.
+    """
+    import json
+
+    try:
+        data = json.loads((Path(out_dir) / ACCOUNT_FILE).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — 성과를 아직 안 받았으면 씨앗을 더하지 않는다
+        return []
+    if data.get("데모"):
+        return []
+    rows = data.get("검색어") or []
+    clicked = [str(r.get("키워드") or "").strip() for r in rows if int(r.get("클릭수") or 0) > 0]
+    rest = [str(r.get("키워드") or "").strip() for r in rows if int(r.get("클릭수") or 0) <= 0]
+    return [k for k in dict.fromkeys(clicked + rest) if k]
+
+
 def generate_seeds(
     vocab: Vocabulary,
     # 🔴 기본을 켠다(2026-09-20). 「직종 × 질병」이 이 사무소의 전략인데 꺼져
     #    있어 한 번도 돌지 않았다. 상한은 아래 CROSS_* 로 좁힌다.
     include_cross: bool = True,
     cross_limit: int = 400,
+    account: Sequence[tuple[str, bool]] | None = None,
 ) -> SeedPlan:
     """시드 키워드 목록 생성 (broad / exact 두 갈래)."""
     plan = SeedPlan()
@@ -200,6 +231,16 @@ def generate_seeds(
     # ── 3) 제도·절차·지역 키워드 ─────────────────────────────────────────
     for keyword in vocab.base:
         add(keyword)
+
+    # ── 3-1) 광고 계정의 검색어 (2026-09-28) ─────────────────────────────
+    # (검색어, 클릭이 났나). 클릭이 난 말은 연관어 발굴(broad) — 응답에 자기 자신도 온다.
+    # 나머지는 직접 조회(exact). ⚠️ 두 갈래가 중복 제거 목록(`seen`)을 함께 쓰므로 한 말은
+    # 한 갈래에만 들어간다 — exact 를 먼저 넣으면 broad 가 조용히 빠진다.
+    for keyword, clicked in account or []:
+        if clicked:
+            add(keyword)
+        else:
+            add_exact(keyword)
 
     # ── 4) exact 시드 — 롱테일 조합의 검색량 확인 ────────────────────────
     # 실측 반환량(시드 5개 기준):

@@ -108,6 +108,27 @@ def _ensure_env() -> None:
         pass
 
 
+def limits_confirmed() -> str | None:
+    """사무소가 앱에서 광고 한도를 **직접 정해 저장한 시각**. 안 정했으면 None.
+
+    🔴 왜 (2026-09-28, 대표님 지시 — "한도는 사용자가 앱에서 넣게").
+       기본값(하루 1만·클릭 3천·월 40만)은 코드가 정한 숫자다. 사무소가 그 숫자를
+       본 적도 없는데 그 한도로 돈이 나가면 안 된다. 앱의 「② 한도」에서 저장하면
+       금고가 시각을 남기고, 엔진은 `CHIYU_AD_LIMITS_CONFIRMED` 로 받는다.
+    """
+    _ensure_env()
+    return os.getenv("CHIYU_AD_LIMITS_CONFIRMED", "").strip() or None
+
+
+def require_limits() -> None:
+    """한도를 정하기 전에는 **등록·그룹 생성·예산 변경을 전부 막는다.** 모든 쓰기 경로가 부른다."""
+    if not limits_confirmed():
+        raise GuardFailed(
+            "광고 한도를 아직 정하지 않았습니다. 「검색광고 → 새로 등록하기 → ② 한도」에서 "
+            "하루 최대·클릭 한 번 최대·한 달 최대를 직접 넣고 저장해 주세요. "
+            "한도를 정하기 전에는 아무것도 등록하거나 만들지 않습니다.")
+
+
 def bid_ceiling() -> int:
     """입찰가 절대 상한. `.env` 의 `CHIYU_MAX_BID` 로 **올릴 수 있다.**
 
@@ -136,7 +157,9 @@ def bid_ceiling() -> int:
         return DEFAULT_MAX_BID
     # 음수·0 은 무시한다. "0 이면 무제한" 같은 해석은 두지 않는다.
     return v if v > 0 else DEFAULT_MAX_BID
-MAX_DAILY_BUDGET = 10_000  # 대상 광고그룹의 일예산이 이보다 크면 거부
+# 옛 CLI(`wallet.py`)가 쓰는 기본값. 화면·일괄 등록의 실제 상한은 설정의 「하루 최대」
+# (`adaccount.daily_ceiling()` — `CHIYU_MAX_DAILY_BUDGET`)이고 기본값이 이 값과 같다.
+MAX_DAILY_BUDGET = 10_000
 # 기본값이다. 실제 상한은 `month_ceiling()` 이 정한다 (위 주석 참조).
 # 입찰 기준. 무엇을 입찰가로 걸 것인가 — 사무소가 화면에서 고른다(2026-09-12).
 #
@@ -379,9 +402,15 @@ def diagnose(client, allow_account: str | None = None) -> dict:
     for cp in campaigns:
         names.append(str(cp.get("name") or ""))
         types.append(str(cp.get("campaignTp") or ""))
-        for ag in client.adgroups(cp.get("nccCampaignId")) or []:
-            for k in client.adgroup_keywords(ag.get("nccAdgroupId")) or []:
-                kws.append(str(k.get("keyword") or ""))
+    # 확인해 둔 번호와 같으면 판정은 번호로 끝난다 — «산재 계정처럼 보이나»(모든 검색어 읽기)는 번호가 없거나
+    # 다를 때만 필요하다. 전에는 매번 전 계정 검색어를 0.6초 간격으로 읽어 첫 화면이 느렸다(2026-09-28).
+    if not (expected and expected == actual and not allow_account):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            ags = [ag for part in pool.map(lambda cp: client.adgroups(cp.get("nccCampaignId")) or [], campaigns)
+                   for ag in part]
+            for part in pool.map(lambda ag: client.adgroup_keywords(ag.get("nccAdgroupId")) or [], ags):
+                kws.extend(str(k.get("keyword") or "") for k in part)
 
     looks_chiyu, 산재수 = _looks_chiyu(names, kws)
 
@@ -403,12 +432,17 @@ def diagnose(client, allow_account: str | None = None) -> dict:
 
     if expected:
         ok = actual == expected
-        why = ("CHIYU_AD_CUSTOMER_ID 와 일치합니다." if ok else
-               f"CHIYU_AD_CUSTOMER_ID={expected} 인데 실제 키는 {actual} 입니다.")
+        why = ("사무소 광고계정으로 확인된 계정입니다." if ok else
+               f"확인해 둔 사무소 계정은 {expected} 인데 지금 연결된 키는 {actual} 계정입니다. "
+               "키를 잘못 넣었거나 다른 계정 키입니다 — 「API 설정」에서 키를 확인하세요.")
     else:
         ok = False
-        why = ("CHIYU_AD_CUSTOMER_ID 가 .env 에 없습니다. "
-               "어느 계정이 맞는지 확정할 수 없으므로 등록을 거부합니다."
+        # 🔴 문구는 **사무소가 누를 자리**를 말한다 (2026-09-28). 전에는 «.env 에 없습니다»
+        #    였는데, 앱을 쓰는 사무소에는 .env 가 없다 — 대표님이 그 문장을 보고 막혔다.
+        why = (f"사무소 광고계정 확인이 아직 안 됐습니다. 「검색광고」 탭의 「계정 확인」에서 "
+               f"「이 계정이 사무소 계정이 맞습니다」를 누르거나, 「API 설정 → 집행 안전 확인 → "
+               f"치유 광고계정 확인 ID」에 {actual or '연결된 계정 번호'} 를 넣어 주세요. "
+               "확인 전에는 어느 계정에 돈이 나가는지 확정할 수 없어 등록을 막습니다."
                + ("" if looks_chiyu else
                   f" 게다가 기존 키워드 {len(kws)}개 중 산재 관련은 {산재수}개뿐입니다"
                   + (f"(캠페인: {', '.join(names[:3])}) " if names else " ")
@@ -435,6 +469,8 @@ def pick_adgroup(client, adgroup_id: str | None = None) -> dict:
     광고그룹 생성까지 자동화하면 실수했을 때 되돌릴 것이 늘어난다.
     없으면 사무소가 광고관리자에서 직접 만들도록 안내한다.
     """
+    from . import adaccount
+
     skipped_tp: list[str] = []
     쓸만: list[dict] = []
     for cp in client.campaigns():
@@ -445,24 +481,17 @@ def pick_adgroup(client, adgroup_id: str | None = None) -> dict:
         for ag in client.adgroups(cp.get("nccCampaignId")) or []:
             if adgroup_id and ag.get("nccAdgroupId") != adgroup_id:
                 continue
-            # 🔴 CRIT-4 (2026-08-22). `useDailyBudget: false` 이거나 `dailyBudget`
-            #    이 없으면 네이버 API 에서는 **일예산 무제한**을 뜻한다. 그런데
-            #    `int(... or 0)` 로 0 취급하면 `0 > MAX_DAILY_BUDGET` 은 False라
-            #    가장 위험한(무제한) 광고그룹이 가장 깨끗하게 통과해 버린다.
-            #    ALLOWED_CAMPAIGN_TP(64행)와 같은 이유다 — **"모르면/없으면 거부"**.
-            #    명시적으로 예산이 켜져 있고 그 값이 상한 이내일 때만 통과시킨다.
-            use_budget = bool(ag.get("useDailyBudget"))
-            budget = int(ag.get("dailyBudget") or 0)
-            if not use_budget or budget <= 0:
-                raise GuardFailed(
-                    f"광고그룹 '{ag.get('name')}' 은 일예산이 꺼져 있거나(무제한) "
-                    "설정돼 있지 않습니다. 무제한 예산은 이 도구가 다루지 않습니다. "
-                    "광고관리자에서 일예산을 직접 켜고 상한 이내로 설정하세요.")
-            if budget > MAX_DAILY_BUDGET:
-                raise GuardFailed(
-                    f"광고그룹 '{ag.get('name')}' 의 일예산이 {budget:,}원으로 "
-                    f"상한 {MAX_DAILY_BUDGET:,}원을 넘습니다. "
-                    "남의 설정을 이 도구가 바꾸지 않습니다. 광고관리자에서 직접 낮추세요.")
+            # 🔴 CRIT-4 (2026-08-22). 하루 예산이 없으면 네이버에서는 **무제한**이다.
+            #    `int(... or 0)` 로 0 취급하면 가장 위험한(무제한) 그룹이 가장 깨끗하게
+            #    통과한다 — **"모르면/없으면 거부"**.
+            # 🔴 2026-09-28. 예산은 세 겹이다(그룹 · 공유 예산 · 캠페인). 그룹 칸만 보면
+            #    캠페인에 예산을 걸어 둔 그룹도 «무제한»으로 막았다. `adaccount` 가 셋을
+            #    다 보고 가장 작은 값을 쓴다. 상한도 상수(10,000원)가 아니라 설정의 「하루 최대」다.
+            예산 = adaccount.effective_budget(cp, ag)
+            막힘 = adaccount._blocked(cp, ag, 예산)
+            if 막힘:
+                raise GuardFailed(f"광고그룹 '{ag.get('name')}' — {막힘}")
+            budget = int(예산["amount"])
             쓸만.append({"campaign": cp, "adgroup": ag,
                           "id": ag.get("nccAdgroupId"), "name": ag.get("name"),
                           "daily_budget": budget,
@@ -495,21 +524,19 @@ def list_adgroups(client) -> list[dict]:
     `pick_adgroup()` 과 **같은 관문**을 지난 것만 나온다 — 화면에는 보이는데
     누르면 거부당하는 일이 없어야 한다.
     """
+    from . import adaccount
+
     out = []
     for cp in client.campaigns():
         if str(cp.get("campaignTp") or "") not in ALLOWED_CAMPAIGN_TP:
             continue
         for ag in client.adgroups(cp.get("nccCampaignId")) or []:
-            use_budget = bool(ag.get("useDailyBudget"))
-            budget = int(ag.get("dailyBudget") or 0)
-            막힘 = ""
-            if not use_budget or budget <= 0:
-                막힘 = "일예산이 꺼져 있거나(무제한) 설정돼 있지 않습니다"
-            elif budget > MAX_DAILY_BUDGET:
-                막힘 = f"일예산 {budget:,}원이 상한 {MAX_DAILY_BUDGET:,}원을 넘습니다"
+            예산 = adaccount.effective_budget(cp, ag)
+            막힘 = adaccount._blocked(cp, ag, 예산)
             out.append({
                 "id": ag.get("nccAdgroupId"), "name": ag.get("name"),
-                "campaign": cp.get("name"), "daily_budget": budget,
+                "campaign": cp.get("name"), "daily_budget": 예산["amount"] or 0,
+                "budget_text": 예산["text"],
                 "status": ag.get("status"),
                 "pc_weight": ag.get("pcNetworkBidWeight"),
                 "mobile_weight": ag.get("mobileNetworkBidWeight"),
@@ -639,6 +666,7 @@ def push(client, adgroup_id: str, plan_result: dict, *,
     if diag is None or not diag.get("통과"):
         raise GuardFailed(
             "계정 진단을 통과하지 못했습니다. " + (diag or {}).get("사유", "진단 결과가 없습니다."))
+    require_limits()
 
     rows = plan_result.get("rows") or []
     if not rows:
@@ -770,6 +798,161 @@ def push(client, adgroup_id: str, plan_result: dict, *,
         "상태": "전부 일시중지 상태입니다. 광고관리자에서 확인 후 직접 켜세요.",
         "로그": str(LOG),
         "기록": record,
+    }
+
+
+# ── 4-2) 일괄 등록 — 개수 상한 없이, 하루 예산으로 돈을 막는다 ─────────────
+# 네이버 `POST /ncc/keywords` 는 한 번에 100개까지 받는다(API 문서 «The maximum number
+# of requests is 100»). 그보다 많으면 나눠 보낸다.
+BULK_CHUNK = 100
+
+
+def push_bulk(client, adgroup_id: str, items: list[dict], *, confirm: bool = False,
+              diag: dict | None = None, start_now: bool = False) -> dict:
+    """고른 검색어를 한 광고그룹에 한꺼번에 넣는다.
+
+    ## 🔴 왜 개수 상한(`MAX_KEYWORDS` 20개)을 여기서는 안 쓰나 (2026-09-28, 대표님 지시)
+
+    > "어차피 한도 정해두면 되니까 몇개를 등록해도 상관없지"
+
+    맞다. 키워드는 **눌려야** 돈이 나가고, 네이버는 광고그룹 하루 예산에서 광고를 멈춘다.
+    그래서 돈을 막는 자리는 «몇 개 넣나»가 아니라 **그 그룹의 하루 예산**이다. 대신
+    그 자리를 이 함수가 **직접 다시** 확인한다 — 화면이 본 값을 믿지 않는다.
+
+        ① 계정 진단 통과 · `confirm=True`
+        ② 그룹을 지금 다시 읽는다 — 파워링크 · 하루 예산이 켜져 있고(세 겹 중 최소)
+           설정의 「하루 최대」 이하 · 하루 예산 × 30.4 가 「한 달 최대」 이하
+        ③ 입찰가마다 70원 ≤ 입찰가 ≤ min(「클릭 한 번 최대」, 그룹 하루 예산 ÷ 2)
+        ④ 최종 URL 은 http(s) 이고 **그 그룹의 사이트와 같은 주소**여야 한다 — 다른
+           사이트로 보내면 네이버 검수에서 반려되거나 엉뚱한 곳으로 클릭이 간다
+        ⑤ 그룹에 이미 있는 검색어는 건너뛴다 · 그룹 키워드 수 상한(1,000)을 넘기지 않는다
+        ⑥ 보내기 전에 «의도», 받은 뒤에 «결과»를 로그에 남기고, **다시 조회해서** 확인한다
+
+    `start_now=False`(기본)면 전부 **꺼진 채(일시중지)** 로 들어간다. 켜기는 사람이 고른다.
+    """
+    from . import adaccount, adselect
+
+    if not confirm:
+        return {"실행": False, "사유": "confirm=True 가 아닙니다. 아무것도 등록하지 않았습니다."}
+    if diag is None or not diag.get("통과"):
+        raise GuardFailed("계정 진단을 통과하지 못했습니다. " + (diag or {}).get("사유", "진단 결과가 없습니다."))
+    require_limits()
+    if not items:
+        return {"실행": False, "사유": "등록할 검색어가 없습니다."}
+
+    state = adaccount.group_state(client, adgroup_id)
+    if state["blocked"]:
+        raise GuardFailed(f"광고그룹 「{state['group'].get('name')}」 — {state['blocked']}")
+    하루 = int(state["budget"]["amount"])
+    기간 = adaccount.ad_period()
+    if 기간["budget"] and 하루 * 기간["days"] > 기간["budget"]:
+        raise GuardFailed(f"그룹 하루 예산 {하루:,}원을 {기간['days']}일 내내 쓰면 {하루 * 기간['days']:,}원으로 "
+                          f"기간 총 한도 {기간['budget']:,}원을 넘습니다. 그룹 하루 예산을 낮추세요.")
+    if 하루 * adaccount.MONTH_DAYS > month_ceiling():
+        raise GuardFailed(f"그룹 하루 예산 {하루:,}원을 한 달 내내 쓰면 약 {int(하루 * adaccount.MONTH_DAYS):,}원으로 "
+                          f"설정의 한 달 최대 {month_ceiling():,}원을 넘습니다.")
+    입찰한도 = adselect.BidRule("모바일", "하루진입가", bid_ceiling(), 하루).cap
+    사이트 = adaccount.host_of(state.get("site"))
+
+    body, skipped = [], []
+    seen: set[str] = set()
+    existing = {str(k.get("keyword") or "").replace(" ", "")
+                for k in client.adgroup_keywords(adgroup_id) or []}
+    for x in items:
+        kw = str(x.get("keyword") or "").strip()
+        key = kw.replace(" ", "")
+        if not kw or key in seen:
+            continue
+        seen.add(key)
+        if key in existing:
+            skipped.append({"keyword": kw, "why": "이 광고그룹에 이미 있습니다"})
+            continue
+        try:
+            bid = int(x.get("bid"))
+        except (TypeError, ValueError):
+            raise GuardFailed(f"「{kw}」 입찰가가 숫자가 아닙니다: {x.get('bid')!r}") from None
+        if not (70 <= bid <= 입찰한도) or bid % 10:
+            raise GuardFailed(f"「{kw}」 입찰가 {bid:,}원이 허용 범위(70원~{입찰한도:,}원, 10원 단위)를 "
+                              "벗어납니다. 아무것도 등록하지 않았습니다.")
+        try:
+            링크 = normalize_links(x.get("links"))
+        except ValueError as exc:
+            raise GuardFailed(f"「{kw}」 최종 URL 이 올바르지 않습니다: {exc}") from exc
+        if 링크 and 사이트:
+            다른 = [u for u in link_urls(링크).values() if adaccount.host_of(u) != 사이트]
+            if 다른:
+                raise GuardFailed(f"「{kw}」 최종 URL({다른[0]})이 광고그룹의 사이트({state.get('site')})와 "
+                                  "다른 주소입니다. 네이버는 등록한 사이트 안의 주소만 받습니다 — "
+                                  "「API 설정 → 랜딩 URL」을 그 사이트 주소로 맞춰 주세요.")
+        item = {"nccAdgroupId": adgroup_id, "keyword": kw, "bidAmt": bid,
+                "useGroupBidAmt": False, "userLock": not start_now}
+        if 링크:
+            item["links"] = 링크
+        body.append(item)
+    if not body:
+        return {"실행": False, "사유": "새로 넣을 검색어가 없습니다.", "건너뜀": skipped}
+    if len(existing) + len(body) > adaccount.GROUP_KEYWORD_LIMIT:
+        raise GuardFailed(f"이 그룹에는 이미 {len(existing):,}개가 있어 {len(body):,}개를 더 넣으면 그룹 상한 "
+                          f"{adaccount.GROUP_KEYWORD_LIMIT:,}개를 넘습니다. 새 광고그룹을 만들어 나눠 넣으세요.")
+
+    op_id = str(uuid.uuid4())
+    _append_log({
+        "시각": datetime.now().isoformat(timespec="seconds"), "종류": "의도", "op_id": op_id,
+        "customer_id": diag.get("customer_id"), "명시승인": bool(diag.get("명시승인")),
+        "adgroup": adgroup_id, "등록예정수": len(body), "경로": "일괄",
+        "하루예산": 하루, "입찰한도": 입찰한도, "바로켜기": bool(start_now),
+        "키워드": [x["keyword"] for x in body],
+        "최종URL": {x["keyword"]: link_urls(x.get("links")) for x in body if x.get("links")},
+    })
+
+    created: list[dict] = []
+    failed: list[dict] = []
+    for i in range(0, len(body), BULK_CHUNK):
+        chunk = body[i:i + BULK_CHUNK]
+        try:
+            created.extend(client._request("POST", "/ncc/keywords",
+                                           params={"nccAdgroupId": adgroup_id}, json_body=chunk) or [])
+        except Exception as exc:                                 # noqa: BLE001 — 앞 묶음은 이미 들어갔다
+            failed.append({"묶음": i // BULK_CHUNK + 1, "키워드": [x["keyword"] for x in chunk],
+                           "사유": f"{type(exc).__name__}: {exc}"[:300]})
+
+    # 응답이 아니라 **조회**로 확인한다 (#020).
+    after = client.adgroup_keywords(adgroup_id) or []
+    by_name = {str(k.get("keyword") or "").replace(" ", ""): k for k in after}
+    kw_log, confirmed = [], 0
+    for x in body:
+        got = by_name.get(x["keyword"].replace(" ", ""))
+        if got and str(got.get("keyword") or "").replace(" ", "") not in existing:
+            confirmed += 1
+        kw_log.append({
+            "키워드": x["keyword"],
+            "nccKeywordId": (got or {}).get("nccKeywordId"),
+            "bidAmt": (got or {}).get("bidAmt", x["bidAmt"]),
+            "userLock": (got or {}).get("userLock", x["userLock"]),
+            **({"최종URL": link_urls(x.get("links"))} if x.get("links") else {}),
+            **({} if got else {"확인": False}),
+        })
+    verified = confirmed == len(body) and not failed
+    _append_log({
+        "시각": datetime.now().isoformat(timespec="seconds"), "종류": "결과", "op_id": op_id,
+        "customer_id": diag.get("customer_id"), "명시승인": bool(diag.get("명시승인")),
+        "adgroup": adgroup_id, "경로": "일괄",
+        "등록수": confirmed, "요청": len(body), "확인": confirmed, "응답건수": len(created),
+        "검증됨": verified, "실패묶음": failed or None,
+        # 원장(`console_data._ad_log_index`)은 확인된 줄만 싣는다 — 못 찾은 줄은 빼고 남긴다.
+        "키워드": [k for k in kw_log if k.get("nccKeywordId")],
+        "미확인": [k["키워드"] for k in kw_log if not k.get("nccKeywordId")] or None,
+    })
+    return {
+        "실행": True, "요청": len(body), "확인수": confirmed, "검증됨": verified,
+        "실패": failed, "건너뜀": skipped, "켜짐": bool(start_now),
+        "그룹": state["group"].get("name"), "하루예산": 하루,
+        "요약": (f"{confirmed:,}개를 「{state['group'].get('name')}」에 넣었습니다"
+                 + (" · 바로 켰습니다" if start_now else " · 꺼진 채로 넣었습니다(아래 목록에서 켜세요)")
+                 + (f" · {len(body) - confirmed:,}개는 다시 읽었을 때 보이지 않습니다" if confirmed < len(body) else "")
+                 + (f" · 건너뜀 {len(skipped):,}개" if skipped else "")
+                 + " — 네이버 검수가 끝나야 노출됩니다"),
+        "로그": str(LOG),
     }
 
 

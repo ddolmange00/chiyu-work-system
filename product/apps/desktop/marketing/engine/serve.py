@@ -95,6 +95,23 @@ TASKS = {
                "file": "기기별_진입가.json",
                "why": "PC 와 모바일은 다른 경매다. 104개 중 63개가 30% 이상 갈린다",
                "minutes": 2},
+    # 🔴 «얼마를 걸면 몇 번 뜨나»를 **미리 한 번에** 받아 두는 창고
+    #    (대표님 지시 2026-09-21). 이것이 차 있어야 「예산으로 고르기」가
+    #    네이버를 부르지 않고 한도 안에서 고를 수 있다. 없으면 그 화면은
+    #    빈 채로 사유만 적는다.
+    "estimate": {"name": "입찰가별 예상 성과",
+                 "cmd": [sys.executable, "collect_estimate.py"],
+                 "file": "예상노출_입찰사다리.json",
+                 "why": "「예산으로 고르기」의 재료. 검색어 1,792개 × 입찰가 10단 × 기기 2종을 "
+                        "미리 받아 둔다 — 화면은 이 창고에서 필터만 한다",
+                 "minutes": 36},
+    # 필터 C 「글 빈자리」의 재료. 발굴은 기회점수 상위 300개만 세므로(DOC_COUNT_LIMIT)
+    # 필터가 보는 말 전부를 따로 센다. 이어받기라 두 번째부터는 새 말만 센다.
+    "blogcount": {"name": "블로그 문서수",
+                  "cmd": [sys.executable, "collect_blogcount.py"],
+                  "file": "블로그문서수.json",
+                  "why": "필터 C 「검색은 되는데 글이 적은 말」의 재료. 필터가 보는 말 전부를 센다",
+                  "minutes": 7},
     "perf": {"name": "광고 성과", "cmd": [sys.executable, "collect_perf.py"],
              # 🔴 여기가 `None` 이었다 (2026-08-28 발견). 그러면 아래 `status()`
              #    가 **키워드 워크북의 시각을 대신 보여준다** — 「광고 성과」 줄에
@@ -210,10 +227,15 @@ _lock = threading.Lock()
 # ⚠️ 캐시하면 안 되는 것: **광고그룹의 기존 키워드 목록.** 그건 등록할 때마다
 #    달라지고, 중복 등록을 막는 근거다. 그래서 그것만 매번 새로 부른다.
 _DIAG_TTL = 180          # 계정 진단 유효 시간(초)
+_ACCT_TTL = 600          # 「검색광고」 첫 화면 캐시(초) — 앱의 쓰기는 invalidate_ad_cache() 로 바로 버린다
 _diag_cache: dict = {}   # {키: (시각, 결과)}
 _pool_cache: dict = {}   # {(파일, mtime, cap): (rows_pool, sheets)}
 _struct_cache: dict = {}  # {customer_id: (시각, 엔티티 목록)} — 내리기 이름 대조용
 _cache_lock = threading.Lock()
+
+
+_dash_cache: dict = {}   # {(customer_id, 기간일수): (시각, 성과 한눈에)} — 「성과 한눈에」 탭
+_acct_cache: dict = {}   # {customer_id: (시각, 계정 한눈에 보기)} — 「검색광고」 탭 첫 화면
 
 
 def invalidate_ad_cache() -> None:
@@ -221,6 +243,29 @@ def invalidate_ad_cache() -> None:
     with _cache_lock:
         _diag_cache.clear()
         _struct_cache.clear()
+        _acct_cache.clear()
+        _dash_cache.clear()
+
+
+def _account_cached(client, fresh: bool = False) -> dict:
+    """`adaccount.overview` 의 캐시판. 그룹마다 키워드·소재를 읽어 몇 초 걸린다.
+
+    쓰기(등록·그룹 만들기·예산)가 나가면 `invalidate_ad_cache()` 가 버린다.
+    화면의 「다시 읽기」는 `fresh=True` 로 캐시를 건너뛴다.
+    """
+    from chiyu import adaccount
+
+    키 = str(getattr(client.settings, "customer_id", ""))
+    now = time.monotonic()
+    if not fresh:
+        with _cache_lock:
+            got = _acct_cache.get(키)
+            if got and now - got[0] < _ACCT_TTL:
+                return got[1]
+    result = adaccount.overview(client)
+    with _cache_lock:
+        _acct_cache[키] = (now, result)
+    return result
 
 
 def _structure_cached(client):
@@ -316,6 +361,8 @@ def warm_ad_cache() -> None:
         from chiyu.config import Settings
         _client = NaverAdsClient(Settings.load())
         _diagnose_cached(_client, None)
+        # 「검색광고」 첫 화면(계정 한눈에)도 데운다 — 앱을 켜고 들어가면 바로 뜨게(2026-09-28).
+        _account_cached(_client)
         # 「내리기」 미리보기가 쓰는 이름 대조표도 함께 데운다 — 첫 클릭이
         # 8.5초였다(2026-08-30 실측). 사무소가 느리다고 느끼는 건 그 한 번이다.
         _structure_cached(_client)
@@ -1417,6 +1464,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(status())
         elif path == "/api/ads/groups":
             self._json(self._adgroups())
+        elif path == "/api/ads/account":
+            self._json(self._ad_account("fresh=1" in (self.path.split("?", 1) + [""])[1]))
         else:
             self._json({"error": "없는 경로"}, 404)
 
@@ -1620,6 +1669,12 @@ class Handler(BaseHTTPRequestHandler):
 
             # 🔴 상한은 **네트워크보다 먼저** 본다. 요청 바디가 스스로 한도를
             #    푸는 것을 막는 자리(CRIT-3)이고, 막을 것이면 호출도 하지 않는다.
+            #    사무소가 한도를 아직 정하지 않았으면 그 상한 자체가 코드 기본값이다 — 막는다.
+            try:
+                adpush.require_limits()
+            except adpush.GuardFailed as exc:
+                self._json({"error": str(exc)}, 400)
+                return
             상한 = adpush.bid_ceiling()
             넘음 = [f"{k} {v:,}원" for k, v in 원하는.items() if v > 상한]
             if 넘음:
@@ -1719,6 +1774,46 @@ class Handler(BaseHTTPRequestHandler):
                 "로그": str(bidfloor.LOG),
             })
 
+        elif path in ("/api/ads/bulk/plan", "/api/ads/bulk/push"):
+            # ── 일괄 등록 (2026-09-28) ── 관문은 `/api/ads/push` 와 같다: confirm 명시 ·
+            #    계정 진단 · 금액 상한은 모듈이 다시 검사 · 실행 뒤 재조회.
+            bpush = path.endswith("push")
+            if bpush and not body.get("confirm"):
+                self._json({"error": "confirm 필드가 없습니다. 실제로 등록하려면 "
+                                     "요청 바디에 confirm: true 를 넣어 다시 요청하세요."}, 400)
+                return
+            self._json(self._ads_bulk(body, push=bpush))
+
+        elif path in ("/api/ads/group/create", "/api/ads/group/budget"):
+            if not body.get("confirm"):
+                self._json({"error": "confirm 필드가 없습니다. 확인을 누른 뒤에만 계정을 바꿉니다."}, 400)
+                return
+            self._json(self._ads_group(body, create=path.endswith("create")))
+
+        elif path in ("/api/ads/campaign/create", "/api/ads/campaign/budget", "/api/ads/campaign/delete",
+                      "/api/ads/campaign/toggle", "/api/ads/group/toggle", "/api/ads/group/ads",
+                      "/api/ads/channel/create"):
+            # 캠페인 만들기·하루 예산·지우기, 광고 문구 쓰기·켜기·끄기·지우기 — 전부 확인창 뒤에만.
+            if not body.get("confirm"):
+                self._json({"error": "confirm 필드가 없습니다. 확인을 누른 뒤에만 바꿉니다."}, 400)
+                return
+            self._json(self._ads_campaign(body, path))
+
+        elif path == "/api/ads/group/keywords":
+            # 그룹 안 검색어 끄기·켜기·입찰가·지우기(등록 해제). ID 로, 그 그룹 안에서만.
+            if not body.get("confirm"):
+                self._json({"error": "confirm 필드가 없습니다. 확인을 누른 뒤에만 바꿉니다."}, 400)
+                return
+            self._json(self._ad_group_keyword_action(body))
+
+        elif path in ("/api/ads/remove/plan", "/api/ads/remove", "/api/ads/group/delete"):
+            # ── 지우기 (2026-09-28 대표님 지시 «지우는 기능도 만들자») ── 되돌릴 수 없다.
+            #    confirm 명시 · 계정 진단 · 이름은 서버가 계정에서 다시 찾는다(화면이 보낸 ID 를 믿지 않는다).
+            if path != "/api/ads/remove/plan" and not body.get("confirm"):
+                self._json({"error": "confirm 필드가 없습니다. 확인을 누른 뒤에만 지웁니다."}, 400)
+                return
+            self._json(self._ads_delete(body, path))
+
         elif path in ("/api/ads/plan", "/api/ads/push"):
             push = path == "/api/ads/push"
             # 🔴 CRIT-2 (2026-08-22). `/api/ads/push` 가 `confirm=True` 를
@@ -1772,6 +1867,377 @@ class Handler(BaseHTTPRequestHandler):
             return {"groups": adpush.list_adgroups(client)}
         except Exception as exc:                        # noqa: BLE001
             return {"error": f"{type(exc).__name__}: {exc}", "groups": []}
+
+    # ── 광고 계정 한눈에 보기 · 일괄 등록 · 광고그룹 (2026-09-28) ──────────
+    def _ad_client(self):
+        sys.path.insert(0, str(ROOT))
+        from chiyu.api import NaverAdsClient
+        from chiyu.config import Settings
+        return NaverAdsClient(Settings.load())
+
+    @staticmethod
+    def _diag_brief(diag: dict) -> dict:
+        return {k: diag.get(k) for k in ("customer_id", "expected", "통과", "사유", "캠페인",
+                                         "기존키워드수", "산재계정처럼보임")}
+
+    def _ad_dashboard(self, days: int = 7, fresh: bool = False) -> dict:
+        """「성과 한눈에」 — 캠페인·광고그룹·광고 문구·검색어 기간 성과 + 일별 추세. 읽기다. 10분 기억."""
+        sys.path.insert(0, str(ROOT))
+        from chiyu import addash
+
+        try:
+            client = self._ad_client()
+        except Exception as exc:                        # noqa: BLE001
+            return {"error": f"검색광고 키를 읽지 못했습니다 — 「API 설정」을 확인하세요. ({exc})"}
+        키 = (str(getattr(client.settings, "customer_id", "")), int(days))
+        now = time.monotonic()
+        if not fresh:
+            with _cache_lock:
+                got = _dash_cache.get(키)
+                if got and now - got[0] < _ACCT_TTL:
+                    return {**got[1], "cached": True}
+        try:
+            result = addash.dashboard(client, int(days))
+        except Exception as exc:                        # noqa: BLE001
+            return {"error": f"성과를 읽지 못했습니다 — {type(exc).__name__}: {exc}"}
+        result["collected_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        with _cache_lock:
+            _dash_cache[키] = (now, result)
+        return result
+
+    def _ad_account(self, fresh: bool = False) -> dict:
+        """「검색광고」 탭 첫 화면 — 어느 계정인가 · 확인됐나 · 그룹마다 하루 예산·키워드·소재.
+
+        실패도 200 으로 돌려준다(읽기다). 화면은 `error` 를 보고 무엇이 막혔는지 적는다.
+        """
+        try:
+            client = self._ad_client()
+        except Exception as exc:                        # noqa: BLE001
+            return {"connected": False,
+                    "error": f"검색광고 키를 읽지 못했습니다 — 「API 설정」에서 네이버 검색광고 키를 넣어 주세요. ({exc})"}
+        try:
+            diag = _diagnose_cached(client, None)
+        except Exception as exc:                        # noqa: BLE001 — 네이버 본문을 그대로 올린다
+            return {"connected": False,
+                    "error": f"네이버 광고 계정에 닿지 못했습니다 — {type(exc).__name__}: {exc}"}
+        try:
+            acct = _account_cached(client, fresh)
+        except Exception as exc:                        # noqa: BLE001
+            return {"connected": True, "diag": self._diag_brief(diag),
+                    "error": f"광고그룹을 읽지 못했습니다 — {type(exc).__name__}: {exc}"}
+        return {"connected": True, "diag": self._diag_brief(diag), **acct}
+
+    def _ads_bulk(self, body: dict, *, push: bool) -> dict:
+        """고른 검색어 여럿 → 한 광고그룹. **입찰가는 서버가 `adselect` 로 다시 정한다.**
+
+        화면은 검색어 이름 · 광고그룹 · 검색어별 최종 URL 만 보낸다. 입찰가를 보내도 쓰지
+        않는다 — 화면에 보인 값과 같은 함수로 다시 계산하고, 금액 상한은 `push_bulk` 가
+        한 번 더 검사한다.
+        """
+        sys.path.insert(0, str(ROOT))
+        import console_data
+        from chiyu import adaccount, adpush, adselect
+
+        picked = [str(k).strip() for k in (body.get("keywords") or []) if str(k).strip()]
+        if not picked:
+            return {"error": "고른 검색어가 없습니다."}
+        gid = str(body.get("adgroup") or "").strip()
+        if not gid:
+            return {"error": "넣을 광고그룹을 먼저 고르세요."}
+        links_by = body.get("links") or {}
+        if not isinstance(links_by, dict):
+            return {"error": "links 는 {검색어: 주소} 모양이어야 합니다."}
+        start_now = bool(body.get("start_now"))
+
+        try:
+            client = self._ad_client()
+        except Exception as exc:                        # noqa: BLE001 — 아직 아무것도 안 보냈다
+            return {"error": f"검색광고 키를 읽지 못했습니다 — 「API 설정」을 확인하세요. ({exc})"}
+        diag = _diagnose_cached(client, None)
+        try:
+            state = adaccount.group_state(client, gid)
+        except adpush.GuardFailed as exc:
+            return {"diag": self._diag_brief(diag), "error": str(exc)}
+        # 계정 전체에 이미 있는 이름 — 다른 그룹에 같은 말을 또 넣으면 자기끼리 경쟁한다.
+        try:
+            registered = {str(e.keyword).strip() for e in _structure_cached(client)}
+        except Exception:                               # noqa: BLE001 — 없으면 원장만 본다
+            registered = None
+        picks = console_data.ad_picks({"device": str(body.get("device") or "모바일"),
+                                       "daily": str(state["budget"]["amount"] or "")},
+                                      registered=registered)
+        chosen, skipped = adselect.pick(picks, picked)
+        site = adaccount.host_of(state.get("site"))
+        items, rows = [], []
+        for r in chosen:
+            url = str(links_by.get(r["keyword"]) or "").strip()
+            items.append({"keyword": r["keyword"], "bid": r["bid"],
+                          "links": {"pc": url, "mobile": url} if url else None})
+            rows.append({**r, "url": url or None,
+                         "url_ok": (not url) or not site or adaccount.host_of(url) == site})
+        preview = {
+            "diag": self._diag_brief(diag),
+            "group": {"id": gid, "name": state["group"].get("name"),
+                      "budget": state["budget"], "blocked": state["blocked"], "site": state.get("site")},
+            "rows": rows, "skipped": skipped, "n": len(items),
+            "bid_rule": picks["bid_rule"], "start_now": start_now,
+            "bids": {"min": min((r["bid"] for r in rows), default=None),
+                     "max": max((r["bid"] for r in rows), default=None)},
+        }
+        if not push:
+            return preview
+        try:
+            out = adpush.push_bulk(client, gid, items, confirm=True, diag=diag, start_now=start_now)
+        except adpush.GuardFailed as exc:
+            return {**preview, "error": str(exc)}
+        finally:
+            invalidate_ad_cache()
+        return {**preview, "result": out}
+
+    def _ads_group(self, body: dict, *, create: bool) -> dict:
+        """광고그룹 만들기 · 하루 예산 켜기. 금액 상한은 `adaccount` 가 다시 검사한다."""
+        sys.path.insert(0, str(ROOT))
+        from chiyu import adaccount, adpush
+
+        try:
+            client = self._ad_client()
+        except Exception as exc:                        # noqa: BLE001 — 아직 아무것도 안 보냈다
+            return {"error": f"검색광고 키를 읽지 못했습니다 — 「API 설정」을 확인하세요. ({exc})"}
+        diag = _diagnose_cached(client, None)
+        try:
+            if create:
+                return adaccount.create_group(
+                    client, name=body.get("name"), daily=body.get("daily"),
+                    campaign_id=str(body.get("campaign") or "").strip() or None,
+                    campaign_name=body.get("campaign_name"),
+                    copy_from=str(body.get("copy_from") or "").strip() or None,
+                    channel_id=str(body.get("channel") or "").strip() or None,
+                    ads=list(body.get("ads") or []) or None,
+                    confirm=True, diag=diag)
+            return adaccount.set_budget(client, str(body.get("adgroup") or "").strip(),
+                                        body.get("daily"), confirm=True, diag=diag)
+        except adpush.GuardFailed as exc:
+            return {"error": str(exc)}
+        finally:
+            invalidate_ad_cache()
+
+    def _ad_group_keywords(self, adgroup_id: str, refresh_page1: bool = False) -> dict:
+        """그룹 안 검색어 전부 — 지금 상태(네이버) · 성과(수집) · 선별 판단(adselect) · 앱 등록 기록.
+
+        읽기다. 네이버 호출은 그룹 하나를 다시 읽는 두세 번이다.
+        """
+        sys.path.insert(0, str(ROOT))
+        import console_data
+        from chiyu import adaccount, adadvice, adpush
+
+        if not adgroup_id:
+            return {"error": "광고그룹을 고르세요."}
+        try:
+            client = self._ad_client()
+            state = adaccount.group_state(client, adgroup_id)
+            live = client.adgroup_keywords(adgroup_id) or []
+        except adpush.GuardFailed as exc:
+            return {"error": str(exc)}
+        except Exception as exc:                        # noqa: BLE001 — 네이버 본문을 그대로 올린다
+            return {"error": f"광고그룹을 읽지 못했습니다 — {type(exc).__name__}: {exc}"}
+        group = state["group"]
+        rows = [adaccount.keyword_view(k, group) for k in live]
+
+        perf = console_data.performance_payload()
+        by_perf = {str(r.get("키워드") or "").strip(): r for r in (perf.get("keywords") or [])
+                   if str(r.get("광고그룹") or "") == str(group.get("name") or "")}
+        picks = console_data.ad_picks({"device": "모바일", "daily": str(state["budget"]["amount"] or "")},
+                                      registered=set())
+        by_pick = {r["keyword"].replace(" ", ""): r for r in picks["rows"]}
+        by_out = {r["keyword"].replace(" ", ""): r for r in picks["excluded"]}
+        gate_name = {g["id"]: g["name"] for g in picks["gates"]}
+        index, _meta = console_data._ad_log_index()
+        # 관문 ①(산재 관련)에서 빠진 말은 후보 목록에 싣지 않으므로(수가 많다) 워크북에서 사유를 직접 읽는다.
+        wb, _src = console_data._frame("all")
+        from chiyu import scoring
+        from chiyu.seeds import Vocabulary
+        vocab = Vocabulary.load()
+        wb_reason = ({str(k).replace(" ", ""): str(r or "").strip()
+                      for k, r in zip(wb["키워드"], wb["제외사유"] if "제외사유" in wb else [""] * len(wb))}
+                     if not wb.empty and "키워드" in wb else {})
+        for row in rows:
+            key = row["keyword"].replace(" ", "")
+            p = by_perf.get(row["keyword"])
+            row["perf"] = ({"imp": p.get("노출수"), "clk": p.get("클릭수"), "cost": p.get("광고비"),
+                            "avg_rank": p.get("평균순위")} if p else None)
+            pick, out = by_pick.get(key), by_out.get(key)
+            if pick:
+                row["verdict"] = {"in": True, "tier": pick["tier"], "tier_name": pick["tier_name"],
+                                  "recommended": pick["recommended"], "volume": pick["volume"],
+                                  "hidden": pick["hidden"], "ads": pick["ads"],
+                                  "suggested": pick["bid"], "why": pick["why"]}
+            elif out:
+                row["verdict"] = {"in": False, "gate": gate_name.get(out["gate"], out["gate"]), "why": out["why"]}
+            else:
+                why = wb_reason.get(key)
+                if why:
+                    row["verdict"] = {"in": False, "gate": "산재 관련", "why": f"수집 단계에서 걸러졌습니다 — {why}"}
+                else:
+                    # 🔴 «수집 표에 없음»은 «아직 조회 안 함»이지 «산재와 무관»이 아니다(2026-09-28 — 90일 34클릭·
+                    #    평균 1.9위인 「인공관절산재」가 «지워도 됨»으로 나왔다). 지금 규칙으로 산재 관련 판정만 돌린다.
+                    judged = scoring.classify(row["keyword"], vocab)
+                    row["verdict"] = ({"in": False, "pending": True, "gate": "수집 대기",
+                                       "why": "산재 관련 판정은 통과했습니다 — 아직 수집 표에 없어 검색량·광고주 수는 "
+                                              "다음 키워드 수집 때 받습니다(광고 계정 검색어로 직접 조회)"}
+                                      if judged.relevant else
+                                      {"in": False, "gate": "산재 관련", "why": f"지금 규칙으로 판정 — {judged.reason}"})
+            app = index.get(row["keyword"])
+            row["by_app"] = bool(app and app.get("group") == adgroup_id)
+        # 1페이지에 뜨려면 얼마 — 모바일·PC 막차가와 1위가. 그 그룹의 입찰 한도와 함께 판정한다.
+        cap = picks["bid_rule"]["cap"]
+        page1 = console_data.page_one([r["keyword"] for r in rows], refresh=refresh_page1)
+        days = int((perf.get("period") or {}).get("일수") or 0)
+        for row in rows:
+            value = page1["rows"].get(row["keyword"])
+            row["page1"] = value
+            row["page1_source"] = page1["source"].get(row["keyword"])
+            rank = ((row.get("perf") or {}).get("avg_rank")) or None
+            row["page1_mobile"] = console_data.page_one_verdict(value, row["bid"], cap, "모바일", rank, days)
+            row["page1_pc"] = console_data.page_one_verdict(value, row["bid"], cap, "PC", rank, days)
+            # 확장검색 비중 — 노출이 그 말의 검색량보다 훨씬 많으면 대부분 «비슷한 검색어»에서 떴다.
+            # 권장 — 지워도 됨 / 올리세요(1페이지 최소) / 내려도 됨 / 그대로 / 지켜보기 (`chiyu.adadvice`).
+            row["advice"] = adadvice.advise(row, picks.get("evidence"), cap)
+            volume = (row.get("verdict") or {}).get("volume")
+            imp = int(((row.get("perf") or {}).get("imp")) or 0)
+            if volume and days and imp > volume * days / 30 * 3:
+                row["expanded"] = (f"{days}일 노출 {imp:,}회 — 이 말의 검색은 같은 기간 약 {int(volume * days / 30):,}회뿐이라 "
+                                   "노출 대부분이 확장검색(비슷한 검색어)입니다. 평균 순위도 그 노출의 순위라, "
+                                   "이 말을 그대로 치면 순위가 다를 수 있습니다.")
+        rows.sort(key=lambda r: (not r["on"], -(int((r.get("perf") or {}).get("cost") or 0)), r["keyword"]))
+        return {"group": {"id": adgroup_id, "name": group.get("name"), "budget": state["budget"],
+                          "blocked": state["blocked"], "site": state.get("site")},
+                "rows": rows, "count": len(rows), "on": sum(1 for r in rows if r["on"]),
+                "perf_period": perf.get("period") or {}, "perf_collected": perf.get("collected_at"),
+                "perf_source": (perf.get("source") or {}).get("mode"),
+                "bid_cap": picks["bid_rule"]["cap"], "limits_confirmed": picks["limits"]["confirmed"],
+                "evidence": picks.get("evidence"),
+                "page1": {"page_last": page1["page_last"], "calls": page1["calls"], "error": page1["error"],
+                          "missing": page1["missing"], "hours": page1["hours"]}}
+
+    def _ads_campaign(self, body: dict, path: str) -> dict:
+        sys.path.insert(0, str(ROOT))
+        from chiyu import adaccount, adpush
+
+        try:
+            client = self._ad_client()
+        except Exception as exc:                        # noqa: BLE001 — 아직 아무것도 안 보냈다
+            return {"error": f"검색광고 키를 읽지 못했습니다 — 「API 설정」을 확인하세요. ({exc})"}
+        diag = _diagnose_cached(client, None)
+        try:
+            if path.endswith("campaign/create"):
+                return adaccount.create_campaign(client, name=body.get("name"), daily=body.get("daily"),
+                                                 confirm=True, diag=diag)
+            if path.endswith("campaign/budget"):
+                return adaccount.set_campaign_budget(client, str(body.get("campaign") or "").strip(),
+                                                     body.get("daily"), delivery=body.get("delivery") or None,
+                                                     confirm=True, diag=diag)
+            if path.endswith("channel/create"):
+                return adaccount.create_site_channel(client, site=body.get("site"), name=body.get("name"),
+                                                     site_name=body.get("site_name"), confirm=True, diag=diag)
+            if path.endswith("campaign/toggle"):
+                return adaccount.set_campaign_on(client, str(body.get("campaign") or "").strip(),
+                                                 body.get("on") is True, confirm=True, diag=diag)
+            if path.endswith("group/toggle"):
+                return adaccount.set_group_on(client, str(body.get("adgroup") or "").strip(),
+                                              body.get("on") is True, confirm=True, diag=diag)
+            if path.endswith("campaign/delete"):
+                return adaccount.delete_campaign(client, str(body.get("campaign") or "").strip(),
+                                                 typed_name=body.get("name"), confirm=True, diag=diag)
+            gid = str(body.get("adgroup") or "").strip()
+            action = str(body.get("action") or "")
+            if action == "add":
+                return adaccount.add_ads(client, gid, list(body.get("items") or []),
+                                         start_now=body.get("start_now", True) is not False, confirm=True, diag=diag)
+            return adaccount.ad_action(client, gid, [str(i) for i in (body.get("ids") or [])], action,
+                                       confirm=True, diag=diag)
+        except adpush.GuardFailed as exc:
+            return {"error": str(exc)}
+        finally:
+            invalidate_ad_cache()
+
+    def _ad_group_ads(self, adgroup_id: str) -> dict:
+        """그룹의 광고 문구 — 제목·설명·검수 상태·켜짐. 읽기다."""
+        sys.path.insert(0, str(ROOT))
+        from chiyu import adaccount, adpush
+
+        if not adgroup_id:
+            return {"error": "광고그룹을 고르세요."}
+        try:
+            client = self._ad_client()
+            state = adaccount.group_state(client, adgroup_id)
+            ads = [adaccount.ad_view(a) for a in client.adgroup_ads(adgroup_id) or []]
+        except adpush.GuardFailed as exc:
+            return {"error": str(exc)}
+        except Exception as exc:                        # noqa: BLE001
+            return {"error": f"광고 문구를 읽지 못했습니다 — {type(exc).__name__}: {exc}"}
+        from chiyu import adcopy
+        return {"group": {"id": adgroup_id, "name": state["group"].get("name"), "site": state.get("site")},
+                "ads": ads, "rules": {"title": [adcopy.MIN_TITLE, adcopy.MAX_TITLE],
+                                      "description": [adcopy.MIN_DESC, adcopy.MAX_DESC]}}
+
+    def _ad_group_keyword_action(self, body: dict) -> dict:
+        sys.path.insert(0, str(ROOT))
+        from chiyu import adaccount, adpush
+
+        try:
+            client = self._ad_client()
+        except Exception as exc:                        # noqa: BLE001 — 아직 아무것도 안 보냈다
+            return {"error": f"검색광고 키를 읽지 못했습니다 — 「API 설정」을 확인하세요. ({exc})"}
+        diag = _diagnose_cached(client, None)
+        try:
+            return adaccount.keyword_action(client, str(body.get("adgroup") or "").strip(),
+                                            [str(i) for i in (body.get("ids") or [])],
+                                            str(body.get("action") or ""), bid=body.get("bid"),
+                                            confirm=True, diag=diag)
+        except adpush.GuardFailed as exc:
+            return {"error": str(exc)}
+        finally:
+            invalidate_ad_cache()
+
+    def _ads_delete(self, body: dict, path: str) -> dict:
+        """검색어 지우기(이름 → 계정에서 다시 찾은 ID) · 광고그룹 지우기(이름을 다시 적어야 함)."""
+        sys.path.insert(0, str(ROOT))
+        from chiyu import adaccount, adpause, adpush
+
+        try:
+            client = self._ad_client()
+        except Exception as exc:                        # noqa: BLE001 — 아직 아무것도 안 보냈다
+            return {"error": f"검색광고 키를 읽지 못했습니다 — 「API 설정」을 확인하세요. ({exc})"}
+        diag = _diagnose_cached(client, None)
+        try:
+            if path == "/api/ads/group/delete":
+                return adaccount.delete_group(client, str(body.get("adgroup") or "").strip(),
+                                              typed_name=body.get("name"), confirm=True, diag=diag)
+            kws = [str(k).strip() for k in (body.get("keywords") or []) if str(k).strip()]
+            if not kws:
+                return {"error": "지울 검색어를 고르세요."}
+            found = adpause.resolve(client, kws, _structure_cached(client))
+            if path == "/api/ads/remove/plan":
+                return {"diag": self._diag_brief(diag), **found, "대상수": len(found.get("찾음") or [])}
+            if not diag.get("통과"):
+                return {"diag": self._diag_brief(diag), "error": "계정 진단을 통과하지 못했습니다: " + str(diag.get("사유") or "")}
+            by_group: dict[str, list[str]] = {}
+            for x in found.get("찾음") or []:
+                by_group.setdefault(str(x["adgroup_id"]), []).append(str(x["id"]))
+            if not by_group:
+                return {"error": "계정에서 찾은 검색어가 없습니다.", "못찾음": found.get("못찾음")}
+            done = [adpush.remove(client, gid, ids, confirm=True, diag=diag) for gid, ids in by_group.items()]
+            요청 = sum(int(r.get("요청수") or 0) for r in done)
+            확인 = sum(int(r.get("삭제수") or 0) for r in done)
+            return {"실행": True, "요청": 요청, "확인": 확인, "검증됨": 요청 == 확인,
+                    "못찾음": found.get("못찾음"),
+                    "요약": (f"검색어 {확인}개를 지웠습니다." if 요청 == 확인 else
+                             f"{요청}개 중 {확인}개만 지워진 것으로 확인됩니다 — 네이버 광고관리자에서 확인하세요.")}
+        except adpush.GuardFailed as exc:
+            return {"error": str(exc)}
+        finally:
+            if path != "/api/ads/remove/plan":
+                invalidate_ad_cache()
 
     def _adcopy(self, body: dict, *, push: bool) -> dict:
         """광고 **소재**(제목·설명) 등록. 키워드 등록(`_ads`)과 별개다.

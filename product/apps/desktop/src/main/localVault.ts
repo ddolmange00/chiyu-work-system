@@ -169,6 +169,14 @@ type AnalysisAssumptions = { avgRetainer: number | null; avgContingency: number 
 // 모바일 1.41배 · PC 2.64배 비쌌다. 그래서 기본을 「하루진입가」로 둔다.
 type MarketingLimits = {
   monthlyBudget: number; maxBid: number; maxMonthCost: number;
+  // 광고그룹 하루 예산의 상한(2026-09-28). 네이버는 그룹 하루 예산에서 광고를 멈추므로 실제로 돈을 막는 자리다.
+  maxDailyBudget: number;
+  // 사무소가 「검색광고 → ② 한도」에서 세 칸을 직접 넣고 저장한 시각. 없으면(null) 엔진이 등록·그룹 생성을 전부 막는다
+  // (2026-09-28 대표님 지시 — 「한도는 사용자가 앱에서 넣게」). 코드 기본값으로 돈이 나가지 않게 한다.
+  adLimitsConfirmedAt: string | null;
+  // 광고 기간(2026-09-28 대표님: "우리는 2주 동안 한도 두고 할 거라 한 달이 아니라 2주만 볼 건데").
+  // 기간 총 한도가 있으면 「하루 최대 × 기간 ≤ 기간 총 한도」로 본다. 없으면 한 달 기준만 본다.
+  adPeriodDays: number; adPeriodStart: string | null; adPeriodBudget: number | null;
   bidBasis: '진입가' | '하루진입가' | '막차가';
   exploreShare: number; concentration: number; moveRate: number; minShare: number;
   fixedMarketingCost: number; officeFixedCost: number | null; reserveMonths: number; reserveNow: number | null;
@@ -179,6 +187,8 @@ const defaultAssumptions: AnalysisAssumptions = { avgRetainer: null, avgContinge
 // 40만원은 지금 현수막에 나가는 돈이다. 새 돈이 아니라 옮기는 돈이라 0단계 기본값으로 둔다.
 const defaultLimits: MarketingLimits = {
   monthlyBudget: 400_000, maxBid: 3_000, maxMonthCost: 400_000, bidBasis: '하루진입가',
+  // 엔진이 코드에 박아 두던 10,000원을 그대로 기본값으로 옮긴다(하루 1만 × 30.4일 = 월 30.4만 ≤ 월 최대비용 40만).
+  maxDailyBudget: 10_000, adLimitsConfirmedAt: null, adPeriodDays: 14, adPeriodStart: null, adPeriodBudget: null,
   exploreShare: 0.35, concentration: 1.5, moveRate: 0.3, minShare: 0.05,
   fixedMarketingCost: 400_000, officeFixedCost: null, reserveMonths: 3, reserveNow: null,
   blogHoursPerWeek: 3, kinAnswersPerWeek: 5, kinFewAnswerMax: 5,
@@ -2420,6 +2430,27 @@ class SqliteLocalVault implements LocalVault {
       monthlyBudget: 'monthlyBudget' in body ? money(body.monthlyBudget, '월 마케팅 예산', 100_000_000) : current.monthlyBudget,
       maxBid: 'maxBid' in body ? money(body.maxBid, '입찰가 상한', 1_000_000) : current.maxBid,
       maxMonthCost: 'maxMonthCost' in body ? money(body.maxMonthCost, '월 최대비용', 100_000_000) : current.maxMonthCost,
+      maxDailyBudget: 'maxDailyBudget' in body ? ((): number => {
+        const value = money(body.maxDailyBudget, '하루 최대', 10_000_000);
+        if (value < 70 || value % 10) throw new LocalVaultError('VALIDATION_FAILED', '하루 최대는 70원 이상, 10원 단위로 적어 주세요(네이버 하루 예산 규칙).');
+        return value;
+      })() : current.maxDailyBudget,
+      adPeriodDays: 'adPeriodDays' in body ? count(body.adPeriodDays, '광고 기간(일)', 1, 365) : current.adPeriodDays,
+      adPeriodStart: 'adPeriodStart' in body ? ((): string | null => {
+        const value = String(body.adPeriodStart ?? '').trim();
+        if (!value) return null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00`))) throw new LocalVaultError('VALIDATION_FAILED', '광고 시작일은 2026-09-28 모양으로 적어 주세요.');
+        return value;
+      })() : current.adPeriodStart,
+      adPeriodBudget: 'adPeriodBudget' in body ? (body.adPeriodBudget === null || body.adPeriodBudget === '' ? null : money(body.adPeriodBudget, '기간 총 한도', 100_000_000)) : current.adPeriodBudget,
+      // 세 칸을 모두 직접 보냈을 때만 확정한다 — 한 칸만 고친 저장은 「사무소가 한도를 봤다」가 아니다.
+      adLimitsConfirmedAt: body.confirmAdLimits === true
+        ? ((): string => {
+          const missing = (['maxDailyBudget', 'maxBid', 'maxMonthCost'] as const).filter((field) => !(field in body));
+          if (missing.length) throw new LocalVaultError('VALIDATION_FAILED', '광고 한도를 정하려면 하루 최대·클릭 한 번 최대·한 달 최대를 모두 넣어 주세요.');
+          return nowIso();
+        })()
+        : current.adLimitsConfirmedAt,
       bidBasis: 'bidBasis' in body ? ((): MarketingLimits['bidBasis'] => {
         const value = String(body.bidBasis ?? '');
         if (value !== '진입가' && value !== '하루진입가' && value !== '막차가') throw new LocalVaultError('VALIDATION_FAILED', '입찰 기준은 진입가·하루진입가·막차가 중에서 고르세요.');
@@ -2442,6 +2473,16 @@ class SqliteLocalVault implements LocalVault {
     // 🔴 두 겹 상한을 스스로 풀지 못하게 한다. 입찰가 상한은 오타 방어이고, 돈을 실제로 막는 것은 월 최대비용이다.
     if (next.maxMonthCost > 0 && next.monthlyBudget > next.maxMonthCost) {
       throw new LocalVaultError('VALIDATION_FAILED', '월 예산이 월 최대비용보다 큽니다. 최대비용을 먼저 올려 주세요.');
+    }
+    // 하루 최대로 한 달 내내 써도 월 최대비용 안이어야 한다 — 엔진 관문(`adaccount._check_daily`)과 같은 식(30.4일).
+    // 기간 총 한도 — 하루 최대로 기간 내내 써도 그 안이어야 한다(엔진 `adaccount._check_daily` 와 같은 식).
+    if (next.adPeriodBudget !== null && next.maxDailyBudget * next.adPeriodDays > next.adPeriodBudget
+      && (next.maxDailyBudget !== current.maxDailyBudget || next.adPeriodBudget !== current.adPeriodBudget || next.adPeriodDays !== current.adPeriodDays)) {
+      throw new LocalVaultError('VALIDATION_FAILED', `하루 최대 ${next.maxDailyBudget.toLocaleString('ko-KR')}원으로 ${next.adPeriodDays}일을 쓰면 ${(next.maxDailyBudget * next.adPeriodDays).toLocaleString('ko-KR')}원이라 기간 총 한도 ${next.adPeriodBudget.toLocaleString('ko-KR')}원을 넘습니다.`);
+    }
+    // 두 칸 중 하나가 **바뀔 때만** 본다 — 예전에 한 달 최대를 낮게 저장해 둔 사무소가 다른 칸을 고치다 막히면 안 된다.
+    if ((next.maxDailyBudget !== current.maxDailyBudget || next.maxMonthCost !== current.maxMonthCost) && next.maxMonthCost > 0 && Math.floor(next.maxDailyBudget * 30.4) > next.maxMonthCost) {
+      throw new LocalVaultError('VALIDATION_FAILED', `하루 최대 ${next.maxDailyBudget.toLocaleString('ko-KR')}원으로 한 달(30.4일)을 쓰면 약 ${Math.floor(next.maxDailyBudget * 30.4).toLocaleString('ko-KR')}원이라 한 달 최대 ${next.maxMonthCost.toLocaleString('ko-KR')}원을 넘습니다. 한 달 최대를 함께 올리거나 하루 최대를 낮춰 주세요.`);
     }
     const at = nowIso();
     const changes: Array<{ field: string; before: unknown; after: unknown }> = [];

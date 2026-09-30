@@ -143,6 +143,11 @@ export function pythonExecutable(marketingRoot: string): { command: string; args
 /** 엔진이 쓰는 기준값만 추린 모양. 금고 타입 전체를 끌어오지 않는다. */
 export type MarketingLimitEnv = {
   maxBid: number; maxMonthCost: number; bidBasis: string; monthlyBudget: number;
+  // 광고그룹 하루 예산의 상한(2026-09-28). 엔진은 이 값을 넘는 그룹에 등록·생성하지 않는다.
+  maxDailyBudget: number;
+  // 사무소가 앱에서 광고 한도를 확정한 시각. 없으면 엔진이 모든 광고 쓰기를 막는다.
+  adLimitsConfirmedAt: string | null;
+  adPeriodDays: number; adPeriodStart: string | null; adPeriodBudget: number | null;
   // 조회 상한도 사무소가 정한다. 네이버 API 는 호출 수에 제한이 있고, 같은 키워드를
   // 하루에 몇 번씩 다시 묻는 것은 돈도 시간도 버리는 일이다.
   keywordCacheHours: number; keywordLookupsPerDay: number;
@@ -155,6 +160,11 @@ function serverEnvironment(values: MarketingCredentialValues, archivePath: strin
   if (limits) {
     env.CHIYU_MAX_BID = String(limits.maxBid);
     env.CHIYU_MAX_MONTH_COST = String(limits.maxMonthCost);
+    env.CHIYU_MAX_DAILY_BUDGET = String(limits.maxDailyBudget);
+    env.CHIYU_AD_LIMITS_CONFIRMED = limits.adLimitsConfirmedAt ?? '';
+    env.CHIYU_AD_PERIOD_DAYS = String(limits.adPeriodDays ?? 14);
+    env.CHIYU_AD_PERIOD_START = limits.adPeriodStart ?? '';
+    env.CHIYU_AD_PERIOD_BUDGET = limits.adPeriodBudget === null || limits.adPeriodBudget === undefined ? '' : String(limits.adPeriodBudget);
     env.CHIYU_BID_BASIS = limits.bidBasis;
     env.CHIYU_MONTHLY_BUDGET = String(limits.monthlyBudget);
     env.CHIYU_KEYWORD_CACHE_HOURS = String(limits.keywordCacheHours);

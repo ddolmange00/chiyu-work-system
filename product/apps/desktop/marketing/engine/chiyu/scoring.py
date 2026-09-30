@@ -142,6 +142,13 @@ LARGE_HEAD_VOLUME = 5000
 
 # 질병·직종 어휘를 부분 문자열로 찾을 때 요구하는 최소 글자수.
 MIN_SHORT_TOKEN_LEN = 3
+# 🔴 2글자지만 **뜻이 하나뿐인** 질병명 (2026-09-28). 짧은 토큰은 이음매 오탐 때문에
+#    「산재」 같은 강한 신호가 있을 때만 보는데(`_match_vocab`), 그 규칙이 사무소 계정에서
+#    실제로 클릭을 모으는 말을 빼고 있었다 — 「난청노무사」(90일 2클릭)·「난청보상」.
+#    아래 다섯은 다른 낱말 안에 끼어 들어갈 일이 거의 없다(「화상」은 「전화상담」에
+#    끼므로 넣지 않는다). 약한 정황(노무사·보상·장해·공단·재해·업무상)이 **함께 있을
+#    때만** 질병으로 읽는다.
+SAFE_SHORT_DISEASES = ("난청", "진폐", "요통", "폐암", "이명")
 
 
 def squash(text: str) -> str:
@@ -213,18 +220,48 @@ def _mask_tier1_seams(squashed: str) -> str:
     return out
 
 
+def off_target(keyword: str, vocab: Vocabulary) -> str | None:
+    """이 사무소가 맡지 않는 말이면 그 사유, 아니면 None.
+
+    두 가지를 본다 —
+      ① 제외어(`stopwords.txt`) — 들어 있으면 무조건 뺀다
+      ② 산재 밖 노무 업무(`other_work.txt`) — **산재 말이 함께 없을 때만** 뺀다.
+         「직장내괴롭힘산재」는 정신질환 산재라 남고 「직장내괴롭힘노무사」는 빠진다.
+
+    `classify` 가 먼저 부르고, 관련성 판정을 건너뛰는 곳(필터 H — 「구로노무사」처럼
+    산재 말이 없어도 받는 동네 말)도 이것만은 따로 부른다.
+    """
+    squashed = squash(keyword)
+    for stop in vocab.stopword_tokens:
+        if stop and squash(stop) in squashed:
+            return f"제외어 '{stop}' 포함"
+    core_text = _mask_false_seams(squashed)
+    if not any(squash(t) in core_text for t in STRONG_CORE_TOKENS):
+        for word in vocab.other_work:
+            token = squash(word)
+            if token and token in squashed:
+                return f"산재 밖 노무 업무 '{word}'"
+    return None
+
+
 def classify(keyword: str, vocab: Vocabulary) -> Classification:
     """키워드가 우리 타겟에 맞는지 판정하고, 매칭된 질병/직종/의도 단계를 돌려준다."""
     squashed = squash(keyword)
 
-    for stop in vocab.stopword_tokens:
-        if stop and squash(stop) in squashed:
-            return Classification(False, f"제외어 '{stop}' 포함", 0, "", "")
+    reason = off_target(keyword, vocab)
+    if reason:
+        return Classification(False, reason, 0, "", "")
 
     # 이음매에서 생긴 가짜 '산재' 를 제거한 뒤 핵심 토큰을 본다.
     core_text = _mask_false_seams(squashed)
     has_strong = any(squash(t) in core_text for t in STRONG_CORE_TOKENS)
     has_weak = any(squash(t) in core_text for t in WEAK_CORE_TOKENS)
+    # 🔴 「노무사」만으로는 산재 정황이 아니다 (2026-09-21, 대표님 지시).
+    #    위 `WEAK_CORE_TOKENS` 주석이 이미 「노무사 → 임금체불·부당해고가 섞인다」고
+    #    적어 두었는데, 직종 경로는 그 「노무사」를 산재 정황으로 세고 있었다 —
+    #    그래서 「간호사노무사」·「일용직노무사」가 직종+정황으로 통과했다.
+    #    직종은 **노무사 말고 다른** 정황(공단·재해·업무상·장해·보상)이 있어야 한다.
+    has_weak_case = any(squash(t) in core_text for t in WEAK_CORE_TOKENS if t != "노무사")
 
     matched_disease = _match_vocab(
         squashed, vocab.diseases, vocab.disease_tokens, allow_short=has_strong
@@ -240,6 +277,8 @@ def classify(keyword: str, vocab: Vocabulary) -> Classification:
     )
     if matched_symptom and not matched_disease:
         matched_disease = vocab.symptoms.get(matched_symptom, "")
+    if not matched_disease and has_weak:
+        matched_disease = next((d for d in SAFE_SHORT_DISEASES if d in core_text), "")
 
     # 이음매에서 생긴 가짜 tier1 을 제거한 뒤 본다 (예: 산[재요양]신청서).
     tier1_text = _mask_tier1_seams(squashed)
@@ -258,7 +297,7 @@ def classify(keyword: str, vocab: Vocabulary) -> Classification:
 
     if has_strong:
         return Classification(True, "산재 관련 키워드", tier, matched_disease, matched_job, matched_symptom)
-    if has_weak and (matched_disease or matched_job or tier1):
+    if has_weak and (matched_disease or tier1 or (matched_job and has_weak_case)):
         return Classification(
             True,
             "산재 정황 + 질병/직종/재심사",
@@ -272,7 +311,7 @@ def classify(keyword: str, vocab: Vocabulary) -> Classification:
         return Classification(True, "질병 + 보상의도", tier, matched_disease, matched_job, matched_symptom)
     # 반면 직종명은 약한 신호다. '요양보호사 급여', '일용직 급여계산기'처럼
     # 임금·자격 검색이 압도적이라 산재 정황(weak/tier1)이 함께 있어야 인정한다.
-    if matched_job and (has_weak or tier1):
+    if matched_job and (has_weak_case or tier1):
         return Classification(True, "직종 + 산재정황", tier, matched_disease, matched_job, matched_symptom)
 
     return Classification(False, "산재 연관성 낮음", tier, matched_disease, matched_job, matched_symptom)

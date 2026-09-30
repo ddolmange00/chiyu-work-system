@@ -377,6 +377,23 @@ async function readConsole<T>(name: string, query: Record<string, string | numbe
   return result.data as T;
 }
 
+/**
+ * 엔진 문구의 `**굵게**` 표기를 풀어 그린다.
+ * 엔진은 같은 문장을 앱 AI(MCP — 마크다운으로 읽는다)에도 보내므로 문구에서 별표를 지우지 않고
+ * 화면에서 푼다. 전에는 「**묶음**」처럼 별표가 글자 그대로 보였다(2026-09-21).
+ */
+function Marked({ text }: { text: string }) {
+  return <>{text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))}</>;
+}
+
+/** 기준 저장 — 돈이 나가지 않는 쓰기라 확인창을 요구하지 않는다(엔진 계약과 같다). */
+async function writeConsole<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  if (!window.chiyu?.marketingConsoleWrite) throw new Error('Windows 앱에서만 기준을 저장할 수 있습니다.');
+  const result = await window.chiyu.marketingConsoleWrite(name, body);
+  if (!result.ok) throw new Error(result.error ?? '엔진이 요청을 받지 못했습니다.');
+  return result.data as T;
+}
+
 type IntentChip = { stage: number; label: string; count: number };
 
 /**
@@ -492,40 +509,71 @@ export function KeywordAnalysis({ onSelect, collecting = false }: { onSelect?: (
 }
 
 /** 엔진 `budget_plan` 이 내는 모양. 화면은 계산하지 않고 옮기기만 한다. */
+type PlanRung = { bid: number; imp: number; clicks: number; cost: number };
+/** 클릭 → 문의 → 손님. 사슬이 덜 찼으면 엔진이 null 을 준다 — 0 으로 그리지 않는다. */
+type Funnel = { inquiries: number; customers: number; low: number | null; high: number | null; cac: number | null };
+type FunnelStage = { rate: number; source: string; basis: '업계평균' | '사무소실측' | '사무소입력';
+                     measured: boolean; note?: string;
+                     k?: number | null; n?: number | null; low?: number | null; high?: number | null };
+type FunnelChain = { 클릭당문의: FunnelStage; 문의당착수: FunnelStage;
+                     단계: { label: string; rate: number; k?: number; n?: number }[];
+                     scenario: string; measured: boolean };
+type ScaleRow = { 이름: string; 클릭당문의: number; 문의당착수: number;
+                  문의: number; 손님: number; 손님당비용: number | null };
 type PlanRow = {
-  keyword: string; bid: number; bid_unknown: boolean; volume: number | null; hidden: boolean;
+  keyword: string; bid: number; volume: number | null; hidden: boolean;
   ctr: number; ctr_measured: boolean; ads: number;
-  // 🔴 «예상»이 아니라 «바닥»이다 — 확장검색 노출을 못 세어 실측보다 37배 낮다.
-  clicks_min: number; cost_min: number;
+  // 네이버가 준 노출 추정과, 그 위에서 센 클릭·금액. 「검색량 × 클릭률」이 아니다.
+  imp: number; clicks: number; cost: number;
+  // 「한 칸 더 올리면」. 남은 한도가 생겼을 때 사무소가 손으로 올릴 자리다.
+  next: PlanRung | null; step: number; steps: number;
+  funnel: Funnel | null;
   intent?: string | null; disease?: string | null; job?: string | null; grade?: string | null;
   why?: string;
 };
 type PlanGroup = {
   key: string; label: string; daily: number; budget: number;
-  candidates: number; picked: number; clicks_min: number; cost_min: number; ratio: number | null;
+  candidates: number; picked: number;
+  clicks: number; cost: number; imp: number; ratio: number | null;
   rows: PlanRow[]; dropped: PlanRow[];
 };
 type BudgetPlan = {
-  daily: number; days: number; groups: PlanGroup[];
-  totals?: { budget: number; cost_min: number; ratio: number | null; clicks_min: number;
-             picked: number; candidates: number; band: { low: number; high: number } } | null;
+  daily: number; days: number; limit: number; bid_cap: number; minClicks: number;
+  target: number | null;
+  criteria?: { 목표: Record<string, number | null>; 전환: Record<string, number | null> } | null;
+  funnel: FunnelChain; funnel_limits?: string[];
+  groups: PlanGroup[];
+  totals?: { budget: number; cost: number; ratio: number | null; clicks: number; imp: number;
+             picked: number; candidates: number; per_keyword: number; info: number;
+             funnel: Funnel | null; scale: ScaleRow[];
+             target: { reached: boolean; need_clicks: number; need_cost: number | null } | null } | null;
+  source?: { label?: string; updated_at?: string | null; warning?: string | null } | null;
   notes?: string[];
 };
 
 /**
- * 예산으로 키워드 고르기.
+ * 한도로 키워드 고르기.
  *
  * ⚠️ `marketingChannels.BudgetPlanner` 와 다른 것이다 — 그쪽은 **매체 사이**에 돈을
  *    나누고(파워링크·블로그·플레이스), 이쪽은 **검색어 사이**에 나눈다.
  *
- * 🔴 「좋은 키워드를 다 켜는 것」이 아니라 「하루 예산이 감당하는 만큼 켜는 것」이다
+ * 🔴 「좋은 키워드를 다 켜는 것」이 아니라 「한도가 감당하는 만큼 켜는 것」이다
  *    (대표님 지시 2026-09-20). 계산은 전부 엔진(`budget_plan`)이 하고 화면은 값을 편다 —
  *    여기서 다시 세면 표와 화면이 다른 숫자를 말한다.
+ *
+ * 🔴 **이 화면은 네이버를 부르지 않는다** (대표님 지시 2026-09-21). 「얼마를 걸면 몇 번
+ *    뜨나」는 `collect_estimate.py` 가 미리 받아 둔 창고에 들어 있고, 한도를 바꾸는 것은
+ *    그 창고를 **필터**하는 일이다. 그래서 즉시 다시 세지고, 어제 고른 것과 오늘 고른
+ *    것이 같은 자료 위에 선다.
  */
 export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string) => void } = {}) {
-  const [daily, setDaily] = useState('2000');
+  const [limit, setLimit] = useState('100000');
   const [days, setDays] = useState('14');
-  const [applied, setApplied] = useState({ daily: '2000', days: '14' });
+  const [floor, setFloor] = useState('10');
+  const [want, setWant] = useState('');        // 원하는 손님 수
+  const [rate, setRate] = useState('');        // 클릭당 문의(%) — 사무소가 정하는 값
+  const [applied, setApplied] = useState<Record<string, string>>({ limit: '100000', days: '14', minClicks: '10' });
+  const [saving, setSaving] = useState('');
   const [open, setOpen] = useState<string>('');
   const [data, setData] = useState<BudgetPlan | null>(null);
   const [loading, setLoading] = useState(true);
@@ -534,8 +582,15 @@ export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string
   useEffect(() => {
     let alive = true;
     setLoading(true); setError('');
-    void readConsole<BudgetPlan>('budget-plan', { daily: applied.daily, days: applied.days })
-      .then((value) => { if (alive) setData(value); })
+    void readConsole<BudgetPlan>('budget-plan', applied)
+      .then((value) => {
+        if (!alive) return;
+        setData(value);
+        const saved = (value.funnel?.클릭당문의?.rate ?? null);
+        setRate((current) => (current === '' && saved !== null ? String(+(saved * 100).toFixed(2)) : current));
+        const goal = value.criteria?.목표?.손님 ?? null;
+        setWant((current) => (current === '' && goal ? String(goal) : current));
+      })
       .catch((reason: Error) => { if (alive) setError(reason.message); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -543,34 +598,111 @@ export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string
 
   const totals = data?.totals ?? null;
   return <section className="surface budget-planner">
-    <div className="section-head"><div><h2>예산으로 고르기</h2>
-      <p>하루 얼마를 쓸지 정하면 그 안에 드는 검색어만 남깁니다. 등록은 검색광고 화면에서 누릅니다.</p></div></div>
-    <p className="budget-planner-warn">🔴 클릭·소진은 <b>«예상»이 아니라 «바닥»</b>입니다.
-      검색량 × 클릭률은 그 말 그대로 검색한 사람만 세는데, 네이버 검색광고는 확장검색으로
-      유사 검색어·여러 지면에 함께 뜹니다. 사무소 실측에서 「구로노무사」 하나가 90일 13만 노출이었고,
-      실측을 키워드당 2주로 펴면 3.7회인데 이 식으로는 0.1회가 나옵니다 — <b>37배 낮습니다.</b>
-      돈을 실제로 막는 것은 이 숫자가 아니라 <b>광고그룹 일예산</b>입니다.</p>
+    <div className="section-head"><div><h2>한도로 고르기</h2>
+      <p>쓸 수 있는 돈과 기간을 정하면, 그 안에서 <b>클릭이 모이는 검색어만</b> 뽑습니다.
+        등록은 검색광고 화면에서 누릅니다.</p></div></div>
+    <p className="budget-planner-rule">🔴 <b>검색어 개수를 늘리지 않습니다.</b> 같은 말이라도 입찰가를
+      한 칸 올리면 클릭이 몇 배로 붙습니다 — 그래서 <b>검색어당 최소 클릭</b>을 먼저 넘기고,
+      남은 한도는 «1,000원당 클릭이 가장 많이 붙는 쪽»에 붙입니다. 새 검색어를 켜는 것과
+      입찰가를 올리는 것을 <b>같은 자로 재서</b> 고릅니다.</p>
 
     <form className="budget-planner-form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
-      event.preventDefault(); setApplied({ daily, days });
+      event.preventDefault();
+      setApplied({ limit, days, minClicks: floor, ...(want ? { targetCustomers: want } : {}) });
     }}>
-      <label><span>하루 예산</span>
-        <input inputMode="numeric" value={daily} onChange={(e) => setDaily(e.target.value.replace(/[^\d]/g, ''))} maxLength={6} />
+      <label><span>한도</span>
+        <input inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d]/g, ''))} maxLength={9} />
         <small>원</small></label>
       <label><span>기간</span>
         <input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/[^\d]/g, ''))} maxLength={2} />
         <small>일</small></label>
-      <Btn type="submit" kind="secondary" disabled={loading}>{loading ? '세는 중' : '다시 세기'}</Btn>
+      <label><span>검색어당 최소 클릭</span>
+        <input inputMode="numeric" value={floor} onChange={(e) => setFloor(e.target.value.replace(/[^\d]/g, ''))} maxLength={3} />
+        <small>회</small></label>
+      <label><span>원하는 손님</span>
+        <input inputMode="numeric" value={want} placeholder="—" onChange={(e) => setWant(e.target.value.replace(/[^\d]/g, ''))} maxLength={3} />
+        <small>명</small></label>
+      <Btn type="submit" kind="secondary" disabled={loading}>{loading ? '고르는 중' : '다시 고르기'}</Btn>
+      {data && <span className="budget-planner-derived">하루 {won(data.daily)} · 클릭 한 번에 최대 {won(data.bid_cap)}까지</span>}
     </form>
 
-    {error && <Trouble title="예산 계획을 세우지 못했습니다" what="엔진이 키워드 표를 읽지 못했습니다." cause={error} />}
+    {error && <Trouble title="한도 안에서 고르지 못했습니다" what="엔진이 예상 성과 창고를 읽지 못했습니다." cause={error} />}
     {!error && totals && <>
       <div className="budget-planner-totals">
-        <div><dt>고른 검색어</dt><dd><b>{totals.picked.toLocaleString('ko-KR')}</b> / {totals.candidates.toLocaleString('ko-KR')}</dd></div>
-        <div><dt>클릭(최소)</dt><dd><b>{totals.clicks_min.toLocaleString('ko-KR')}</b>회<small>이보다 많을 수 있습니다</small></dd></div>
-        <div><dt>소진(최소)</dt><dd><b>{won(totals.cost_min)}</b><small>{won(totals.band.low)}~{won(totals.band.high)}</small></dd></div>
-        <div><dt>기간 예산</dt><dd><b>{won(totals.budget)}</b><small>소진율 {Math.round((totals.ratio ?? 0) * 100)}%</small></dd></div>
+        <div><dt>검색어당 클릭</dt><dd><b>{totals.per_keyword.toLocaleString('ko-KR')}</b>회<small>최소 {data?.minClicks ?? 10}회로 잡았습니다</small></dd></div>
+        <div><dt>고른 검색어</dt><dd><b>{totals.picked.toLocaleString('ko-KR')}</b>개<small>조건을 넘는 {totals.candidates.toLocaleString('ko-KR')}개 중</small></dd></div>
+        <div><dt>예상 금액</dt><dd><b>{won(totals.cost)}</b><small>한도 {won(totals.budget)}의 {Math.round((totals.ratio ?? 0) * 100)}%</small></dd></div>
+        <div><dt>예상 클릭</dt><dd><b>{totals.clicks.toLocaleString('ko-KR')}</b>회<small>노출 {totals.imp.toLocaleString('ko-KR')}회 기준</small></dd></div>
       </div>
+
+      <section className="plan-funnel">
+        <h3>클릭 → 문의 → 손님</h3>
+        <p className="plan-funnel-chain">
+          <b>클릭 {totals.clicks.toLocaleString('ko-KR')}회</b>
+          <i aria-hidden="true">→</i>
+          <span className={data?.funnel.클릭당문의.basis === '업계평균' ? 'plan-funnel-borrowed' : ''}>
+            문의 <b>{totals.funnel?.inquiries ?? '—'}건</b>
+            <small>클릭당 {((data?.funnel.클릭당문의.rate ?? 0) * 100).toFixed(1)}% · {data?.funnel.클릭당문의.basis}</small></span>
+          <i aria-hidden="true">→</i>
+          <span className={data?.funnel.문의당착수.basis === '업계평균' ? 'plan-funnel-borrowed' : ''}>
+            손님 <b>{totals.funnel ? `${totals.funnel.customers}명` : '—'}</b>
+            <small>문의당 {((data?.funnel.문의당착수.rate ?? 0) * 100).toFixed(0)}% · {data?.funnel.문의당착수.basis}</small></span>
+        </p>
+
+        {data && !data.funnel.measured && <p className="plan-funnel-ask">
+          🔴 <b>이 전환율은 이 사무소가 잰 값이 아니라 업계 평균입니다.</b> 공개된 한국 산재 노무사
+          수치가 없어 미국 구글애즈 법률 업종과 한국 일반 랜딩페이지 값을 가져왔습니다.
+          <br />· 클릭당 문의 — {data.funnel.클릭당문의.source}
+          <br />· 문의당 착수 — {data.funnel.문의당착수.source}
+          {data.funnel.문의당착수.note && <><br />· {data.funnel.문의당착수.note}</>}
+        </p>}
+
+        {totals.funnel && <p className="plan-funnel-got">
+          손님 <b>{totals.funnel.customers}명</b>
+          {totals.funnel.cac !== null && <> · 손님 1명당 <b>{won(totals.funnel.cac)}</b></>}
+          <span className="muted"> · 「{data?.funnel.scenario}」 기준</span>
+        </p>}
+
+        {totals.target && !totals.target.reached && <p className="plan-funnel-short">
+          🔴 원하는 <b>{data?.target}명</b>은 이 한도로 못 채웁니다 — 클릭 {totals.target.need_clicks}회가 필요한데
+          {' '}{won(totals.budget)}로는 {totals.clicks}회까지입니다
+          {totals.target.need_cost !== null && <> (지금 단가면 약 <b>{won(totals.target.need_cost)}</b>).</>}
+        </p>}
+
+        {totals.scale.length > 0 && <table className="plan-funnel-scale">
+          <thead><tr><th>보는 눈</th><th>클릭당 문의</th><th>문의당 착수</th><th>문의</th><th>손님</th><th>손님 1명당</th></tr></thead>
+          <tbody>{totals.scale.map((row) => (
+            <tr key={row.이름} className={row.이름 === data?.funnel.scenario ? 'is-now' : ''}>
+              <th scope="row">{row.이름}{row.이름 === data?.funnel.scenario && ' ← 지금'}</th>
+              <td>{(row.클릭당문의 * 100).toFixed(1)}%</td>
+              <td>{(row.문의당착수 * 100).toFixed(0)}%</td>
+              <td>{row.문의}건</td><td>{row.손님}명</td>
+              <td>{row.손님당비용 === null ? '—' : won(row.손님당비용)}</td>
+            </tr>))}</tbody>
+        </table>}
+
+        <form className="plan-funnel-save" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault(); setSaving('저장 중');
+          void writeConsole('criteria', {
+            목표: { 한도: Number(limit), 기간: Number(days), 검색어당최소클릭: Number(floor),
+                    손님: want ? Number(want) : null },
+            전환: { 클릭당문의: rate ? Number(rate) / 100 : null }
+          }).then(() => { setSaving('저장했습니다'); setApplied({ limit, days, minClicks: floor, ...(want ? { targetCustomers: want } : {}) }); })
+            .catch((reason: Error) => setSaving(reason.message));
+        }}>
+          <label><span>클릭당 문의(사무소 값)</span>
+            <input inputMode="decimal" value={rate} placeholder="업계 평균 사용 중"
+              onChange={(e) => setRate(e.target.value.replace(/[^\d.]/g, ''))} maxLength={5} />
+            <small>%</small></label>
+          <Btn type="submit" kind="secondary">기준 저장</Btn>
+          <span className="muted">{saving || '비워 두면 업계 평균을 씁니다. 사무소가 잰 값을 넣으면 그 값이 이깁니다. 한도·기간·최소 클릭·목표 손님과 함께 파일에 적어 둡니다.'}</span>
+        </form>
+
+        {(data?.funnel_limits ?? []).length > 0 && <details className="plan-funnel-limits">
+          <summary>이 숫자를 읽을 때 함께 봐야 하는 것 {data?.funnel_limits?.length}가지</summary>
+          <ul>{(data?.funnel_limits ?? []).map((line) => <li key={line}><Marked text={line} /></li>)}</ul>
+        </details>}
+      </section>
 
       <div className="budget-planner-groups">
         {(data?.groups ?? []).map((group) => {
@@ -581,25 +713,33 @@ export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string
               onClick={() => setOpen(expanded ? '' : group.key)}>
               <span className="budget-wallet-name">{group.label}<small>후보 {group.candidates}개 중 {group.picked}개</small></span>
               <span className="budget-wallet-bar" aria-hidden="true"><i style={{ width: `${Math.min(pct, 100)}%` }} /></span>
-              <span className="budget-wallet-num">{won(group.cost_min)}<small>지갑 {won(group.budget)} · {pct}%</small></span>
+              <span className="budget-wallet-num">{won(group.cost)}<small>{group.clicks}클릭 · 몫 {won(group.budget)}</small></span>
             </button>
             {expanded && <div className="budget-wallet-body">
               {group.rows.length ? <table className="budget-wallet-table">
-                <thead><tr><th>검색어</th><th>입찰가</th><th>월검색</th><th>클릭률</th><th>클릭(최소)</th><th>소진(최소)</th></tr></thead>
+                <thead><tr><th>검색어</th><th>월 검색량</th><th>클릭당 비용</th><th>예상 클릭</th><th>예상 금액</th><th>예상 노출</th><th>예상 손님</th><th>한 칸 올리면</th></tr></thead>
                 <tbody>{group.rows.map((row) => (
                   <tr key={row.keyword}>
                     <th scope="row"><button type="button" className="linkish" onClick={() => onSelect?.(row.keyword)}>{row.keyword}</button></th>
-                    <td>{won(row.bid)}{row.bid_unknown && <small title="네이버가 진입가를 주지 않아 최저가로 겁니다"> 최저가</small>}</td>
                     <td>{row.hidden ? <span className="muted" title="네이버가 월 10회 미만은 값을 가립니다">가려짐</span> : (row.volume ?? 0).toLocaleString('ko-KR')}</td>
-                    <td>{row.ctr}%{!row.ctr_measured && <small title="검색량이 작아 실측 클릭률을 믿을 수 없어 기본값을 씁니다"> 기본</small>}</td>
-                    <td>{row.clicks_min}</td>
-                    <td>{won(row.cost_min)}</td>
+                    <td>{won(row.bid)}</td>
+                    <td>{row.clicks}회</td>
+                    <td>{won(row.cost)}</td>
+                    <td>{row.imp.toLocaleString('ko-KR')}회</td>
+                    <td>{row.funnel
+                      ? <span title={`문의 ${row.funnel.inquiries}건 · 손님 1명당 ${row.funnel.cac === null ? '—' : won(row.funnel.cac)}`}>
+                          {row.funnel.customers}명</span>
+                      : <span className="muted" title="클릭당 문의를 아직 모릅니다">—</span>}</td>
+                    <td>{row.next
+                      ? <span title={`${won(row.next.bid)}로 올리면 ${row.next.clicks}클릭 · ${won(row.next.cost)}`}>
+                          {won(row.next.bid)} → {row.next.clicks}회</span>
+                      : <span className="muted" title="사다리 맨 위입니다">더 없음</span>}</td>
                   </tr>))}</tbody>
               </table> : <p className="budget-wallet-empty">이 지갑에 들어간 검색어가 없습니다.</p>}
               {group.dropped.length > 0 && <details className="budget-wallet-dropped">
-                <summary>예산을 넘겨 뺀 검색어 {group.dropped.length}개</summary>
+                <summary>한도에 걸려 뺀 검색어 {group.dropped.length}개</summary>
                 <ul>{group.dropped.map((row) => (
-                  <li key={row.keyword}><b>{row.keyword}</b> {won(row.cost_min)} — {row.why}</li>))}</ul>
+                  <li key={row.keyword}><b>{row.keyword}</b> {won(row.cost)} — {row.why}</li>))}</ul>
               </details>}
             </div>}
           </article>;
@@ -607,10 +747,190 @@ export function KeywordBudgetPlanner({ onSelect }: { onSelect?: (keyword: string
       </div>
 
       {(data?.notes ?? []).length > 0 && <ul className="budget-planner-notes">
-        {(data?.notes ?? []).map((note) => <li key={note}>{note}</li>)}</ul>}
+        {(data?.notes ?? []).map((note) => <li key={note}><Marked text={note} /></li>)}</ul>}
     </>}
-    {!error && !totals && !loading && <Trouble title="예산 계획을 세우지 못했습니다"
-      what="수집한 키워드 표가 없거나 광고 후보가 하나도 없습니다." cause="키워드 수집을 먼저 돌려 주십시오." />}
+    {!error && !totals && !loading && <Trouble title="한도 안에서 고를 것이 없습니다"
+      what={(data?.notes ?? [])[0] ?? '수집한 키워드 표나 예상 성과 창고가 없습니다.'}
+      cause="「수집」에서 «입찰가별 예상 성과»를 한 번 돌리면 채워집니다." />}
+  </section>;
+}
+
+/** 엔진 `keyword_filters` 가 내는 모양. 점수·등급은 엔진이 매기고 화면은 편다. */
+type FilterWeight = { key: string; weight: number; label: string; how: string };
+type FilterRow = {
+  keyword: string; score: number; grade: 'S' | 'A' | 'B' | 'C'; rank: number;
+  volume: number | null; masked: boolean; ads: number | null; entry: number | null;
+  blog: number | null; ctr: number | null; wh_clicks: number | null; wh_bid: number | null;
+  intent: string | null; disease: string | null; job: string | null; area: boolean;
+  also: string[]; parts: Record<string, number | null>;
+};
+type KeywordFilter = {
+  id: string; name: string; what: string; channel: string; basis: string[]; caution: string | null;
+  condition: string; params: Record<string, number>; weights: FilterWeight[];
+  defaults: { params: Record<string, number>; weights: Record<string, number> };
+  changed: boolean; count: number; shown: number; grades: Record<string, number>; rows: FilterRow[];
+};
+type FilterPayload = {
+  filters: KeywordFilter[]; overlap: { keyword: string; filters: string[]; avg: number }[];
+  total: number; blog: { with: number; collected: string | null }; notes: string[];
+};
+
+const FILTER_TOPS = [20, 50, 100, 0] as const;
+const GRADES = ['S', 'A', 'B', 'C'] as const;
+
+/**
+ * 필터로 뽑기 — 목적이 다른 필터 여덟 개(A~H)로 키워드를 나눠 담고, 필터 안에서 점수를 매긴다.
+ *
+ * 🔴 「좋은 키워드」를 한 줄로 세우지 않는다 (대표님 지시 2026-09-21). 맡길 사람이 치는 말(A),
+ *    검색량이 가려진 말(B), 글이 빈 말(C)은 쓰는 곳이 다르다 — 한 점수로 섞으면 그 차이가 지워진다.
+ * 🔴 점수는 **필터 안의 순위**다. 필터끼리 견주지 않도록 화면에서도 다른 필터 점수를 나란히 두지 않는다.
+ * 🔴 조건·가중치를 바꾸면 `키워드_선별기준.json` 에 저장된다. 다음 수집부터 같은 자로 줄이 선다.
+ */
+export function KeywordFilters({ onSelect }: { onSelect?: (keyword: string) => void } = {}) {
+  const [active, setActive] = useState('A');
+  const [top, setTop] = useState<number>(50);
+  const [minScore, setMinScore] = useState('');
+  const [grades, setGrades] = useState<string[]>([]);
+  const [data, setData] = useState<FilterPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<{ params: Record<string, string>; weights: Record<string, string> }>({ params: {}, weights: {} });
+  const [saving, setSaving] = useState('');
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true); setError('');
+    void readConsole<FilterPayload>('keyword-filters', {
+      filter: active, top, ...(minScore ? { minScore } : {}), ...(grades.length ? { grade: grades.join(',') } : {})
+    }).then((value) => { if (alive) setData(value); })
+      .catch((reason: Error) => { if (alive) setError(reason.message); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [active, top, minScore, grades, reload]);
+
+  const current = data?.filters.find((item) => item.id === active) ?? null;
+  const openEditor = () => {
+    if (!current) return;
+    setDraft({
+      params: Object.fromEntries(Object.entries(current.params).map(([k, v]) => [k, String(v)])),
+      weights: Object.fromEntries(current.weights.map((w) => [w.key, String(Math.round(w.weight * 100))]))
+    });
+    setSaving(''); setEditing(true);
+  };
+  const saveCriteria = (reset: boolean) => {
+    if (!current) return;
+    const body = reset ? {} : {
+      조건: Object.fromEntries(Object.entries(draft.params).map(([k, v]) => [k, Number(v)])),
+      가중치: Object.fromEntries(Object.entries(draft.weights).map(([k, v]) => [k, Number(v) / 100]))
+    };
+    setSaving('저장 중');
+    void writeConsole('criteria', { 필터: { [current.id]: body } })
+      .then(() => { setSaving(reset ? '기본값으로 되돌렸습니다' : '저장했습니다'); setEditing(false); setReload((n) => n + 1); })
+      .catch((reason: Error) => setSaving(reason.message));
+  };
+
+  return <section className="surface keyword-filters">
+    <div className="section-head"><div><h2>필터로 뽑기</h2>
+      <p>목적이 다른 필터 여덟 개로 나눠 담고, <b>필터 안에서만</b> 점수를 매깁니다. 네이버를 부르지 않고
+        이미 모아 둔 표에서 고릅니다 — 수집을 새로 돌리면 같은 자로 다시 줄이 섭니다.</p></div></div>
+
+    <div className="keyword-filter-tabs" role="tablist" aria-label="필터">
+      {(data?.filters ?? []).map((item) => (
+        <button key={item.id} type="button" role="tab" aria-selected={item.id === active}
+          className={item.id === active ? 'is-active' : ''} onClick={() => { setActive(item.id); setEditing(false); }}>
+          <b>{item.id}</b><span>{item.name}</span><small>{item.count.toLocaleString('ko-KR')}개{item.changed ? ' · 바꿈' : ''}</small>
+        </button>))}
+    </div>
+
+    {error && <Trouble title="필터를 계산하지 못했습니다" what="엔진이 키워드 표나 창고를 읽지 못했습니다." cause={error} />}
+    {current && <div className="keyword-filter-body">
+      <header className="keyword-filter-head">
+        <h3><b>{current.id}</b> {current.name} <small className="keyword-filter-channel">{current.channel}</small></h3>
+        <p>{current.what}</p>
+        <dl className="keyword-filter-rule">
+          <div><dt>담는 조건</dt><dd><Marked text={current.condition} /></dd></div>
+          <div><dt>점수</dt><dd>{current.weights.map((w, i) => (
+            <span key={w.key} title={w.how}>{i ? ' + ' : ''}{w.label} <b>{Math.round(w.weight * 100)}%</b></span>))}
+            <small> — 각 항목을 이 필터 안의 순위(0~1)로 바꿔 더한 0~100점</small></dd></div>
+          <div><dt>근거</dt><dd><ul>{current.basis.map((line) => <li key={line}>{line}</li>)}</ul></dd></div>
+        </dl>
+        {current.caution && <p className="keyword-filter-caution">⚠️ <Marked text={current.caution} /></p>}
+      </header>
+
+      <div className="keyword-filter-controls">
+        <label><span>보기</span>
+          <select value={top} onChange={(e) => setTop(Number(e.target.value))}>
+            {FILTER_TOPS.map((n) => <option key={n} value={n}>{n ? `상위 ${n}개` : '전부'}</option>)}
+          </select></label>
+        <label><span>최소 점수</span>
+          <input inputMode="numeric" value={minScore} placeholder="0" maxLength={3}
+            onChange={(e) => setMinScore(e.target.value.replace(/[^\d]/g, ''))} /></label>
+        <span className="keyword-filter-grades" role="group" aria-label="등급">
+          {GRADES.map((g) => {
+            const on = grades.includes(g);
+            return <button key={g} type="button" aria-pressed={on} className={on ? 'is-on' : ''}
+              onClick={() => setGrades(on ? grades.filter((x) => x !== g) : [...grades, g])}>
+              {g}<small>{current.grades[g] ?? 0}</small></button>;
+          })}
+        </span>
+        <span className="muted">{loading ? '고르는 중' : `${current.shown.toLocaleString('ko-KR')}개 중 ${current.rows.length.toLocaleString('ko-KR')}개 표시`}</span>
+        <Btn kind="quiet" onClick={() => (editing ? setEditing(false) : openEditor())}>{editing ? '닫기' : '조건·점수 바꾸기'}</Btn>
+      </div>
+
+      {editing && <form className="keyword-filter-editor" onSubmit={(event: FormEvent<HTMLFormElement>) => { event.preventDefault(); saveCriteria(false); }}>
+        {Object.keys(draft.params).length > 0 && <fieldset><legend>담는 조건</legend>
+          {Object.entries(draft.params).map(([k, v]) => (
+            <label key={k}><span>{k}</span>
+              <input inputMode="decimal" value={v} onChange={(e) => setDraft({ ...draft, params: { ...draft.params, [k]: e.target.value.replace(/[^\d.]/g, '') } })} />
+              <small>기본 {current.defaults.params[k]}</small></label>))}
+        </fieldset>}
+        <fieldset><legend>점수 가중치(%)</legend>
+          {current.weights.map((w) => (
+            <label key={w.key} title={w.how}><span>{w.label}</span>
+              <input inputMode="numeric" value={draft.weights[w.key] ?? ''} maxLength={3}
+                onChange={(e) => setDraft({ ...draft, weights: { ...draft.weights, [w.key]: e.target.value.replace(/[^\d]/g, '') } })} />
+              <small>기본 {Math.round((current.defaults.weights[w.key] ?? 0) * 100)}</small></label>))}
+        </fieldset>
+        <div className="keyword-filter-editor-actions">
+          <Btn type="submit" kind="secondary">저장</Btn>
+          <Btn kind="quiet" onClick={() => saveCriteria(true)}>기본값으로</Btn>
+          <span className="muted">{saving || '가중치는 합이 100이 아니어도 됩니다 — 엔진이 합으로 나눕니다. 가중치는 측정값이 아니라 설계 선택입니다.'}</span>
+        </div>
+      </form>}
+
+      {current.rows.length ? <div className="keyword-filter-scroll"><table className="keyword-filter-table">
+        <thead><tr><th>순위</th><th>검색어</th><th>점수</th><th>등급</th><th>월 검색량</th><th>광고주</th>
+          <th>블로그 글</th><th>2주 클릭<small>추정</small></th><th>다른 필터</th></tr></thead>
+        <tbody>{current.rows.map((row) => (
+          <tr key={row.keyword}>
+            <td>{row.rank}</td>
+            <th scope="row"><button type="button" className="linkish" onClick={() => onSelect?.(row.keyword)}>{row.keyword}</button>
+              {(row.disease || row.job) && <small>{[row.job, row.disease].filter(Boolean).join(' · ')}</small>}</th>
+            <td title={current.weights.map((w) => `${w.label} ${row.parts[w.key] === null || row.parts[w.key] === undefined ? '—' : Math.round((row.parts[w.key] ?? 0) * 100)}`).join(' · ')}>
+              <span className="keyword-filter-score"><i style={{ width: `${(Math.min(row.score, 100) * 0.035).toFixed(2)}rem` }} aria-hidden="true" />{row.score.toFixed(1)}</span></td>
+            <td><span className={`grade grade-${row.grade}`}>{row.grade}</span></td>
+            <td>{row.masked ? <span className="muted" title="네이버가 월 10회 미만은 값을 가립니다">가려짐</span> : row.volume === null ? '—' : row.volume.toLocaleString('ko-KR')}</td>
+            <td>{row.ads === null ? '—' : row.ads}</td>
+            <td>{row.blog === null ? '—' : row.blog.toLocaleString('ko-KR')}</td>
+            <td>{row.wh_clicks === null ? '—' : row.wh_clicks}</td>
+            <td>{row.also.length ? row.also.map((id) => <button key={id} type="button" className="keyword-filter-chip"
+              onClick={() => setActive(id)} title={`필터 ${id}에도 걸립니다`}>{id}</button>) : <span className="muted">—</span>}</td>
+          </tr>))}</tbody>
+      </table></div> : !loading && <p className="budget-wallet-empty">조건에 맞는 검색어가 없습니다.</p>}
+    </div>}
+
+    {(data?.overlap ?? []).length > 0 && <details className="keyword-filter-overlap">
+      <summary>여러 필터에 걸린 말 {data?.overlap.length}개 — 이유가 겹칠수록 믿을 만합니다</summary>
+      <ul>{(data?.overlap ?? []).slice(0, 30).map((item) => (
+        <li key={item.keyword}><button type="button" className="linkish" onClick={() => onSelect?.(item.keyword)}>{item.keyword}</button>
+          {item.filters.map((id) => <button key={id} type="button" className="keyword-filter-chip" onClick={() => setActive(id)}>{id}</button>)}
+          <small className="muted"> 평균 {item.avg}점</small></li>))}</ul>
+    </details>}
+
+    {(data?.notes ?? []).length > 0 && <ul className="budget-planner-notes">
+      {(data?.notes ?? []).map((note) => <li key={note}><Marked text={note} /></li>)}</ul>}
   </section>;
 }
 
@@ -869,7 +1189,7 @@ export function PaymentLedger({ caseId }: { caseId: string }) {
 // ── 분석 가정 ───────────────────────────────────────────────────
 
 type Limits = {
-  monthlyBudget: number; maxBid: number; maxMonthCost: number; bidBasis: string;
+  monthlyBudget: number; maxBid: number; maxMonthCost: number; maxDailyBudget: number; bidBasis: string;
   exploreShare: number; concentration: number; moveRate: number; minShare: number;
   fixedMarketingCost: number; officeFixedCost: number | null; reserveMonths: number; reserveNow: number | null;
   blogHoursPerWeek: number; kinAnswersPerWeek: number; kinFewAnswerMax: number; keywordCacheHours: number; keywordLookupsPerDay: number;
@@ -904,6 +1224,7 @@ export function MarketingLimitsEditor() {
         monthlyBudget: num('monthlyBudget') ?? data.monthlyBudget,
         maxBid: num('maxBid') ?? data.maxBid,
         maxMonthCost: num('maxMonthCost') ?? data.maxMonthCost,
+        maxDailyBudget: num('maxDailyBudget') ?? data.maxDailyBudget,
         bidBasis: String(form.get('bidBasis') ?? data.bidBasis),
         exploreShare: ratio('exploreShare') ?? data.exploreShare,
         moveRate: ratio('moveRate') ?? data.moveRate,
@@ -926,8 +1247,9 @@ export function MarketingLimitsEditor() {
     <div className="section-head"><div><h2>마케팅 기준값</h2><p>한도와 배분, 자금과 시간을 사무소가 정합니다. 바꾼 칸은 사유와 함께 이력에 남습니다.</p></div></div>
     <form className="assumption-form" onSubmit={save}>
       <label><span>월 마케팅 예산(원)</span><input name="monthlyBudget" inputMode="numeric" defaultValue={data.monthlyBudget} /><small>실측 클릭 단가 99원 기준, 40만원이면 약 4,000회입니다.</small></label>
-      <label><span>월 최대비용(원)</span><input name="maxMonthCost" inputMode="numeric" defaultValue={data.maxMonthCost} /><small>실제로 돈을 막는 칸입니다. 넘으면 잘라서 진행하지 않고 멈춥니다.</small></label>
-      <label><span>입찰가 상한(원)</span><input name="maxBid" inputMode="numeric" defaultValue={data.maxBid} /><small>오타 방어용 2차 잠금입니다. 이보다 비싼 검색어는 등록에서 뺍니다.</small></label>
+      <label><span>검색광고 하루 최대(원)</span><input name="maxDailyBudget" inputMode="numeric" defaultValue={data.maxDailyBudget} /><small>광고그룹 하루 예산의 상한입니다. 네이버는 그룹 하루 예산을 다 쓰면 그날 광고를 멈춥니다 — 실제로 돈을 막는 칸입니다.</small></label>
+      <label><span>월 최대비용(원)</span><input name="maxMonthCost" inputMode="numeric" defaultValue={data.maxMonthCost} /><small>하루 최대로 한 달(30.4일)을 써도 이 안이어야 합니다. 넘는 하루 예산은 앱이 만들거나 켜지 않습니다.</small></label>
+      <label><span>클릭 한 번 최대(원)</span><input name="maxBid" inputMode="numeric" defaultValue={data.maxBid} /><small>입찰가 상한입니다. 네이버 추정이 이보다 비싼 검색어는 빼지 않고 이 값까지만 겁니다.</small></label>
       <label><span>입찰 기준</span>
         <select name="bidBasis" defaultValue={data.bidBasis}>
           <option value="하루진입가">하루진입가 — 하루 기준 최소 노출가</option>

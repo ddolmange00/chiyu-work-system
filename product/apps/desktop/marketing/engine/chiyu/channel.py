@@ -200,6 +200,29 @@ def ad_targets(routed: pd.DataFrame) -> pd.DataFrame:
     return routed[routed["채널"].isin([AD, BOTH])].copy()
 
 
+def ad_pool(routed: pd.DataFrame) -> pd.Series:
+    """**예상 성과를 재 볼 가치가 있는 줄**(참/거짓). 두 가지만 뺀다 —
+    「기관·서식을 찾는 말」과 「사무소 권역 밖 지역」.
+
+    🔴 **진입가가 비싸서 붙은 `건너뜀`·`콘텐츠`는 빼지 않는다** (2026-09-21).
+       그 판정은 전부 **진입가** 위에 서 있는데, 이 도구의 진입가 추정은 사무소
+       실측보다 214배 비쌌다(#070). 「산재보험」은 진입가가 6,840원이라 건너뜀인데
+       네이버 **예상 성과** API 로는 1,000원이면 뜬다.
+
+       실제로 그 때문에 예산 계획에 롱테일만 남았고, 2주 예상 클릭이 1회짜리로
+       채워졌다(대표님 지적 2026-09-21). 진입가로 미리 지우면 **클릭이 나는 큰
+       검색어가 통째로 사라진다.** 얼마면 뜨는지는 지워 놓고 물을 수 없다.
+
+    `ad_targets` 와 다른 것이다 — 그쪽은 「지금 광고로 살 것」이고, 이쪽은
+    「값을 물어볼 것」이다.
+    """
+    if routed is None or routed.empty or "채널" not in routed.columns:
+        return pd.Series(True, index=(routed.index if routed is not None else None))
+    채널 = frames.text(routed, "채널")
+    권역밖 = (채널 == SKIP) & frames.text(routed, "채널사유").str.contains("권역", na=False)
+    return (채널 != NOISE) & ~권역밖
+
+
 def content_targets(routed: pd.DataFrame) -> pd.DataFrame:
     """글로 먹을 것만. 광고비가 들지 않는 쪽."""
     if routed is None or routed.empty or "채널" not in routed.columns:

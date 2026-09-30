@@ -101,6 +101,9 @@ def apply(client, keywords: list[str], *, 내린다: bool = True,
         raise GuardFailed(
             "계정 진단을 통과하지 못했습니다. "
             + (diag or {}).get("사유", "진단 결과가 없습니다."))
+    # 끄기는 돈을 **덜 쓰는** 쪽이라 언제나 된다. 켜기는 돈이 나가는 쪽이라 한도를 먼저 정해야 한다.
+    if not 내린다:
+        adpush.require_limits()
 
     r = resolve(client, keywords, entities)
     대상 = r["찾음"]

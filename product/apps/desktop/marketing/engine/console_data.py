@@ -133,6 +133,101 @@ def _read_sheet(path: str, mtime_ns: int, sheet: str) -> pd.DataFrame:
         return pd.read_excel(book, sheet_name=selected)
 
 
+# ── 관련성을 **읽을 때 다시** 잰다 ─────────────────────────────────────
+#
+# 🔴 왜 (2026-09-21, 대표님 지시 — 「거르는 걸 앱에서 자동으로」).
+#    워크북의 `제외사유` 는 **수집할 때의** 규칙으로 적힌다. 그런데 전수 발굴은
+#    7일에 한 번이라, 제외어(`data/stopwords.txt`·`other_work.txt`)를 고쳐도
+#    다음 발굴까지 화면에 「직장내괴롭힘노무사」가 계속 남았다.
+#    그래서 `_apply_daily` 와 같은 방식으로 **읽을 때 덮는다** — 워크북은 고쳐 쓰지
+#    않고, 지금 규칙(`scoring.classify`)이 빼라고 하는 줄에만 사유를 붙인다.
+#
+#    ⚠️ **더 거르기만 한다.** 수집 때 빠진 줄을 되살리지는 않는다 — 되살림은
+#       검색량·진입가가 없는 줄을 들이는 일이라 다음 발굴에 맡긴다.
+def _vocab_stamp() -> int:
+    from chiyu.config import DATA_DIR
+
+    stamps = [p.stat().st_mtime_ns for p in Path(DATA_DIR).glob("*.txt")]
+    return max(stamps) if stamps else 0
+
+
+@lru_cache(maxsize=16)
+def _newly_excluded(path: str, mtime_ns: int, sheet: str, vocab_stamp: int) -> dict[str, str]:
+    """수집 때는 통과했지만 **지금 규칙으로는** 빠지는 검색어 → 사유."""
+    del vocab_stamp  # 사전 파일이 바뀌면 다시 재도록 캐시 키에만 쓴다
+    from chiyu import scoring
+    from chiyu.seeds import Vocabulary
+
+    df = _read_sheet(path, mtime_ns, sheet)
+    if "키워드" not in df.columns or "제외사유" not in df.columns:
+        return {}
+    vocab = Vocabulary.load()
+    out: dict[str, str] = {}
+    for keyword, reason in zip(df["키워드"].astype(str).str.strip(), df["제외사유"]):
+        if _clean(reason) not in (None, "") or not keyword:
+            continue
+        judged = scoring.classify(keyword, vocab)
+        if not judged.relevant:
+            out[keyword] = judged.reason
+    return out
+
+
+LOW_RELEVANCE = "산재 연관성 낮음"
+
+
+@lru_cache(maxsize=8)
+def _newly_included(path: str, mtime_ns: int, sheet: str, vocab_stamp: int) -> frozenset[str]:
+    """수집 때 「산재 연관성 낮음」으로 빠졌지만 **지금 규칙으로는** 산재 관련인 검색어.
+
+    🔴 왜 (2026-09-28). 판정 규칙을 고쳐도(「난청노무사」·「난청보상」 — 짧은 질병명 +
+       노무사·보상) 워크북에는 옛 판정이 적혀 있어, 다음 전수 발굴(20분)까지 화면·등록에서
+       계속 빠졌다. 더 빼는 쪽(`_newly_excluded`)만 즉시 반영하던 것을 **풀리는 쪽도** 반영한다.
+       제외어·산재 밖 노무 업무로 빠진 줄은 건드리지 않는다 — 「연관성 낮음」만 다시 본다.
+    """
+    del vocab_stamp
+    from chiyu import scoring
+    from chiyu.seeds import Vocabulary
+
+    df = _read_sheet(path, mtime_ns, sheet)
+    if "키워드" not in df.columns or "제외사유" not in df.columns:
+        return frozenset()
+    vocab = Vocabulary.load()
+    out = set()
+    for keyword, reason in zip(df["키워드"].astype(str).str.strip(), df["제외사유"]):
+        if not keyword or str(_clean(reason) or "") != LOW_RELEVANCE:
+            continue
+        if scoring.classify(keyword, vocab).relevant:
+            out.add(keyword)
+    return frozenset(out)
+
+
+def _apply_relevance(df: pd.DataFrame, path: Path, sheet: str) -> int:
+    """지금 규칙으로 판정을 다시 적용한다 — 빠지는 줄에는 `제외사유` 를 붙이고,
+    「산재 연관성 낮음」이었는데 지금은 관련인 줄은 사유를 지운다. 붙인 줄 수를 돌려준다.
+
+    ⚠️ `df` 는 `_frame` 이 이미 복사한 것이다 — lru_cache 안의 원본을 건드리지 않는다.
+    """
+    if df.empty or "키워드" not in df.columns or "제외사유" not in df.columns:
+        return 0
+    stamp = path.stat().st_mtime_ns
+    keys = df["키워드"].astype(str).str.strip()
+    back = _newly_included(str(path), stamp, sheet, _vocab_stamp())
+    if back:
+        again = keys.isin(back)
+        if again.any():
+            df["제외사유"] = df["제외사유"].astype(object)
+            df.loc[again, "제외사유"] = None
+    hits = _newly_excluded(str(path), stamp, sheet, _vocab_stamp())
+    if not hits:
+        return 0
+    empty = df["제외사유"].map(lambda value: _clean(value) in (None, ""))
+    mask = keys.isin(hits.keys()) & empty
+    if mask.any():
+        df["제외사유"] = df["제외사유"].astype(object)
+        df.loc[mask, "제외사유"] = keys[mask].map(hits)
+    return int(mask.sum())
+
+
 # 첫 진입 때 화면이 조회 대여섯 개를 한꺼번에 던진다. 스레드마다 6MB 엑셀을 따로 읽으면
 # GIL 아래서 서로 밀려 45초를 넘긴다(2026-09-13 실측). 한 스레드만 읽고 나머지는 캐시를 기다린다.
 _SHEET_LOCK = threading.Lock()
@@ -284,6 +379,7 @@ def _frame(view: str) -> tuple[pd.DataFrame, dict[str, Any]]:
             "updated_at": None,
         }
 
+    rechecked = _apply_relevance(df, workbook, SHEETS.get(view, "전체키워드"))
     daily = _apply_daily(df, workbook.name)
     source = {
         "mode": "live",
@@ -308,6 +404,9 @@ def _frame(view: str) -> tuple[pd.DataFrame, dict[str, Any]]:
         source["warning"] = (f"설치본에 동봉된 발굴표({bundled})입니다. 등급 S·A 검색어의 진입가·검색량은 "
                              "매일 갱신되고, 전수 발굴은 설정한 주기마다 사무소 계정으로 다시 합니다.")
         source["dataset_date"] = bundled
+    if rechecked:
+        # 🔴 걸렀으면 **걸렀다고 말한다** — 워크북에는 남아 있는데 화면에서 빠진 줄이다.
+        source["rechecked"] = rechecked
     if daily:
         # 🔴 덮었으면 **덮었다고 말한다.** 표의 진입가가 워크북 날짜보다 새것인데
         #    화면이 워크북 날짜만 보여 주면, 사무소는 오늘 값을 보고 「닷새 묵은
@@ -1341,7 +1440,7 @@ def _ad_log_index() -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
                 if keyword_id:
                     by_id[keyword_id] = name
             continue
-        if kind == "삭제":
+        if kind in ("삭제", "그룹삭제"):   # 그룹을 지우면 안의 키워드도 함께 사라진다
             for keyword_id in record.get("대상") or []:
                 name = by_id.pop(str(keyword_id), "")
                 index.pop(name, None)
@@ -1395,6 +1494,8 @@ def _performance_row(keyword: str) -> tuple[dict[str, Any] | None, bool]:
             "cpc": round(cost / clk) if clk else None,
             "avg_rank": _clean(row.get("평균순위")),
             "group": row.get("광고그룹"),
+            "bid": _clean(row.get("입찰가")),
+            "days": (payload.get("period") or {}).get("일수"),
         }, False
     return None, False
 
@@ -2158,6 +2259,27 @@ def keyword_detail(params: dict[str, str]) -> dict[str, Any]:
     intent = _intent_detail(keyword, row)
     channel = _channel_detail(keyword, row)
     kin = _kin_detail(keyword)
+
+    # 1페이지에 뜨려면 얼마 — 두 기기 모두. 광고에 있는 말이면 지금 입찰가·실측 순위와 견준다.
+    page1: dict[str, Any] | None = None
+    try:
+        from chiyu import adaccount, adpush, adselect
+
+        got = page_one([keyword], refresh=bool(refresh))
+        value = got["rows"].get(keyword)
+        registered = _registered_row(keyword) or {}
+        bid = _clean(registered.get("bid")) or _clean((performance or {}).get("bid"))
+        cap = adselect.BidRule("모바일", "하루진입가", adpush.bid_ceiling(), adaccount.daily_ceiling()).cap
+        rank = _clean((performance or {}).get("avg_rank"))
+        days = (performance or {}).get("days")
+        page1 = {
+            "value": value, "source": got["source"].get(keyword), "error": got["error"],
+            "page_last": got["page_last"], "bid": bid, "cap": cap,
+            "모바일": page_one_verdict(value, int(bid) if bid else None, cap, "모바일", rank, days),
+            "PC": page_one_verdict(value, int(bid) if bid else None, cap, "PC", rank, days),
+        }
+    except Exception as exc:  # noqa: BLE001 — 1페이지 값을 못 받아도 상세는 뜬다
+        page1 = {"value": None, "error": f"{type(exc).__name__}: {exc}"}
     return {
         "keyword": keyword,
         "found": row is not None,
@@ -2184,6 +2306,7 @@ def keyword_detail(params: dict[str, str]) -> dict[str, Any]:
         "performance": performance,
         "report": report,
         "report_error": report_error,
+        "page1": page1,
         "demo": perf_demo,
         "source": detail_source,
     }
@@ -2955,13 +3078,51 @@ def what_if(params: dict[str, str] | None = None) -> dict[str, Any]:
 #    미공개 구간은 그 식을 잇되 검색량을 「10회 미만」의 최대치로 잡는다.
 #    이 구간을 버리면 롱테일이 통째로 사라진다(`hidden.py` 와 같은 판단).
 HIDDEN_VOLUME_CEIL = 9      # 「10회 미만」이 취할 수 있는 최대값
-MONTH_DAYS = 30.4
+# 네이버 월 추정(창고 사다리·검색량)을 기간으로 펼 때 쓰는 한 달 길이.
+# 🔴 이름이 `MONTH_DAYS` 였을 때 아래 「실행 제안」의 `MONTH_DAYS = 30` 과 겹쳐
+#    **뒤의 30 이 이 값을 덮었다** — 한도로 고르기의 노출·클릭이 1.3% 부풀어
+#    있었다(2026-09-21 발견, 필터 화면과 숫자가 어긋나서 드러났다).
+LADDER_MONTH_DAYS = 30.4
 DAYS_BASE = 14              # 클릭 하한을 말할 때 기준이 되는 기간(2주)
 # 한 줄이 그룹 예산을 독식하면 나머지가 통째로 밀린다. 실측에서 검색어 하나가
 # 대조군 예산의 80%를 먹어 9줄을 밀어냈다(2026-09-20).
 DEFAULT_ROW_CAP = 0.30
 # 예산을 꽉 채우지 않는다 — 클릭률 추정이 빗나갈 여지를 남긴다.
 DEFAULT_FILL = 0.85
+
+# ── 입찰가별 예상 성과 창고 ────────────────────────────────────────────────
+#
+# 🔴 **화면이 네이버를 부르지 않는다** (대표님 지시 2026-09-21). 한도를 바꿀
+#    때마다 수백 번을 다시 묻던 것을, `collect_estimate.py` 가 미리 받아 둔
+#    창고 한 파일에서 **필터만** 하는 것으로 바꿨다. 같은 창고를 계속 쓰므로
+#    어제 고른 것과 오늘 고른 것을 대조할 수도 있다.
+EST_FILE = "예상노출_입찰사다리.json"
+# 2주에 이만큼은 눌려야 켠다.
+# 🔴 2.0 → 10.0 (대표님 지시 2026-09-21). 2회는 「없는 것보다 낫다」였지 「쓸 수
+#    있다」가 아니었다. 2주 4클릭짜리를 스무 개 켜 봐야 어느 말이 문의를 만드는지
+#    알 수 없고, 사무소는 스무 줄을 관리해야 한다. 같은 돈이면 검색어를 줄이고
+#    입찰가를 올려 **한 검색어에 클릭을 모으는** 쪽이 판정에 쓸 수 있다.
+MIN_CLICKS_BASE = 10.0
+# 한 번 클릭이 하루 예산의 절반을 넘으면 그 검색어 하나가 하루를 끝낸다.
+BID_CAP_RATIO = 0.5
+
+
+@lru_cache(maxsize=4)
+def _est_store_at(_mtime: float) -> dict[str, Any]:
+    try:
+        return json.loads((OUT / EST_FILE).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — 없으면 화면이 「창고가 비었다」를 적는다
+        return {}
+
+
+def _est_store() -> dict[str, Any]:
+    """`collect_estimate.py` 가 쌓아 둔 창고. 파일이 바뀌면 다시 읽는다."""
+    try:
+        mtime = (OUT / EST_FILE).stat().st_mtime
+    except OSError:
+        return {}
+    return _est_store_at(mtime)
+
 
 _PLAN_GROUPS = (
     ("costly",  "값비싼 구간"),     # 진입가가 높아 예산을 실제로 먹는 줄
@@ -2983,13 +3144,131 @@ def _plan_group(row: dict[str, Any], bid: int, costly_over: int) -> str:
     return "disease"
 
 
-def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
-    """하루 예산에 맞는 키워드 목록.
+def _est_ladder(entry: dict[str, Any]) -> dict[int, float]:
+    """창고 한 줄 → {입찰가: 월 노출}. 기기 둘을 **더한다**.
 
-    `daily` 하루 예산(원) · `days` 기간(일) · `rowCap` 줄당 상한(0~1) ·
-    `costlyOver` 이 금액을 넘는 진입가는 「값비싼 구간」으로 분리(원).
+    네이버는 PC 와 모바일을 따로 추정하는데, 등록은 한 키워드에 한 값으로
+    한다(기기별 입찰가는 없고 광고그룹 가중치뿐 — `collect_device.py`).
+    그래서 「이 값을 걸면 몇 번 뜨나」는 두 기기의 합이다.
     """
-    from chiyu import adpush, adscore
+    out: dict[int, float] = {}
+    for device in ("MOBILE", "PC"):
+        for bid, cell in (entry.get(device) or {}).items():
+            imp = (cell or {}).get("imp")
+            if imp is None:
+                continue
+            try:
+                out[int(bid)] = out.get(int(bid), 0.0) + float(imp)
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def _est_rungs(ladder: dict[int, float], bid_cap: int, days: int,
+               ctr: float) -> list[dict[str, Any]]:
+    """사다리 → 살 수 있는 칸들, 입찰가 오름차순.
+
+    칸마다 «이 값을 걸면 이 기간에 몇 번 뜨고 몇 번 눌리고 얼마가 나가나».
+    """
+    rungs: list[dict[str, Any]] = []
+    for bid, imp_month in sorted(ladder.items()):
+        if bid > bid_cap or imp_month < 1:
+            continue
+        imp = imp_month * days / LADDER_MONTH_DAYS
+        clicks = imp * ctr / 100
+        cost = int(round(clicks * bid))
+        if cost <= 0:
+            continue
+        rungs.append({"bid": int(bid), "imp": int(round(imp)),
+                      "clicks": round(clicks, 1), "cost": cost})
+    return rungs
+
+
+def _est_entry(rungs: list[dict[str, Any]], min_clicks: float) -> int | None:
+    """**클릭 하한을 넘는 가장 싼 칸**의 자리번호. 없으면 `None`.
+
+    🔴 여기가 2026-09-21 에 바뀐 자리다. 전에는 «클릭당 비용이 가장 싼 칸»을
+       골랐는데, 그 규칙은 사다리 맨 아래를 고른다 — 「산재보험」을 1,000원에
+       사서 **2주 3.7클릭**을 얻고, 그런 줄을 21개 늘어놓았다.
+
+           산재보험  1,000원  3.7클릭   3,658원   (클릭당 1,000원에 1.00클릭)
+                    1,500원 12.6클릭  18,916원   (        0.67클릭)
+                    2,000원 22.9클릭  45,857원   (        0.50클릭)
+
+       클릭당 단가만 보면 1,000원이 제일 싸다. 그런데 **2주 3.7클릭으로는
+       아무것도 판정할 수 없다** — 그 검색어가 문의를 만드는지 아닌지를
+       모른 채 돈만 쓴다(대표님 지적 2026-09-21).
+
+       그래서 규칙을 뒤집었다. 먼저 **쓸 만한 클릭 수**를 넘기고, 그 조건을
+       넘는 칸 중에서 싼 것을 고른다.
+    """
+    for i, rung in enumerate(rungs):
+        if rung["clicks"] >= min_clicks:
+            return i
+    return None
+
+
+def _ctr_by_keyword(df: pd.DataFrame, notes: list[str]) -> dict[str, float]:
+    """검색어별 실측 클릭률(%) — `adscore` 가 표본 하한까지 걸러 낸 값만.
+
+    🔴 **클릭을 세는 곳은 모두 이것을 쓴다.** 「한도로 고르기」와 「필터로 뽑기」가
+       각자 다른 클릭률을 쓰면 같은 검색어의 2주 클릭이 두 화면에서 다르게
+       나온다(2026-09-21 — 한쪽은 `adscore` 의 클릭률, 한쪽은 모바일 클릭률을 써서
+       「산재보험」이 23.2회와 16.3회로 갈렸다).
+    """
+    from chiyu import adscore
+
+    out: dict[str, float] = {}
+    try:
+        scored = adscore.build(df)
+        if not scored.empty:
+            for _, item in scored.iterrows():
+                value = _clean(item.get("클릭률"))
+                if value is not None and str(item.get("클릭률추정") or "") != "추정":
+                    out[str(item.get("키워드") or "")] = float(value)
+    except Exception as exc:  # noqa: BLE001 — 사유를 화면에 그대로 올린다
+        notes.append(f"실측 클릭률을 읽지 못해 전부 기본값({adscore.FALLBACK_CTR}%)으로 셉니다 — {exc}")
+    return out
+
+
+def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
+    """한도를 정하면 **그 안에서 켤 검색어만** 돌려준다.
+
+    `limit` 기간 전체 한도(원) — 주면 `daily` 대신 이것을 쓴다 ·
+    `daily` 하루 예산(원) · `days` 기간(일) ·
+    `minClicks` 검색어당 최소 클릭(2주 기준, 기본 10회) ·
+    `rowCap` 한 줄이 한도에서 차지할 수 있는 최대 비율(기본 제한 없음) ·
+    `costlyOver` 이 금액을 넘는 입찰가는 「값비싼 구간」으로 분리(원) ·
+    `maxPerGroup` 지갑당 등록 상한.
+
+    ## 🔴 API 를 부르지 않는다 — 창고에서 고른다 (대표님 지시 2026-09-21)
+
+    전에는 화면이 한도를 바꿀 때마다 네이버에 물었다. 느리고, 값이 그때그때
+    달라져 어제와 오늘을 대조할 수도 없었다. 지금은 `collect_estimate.py` 가
+    미리 받아 둔 **창고**(`예상노출_입찰사다리.json`)를 읽고 **필터만** 한다.
+
+    ## 🔴 개수를 늘리지 않는다 — 한 칸씩 올려 산다 (대표님 지시 2026-09-21)
+
+    돈을 쓰는 방법은 둘이다. **검색어를 하나 더 켜거나, 켠 검색어의 입찰가를
+    한 칸 올리거나.** 이 함수는 매번 둘 중 «1,000원에 클릭이 더 붙는 쪽»을
+    사고, 더 살 게 없으면 멈춘다. 그래서 값이 오를수록 클릭이 많이 붙는
+    검색어에는 돈이 모이고, 3~4클릭짜리 줄이 스무 개 늘어서는 일이 없다.
+
+    ⚠️ 이 규칙은 **총 클릭을 최대로 만들지 않는다.** 총 클릭만 보면 맨 아래
+       칸을 여러 개 사는 쪽이 크다(사다리 아래가 클릭당 단가가 싸다). 그러나
+       2주 3.7클릭짜리로는 그 검색어가 문의를 만드는지 알 수 없다 — 클릭을
+       **쓸 수 있는 크기로** 모으는 것이 이 시험의 목적이다.
+
+    ## 🔴 검색량 × 클릭률로 세지 않는다
+
+    그 식은 확장검색을 못 세서 실측보다 37배 낮았고(#070), 그 값으로 자르면
+    2주에 0.05회짜리 줄이 목록을 채웠다. 지금 쓰는 노출은 **네이버가 준
+    추정**이다 — 「이 값을 걸면 몇 번 뜨나」를 입찰가 10단으로 직접 물은 값.
+
+    ⚠️ 클릭률만은 여전히 우리 값이다(`adscore`). 네이버는 추정 응답에서 클릭을
+       대개 0 으로 주기 때문이다. 검색량 200회 이상 72개의 실측 중앙값을 쓴다.
+    """
+    from chiyu import adscore, funnel
     from chiyu import channel as channel_mod
 
     params = params or {}
@@ -3004,175 +3283,719 @@ def budget_plan(params: dict[str, str] | None = None) -> dict[str, Any]:
             return default
         return min(max(value, lo), hi)
 
-    daily = int(_num("daily", 2000, 70, 100_000))
-    days = int(_num("days", 14, 1, 90))
-    row_cap = _num("rowCap", DEFAULT_ROW_CAP, 0.05, 1.0)
-    costly_over = int(_num("costlyOver", 1000, 70, 100_000))
-    fill = _num("fill", DEFAULT_FILL, 0.5, 1.0)
-    # 🔴 2026-09-20. 하한·상한이 없어 206개가 담겼고 **그중 193개가 예상 클릭
-    #    0.05회**였다(2주에 한 번도 안 눌린다는 뜻이다). 켜 두면 관리만 늘고
-    #    판정에는 못 쓴다.
-    #
-    #    🔴 그런데 하한을 2주 0.1회로 두면 **불승인·재심사 12개가 통째로 빠진다** —
-    #       그 계열은 검색량이 전부 가려져 있어 계산상 0.05회다. 전략 최우선 묶음을
-    #       계산 한 줄로 지울 수는 없다. 그래서 기본은 0.05(가려진 줄의 값)로 두고,
-    #       크기는 **지갑당 등록 상한**으로 잡는다. 「눌릴 줄」과 「노출만 볼 줄」의
-    #       구분은 화면이  로 한다.
-    min_clicks = _num("minClicks", 0.0, 0.0, 100.0) * days / DAYS_BASE
+    # 🔴 **기준은 파일에 저장해 둔다** (대표님 지시 2026-09-21). 한도·기간·
+    #    검색어당 최소 클릭·전환율·목표 손님 수를 매번 다시 넣지 않는다 —
+    #    저장해 두면 키워드만 새로 수집해도 **같은 자로** 다시 줄이 선다.
+    #    화면이 값을 주면 그 값이 이기고, 안 주면 저장된 기준을 쓴다.
+    saved = funnel.load(OUT)
+    목표 = saved.get("목표") or {}
+
+    days = int(_num("days", int(목표.get("기간") or DAYS_BASE), 1, 90))
+    limit_param = int(_num("limit", int(목표.get("한도") or 0), 0, 100_000_000))
+    daily = (max(int(limit_param / days), 70) if limit_param
+             else int(_num("daily", 2000, 70, 100_000)))
+    limit = limit_param or daily * days
+    target = _num("targetCustomers", float(목표.get("손님") or 0), 0, 1000)
+    # 🔴 기본값을 1.0 으로 되돌렸다 (2026-09-21). 「한 줄이 한도의 30%를 넘으면
+    #    뺀다」는 **개수를 늘리려고** 둔 마개였는데, 지금은 한곳에 모으는 것이
+    #    목적이다. 사무소가 굳이 흩고 싶을 때만 이 값을 내린다.
+    row_cap = _num("rowCap", 1.0, 0.05, 1.0)
+    # 🔴 「값비싼 구간」 지갑을 기본으로 끈다 (2026-09-21). 그 지갑은 진입가
+    #    바닥에서 사던 시절에 «비싼 줄이 예산을 먹는다»를 막으려고 둔 것인데,
+    #    지금은 값을 **일부러 올려** 사므로 고른 것이 전부 「비싼 줄」이 된다
+    #    (실측: 3개 전부 값비싼 구간). 갈래는 값이 아니라 **말의 성격**으로
+    #    나누는 것이 사무소에 쓸모 있다. 값으로 가르고 싶으면 이 값을 내린다.
+    costly_over = int(_num("costlyOver", 100_000, 70, 100_000))
+    # 한 번 클릭이 하루 예산의 절반을 넘으면 그 검색어 하나가 하루를 끝낸다.
+    bid_cap = int(daily * BID_CAP_RATIO)
+    min_clicks = _num("minClicks", float(목표.get("검색어당최소클릭") or MIN_CLICKS_BASE),
+                      0.0, 1000.0) * days / DAYS_BASE
     max_per_group = int(_num("maxPerGroup", 20, 1, 500))
 
-    df, source = _frame("all")
+    df, workbook = _frame("all")
     df = _with_channel(df)
-    notes: list[str] = [source.get("warning")] if source.get("warning") else []
+    notes: list[str] = [workbook.get("warning")] if workbook.get("warning") else []
+    store = _est_store()
+    ladders = store.get("행") or {}
+    office, office_note = _office_metrics()
+    scenario = str(params.get("scenario") or "").strip() or None
+    link = funnel.chain(office, saved, scenario=scenario)
+    head = {"daily": daily, "days": days, "limit": limit, "bid_cap": bid_cap,
+            "rowCap": row_cap, "costlyOver": costly_over,
+            "minClicks": round(min_clicks, 1), "target": round(target, 1) or None,
+            "criteria": saved, "funnel": link, "funnel_limits": funnel.limits(link),
+            "source": _source_for(OUT / EST_FILE, label="입찰가별 예상 성과 창고"),
+            "workbook": workbook}
+    if office_note:
+        notes.append(office_note)
     if df.empty or "키워드" not in df:
-        return {"daily": daily, "days": days, "groups": [], "totals": None,
-                "source": source, "notes": notes + ["수집한 키워드 표가 없습니다."]}
+        return {**head, "groups": [], "totals": None,
+                "notes": notes + ["수집한 키워드 표가 없습니다."]}
+    if not ladders:
+        return {**head, "groups": [], "totals": None, "notes": notes + [
+            "예상 성과 창고가 비어 있습니다. 「수집」에서 **입찰가별 예상 성과**를 "
+            "한 번 돌리면 채워집니다. 그 전에는 「얼마를 걸면 몇 번 뜨나」를 알 수 "
+            "없어 한도 안에서 고를 수가 없습니다."]}
 
     # 실측 클릭률은 `adscore` 가 판정한다(검색량이 작으면 못 믿는다는 하한 포함).
-    ctr_by_kw: dict[str, float] = {}
-    try:
-        scored = adscore.build(df)
-        if not scored.empty:
-            for _, item in scored.iterrows():
-                value = _clean(item.get("클릭률"))
-                if value is not None and str(item.get("클릭률추정") or "") != "추정":
-                    ctr_by_kw[str(item.get("키워드") or "")] = float(value)
-    except Exception as exc:  # noqa: BLE001 — 사유를 화면에 그대로 올린다
-        notes.append(f"실측 클릭률을 읽지 못해 전부 기본값({adscore.FALLBACK_CTR}%)으로 셉니다 — {exc}")
+    ctr_by_kw = _ctr_by_keyword(df, notes)
 
-    ceiling = adpush.bid_ceiling()
-    rows: list[dict[str, Any]] = []
-    for _, item in df.iterrows():
+    # 🔴 관련성·소음 판정을 여기서 다시 하지 않는다 — 워크북의 `제외사유` 와
+    #    `channel.ad_pool`(기관·서식 · 권역 밖)을 그대로 읽는다. 창고를 채운
+    #    기준과 같은 기준이라야 화면과 창고가 같은 말을 한다.
+    index: dict[str, dict[str, Any]] = {}
+    for _, item in df[channel_mod.ad_pool(df)].iterrows():
         row = _row_dict(item)
         kw = str(row.get("키워드") or "").strip()
         if not kw or str(row.get("제외사유") or "").strip():
             continue
-        # 🔴 기관·서식을 찾는 말을 빼는 판정은 `channel.route` 가 이미 한다
-        #    (`adscore.AD_NOISE`). 그걸 안 보고 있어서 「산업재해조사표양식」(월 710)과
-        #    「산재보험공단」(월 370)이 검색량 상위로 담겼다 — 둘 다 노무사를 찾는
-        #    사람이 아니다. 판정을 여기서 다시 하지 않고 그 열을 읽는다.
-        # 🔴 NOISE 만 걸렀더니 SKIP(건너뜀)이 그대로 담겼다 — 권역 밖 「전주산재」가
-        #    그렇게 들어왔다(2026-09-20). 둘 다 「광고로 사지 않는다」는 판정이다.
-        if str(row.get("채널") or "") in (channel_mod.NOISE, channel_mod.SKIP):
+        index.setdefault(kw, row)
+
+    # ── 후보 만들기 ────────────────────────────────────────────────────
+    # 검색어마다 «살 수 있는 칸»(입찰가별 노출·클릭·금액)과, 그중 클릭 하한을
+    # 넘는 가장 싼 칸(`entry`)을 붙여 둔다.
+    pool: dict[str, dict[str, Any]] = {}
+    무노출 = 하한미달 = 0
+    for kw, entry in ladders.items():
+        row = index.get(str(kw).strip())
+        if row is None:                      # 워크북에서 빠졌거나 광고 대상이 아니다
             continue
-        ads = _clean(row.get("노출광고수")) or 0
-        if int(ads) < 1:                       # 광고주가 하나도 없으면 수요 신호가 없다
-            continue
-        bid = _clean(row.get("최소노출입찰가"))
-        # 🔴 진입가를 못 받은 줄을 버리지 않는다. 네이버는 검색량이 가려진 말의
-        #    진입가를 주지 않는데 그 구간이 롱테일 독점 구간이다(`hidden.py`).
-        #    「얼마인지 모른다」가 「얼마가 나갈지 모른다」는 아니다 — 최저가로 건다.
-        unknown_bid = bid is None
-        bid = adscore.MIN_BID_FLOOR if unknown_bid else int(bid)
-        if bid > ceiling:                      # 상한을 넘는 줄은 애초에 등록되지 않는다
-            continue
-        hidden = bool(str(row.get("검색량비고") or "").strip())
-        volume = _clean(row.get("총검색량"))
-        volume = HIDDEN_VOLUME_CEIL if hidden else (int(volume) if volume is not None else None)
-        if volume is None:
+        ladder = _est_ladder(entry)
+        if not any(value >= 1 for value in ladder.values()):
+            무노출 += 1
             continue
         ctr = ctr_by_kw.get(kw, adscore.FALLBACK_CTR)
-        # 🔴 이 값은 «예상»이 아니라 «바닥»이다 (2026-09-20 정정).
-        #
-        #    검색량 × 클릭률은 「그 말 그대로 검색한 사람」만 센다. 그런데 네이버
-        #    검색광고는 **확장검색**으로 뜬다 — 등록한 키워드 하나가 유사 검색어
-        #    여럿에서, 모바일·PC·파트너 지면에서 노출된다.
-        #
-        #    실측이 그 차이를 보여 준다(#070). 「구로노무사」가 70원 입찰로
-        #    **90일 13만 노출**이었다. 월 검색량 수백 회짜리 말이다. 16개 키워드
-        #    90일 클릭 377건을 키워드당으로 펴면 **2주 3.7클릭**인데, 이 식으로는
-        #    0.1클릭이 나온다 — **37배 낮다.**
-        #
-        #    배수를 지어내 곱하지 않는다. 그것이 이 도구가 진입가에서 이미 겪은
-        #    실수다(도구 추정이 실제보다 214배 비쌌다). 대신 **이름을 바꾸고
-        #    한계를 말한다** — 실제 클릭·소진은 이보다 많을 수 있고, 돈을 실제로
-        #    막는 것은 이 숫자가 아니라 **광고그룹 일예산**이다.
-        clicks_min = volume * ctr / 100 * days / MONTH_DAYS
-        rows.append({
-            "keyword": kw, "bid": bid, "bid_unknown": unknown_bid,
-            "volume": (None if hidden else volume), "hidden": hidden,
+        rungs = _est_rungs(ladder, bid_cap, days, ctr)
+        start = _est_entry(rungs, min_clicks)
+        if start is None:
+            하한미달 += 1
+            continue
+        volume = _clean(row.get("총검색량"))
+        hidden = bool(str(row.get("검색량비고") or "").strip())
+        pool[kw] = {
+            "keyword": kw, "rungs": rungs, "entry": start,
+            "volume": (None if hidden else (int(volume) if volume is not None else None)),
+            "hidden": hidden,
             "ctr": round(ctr, 2), "ctr_measured": kw in ctr_by_kw,
-            "ads": int(ads),
-            "clicks_min": round(clicks_min, 2),
-            "cost_min": int(round(clicks_min * bid)),
+            "ads": int(_clean(row.get("노출광고수")) or 0),
             "intent": row.get("검색의도"), "disease": row.get("매칭질병"),
             "job": row.get("매칭직종"), "grade": row.get("추천등급"),
-            "group": _plan_group(row, bid, costly_over),
-        })
+            "group": _plan_group(row, rungs[start]["bid"], costly_over),
+        }
 
-    buckets: dict[str, list[dict[str, Any]]] = {key: [] for key, _ in _PLAN_GROUPS}
-    for row in rows:
-        buckets[row["group"]].append(row)
+    # ── 한 칸씩 사기 ───────────────────────────────────────────────────
+    # 매번 «1,000원당 클릭이 가장 많이 붙는 한 수»를 산다. 그 한 수는
+    #   ① 아직 안 켠 검색어를 클릭 하한 칸에서 켜기, 또는
+    #   ② 이미 켠 검색어의 입찰가를 한 칸 올리기
+    # 둘 중 하나다. 같은 자로 재기 때문에 «개수를 늘릴까 값을 올릴까»를
+    # 사람이 고르지 않아도 된다.
+    row_limit = limit * row_cap
+    at: dict[str, int] = {}        # 켠 검색어 → 지금 서 있는 칸
+    used = 0
+    per_group: dict[str, int] = {key: 0 for key, _ in _PLAN_GROUPS}
 
-    # 지갑은 균등이 아니라 **줄 수 비례**로 나눈다. 롱테일은 줄이 많고 한 줄이
-    # 거의 안 쓰므로, 균등하게 주면 값비싼 구간이 먼저 말라붙는다.
-    total_rows = sum(len(v) for v in buckets.values()) or 1
+    def _clicks_of(chosen: dict[str, int]) -> float:
+        return sum(pool[kw]["rungs"][step]["clicks"] for kw, step in chosen.items())
+
+    # 목표 손님 수를 채우는 데 필요한 클릭. 전환 사슬이 덜 찼으면 `None` 이라
+    # 목표로 멈추지 않는다 — 모르는 값으로 예산을 끊지 않는다.
+    need_clicks = None
+    if target:
+        rate_click = (link["클릭당문의"] or {}).get("rate")
+        rate_conv = (link["문의당착수"] or {}).get("rate")
+        if rate_click and rate_conv:
+            need_clicks = target / (rate_click * rate_conv)
+
+    while True:
+        if need_clicks is not None and _clicks_of(at) >= need_clicks:
+            break
+        best: tuple[float, str, int, int] | None = None   # (효율, 검색어, 칸, 추가금액)
+        for kw, item in pool.items():
+            rungs, here = item["rungs"], at.get(kw)
+            if here is None:
+                step, base_cost, base_clicks = item["entry"], 0, 0.0
+                if per_group[item["group"]] >= max_per_group:
+                    continue
+            else:
+                step = here + 1
+                if step >= len(rungs):
+                    continue
+                base_cost, base_clicks = rungs[here]["cost"], rungs[here]["clicks"]
+            add_cost = rungs[step]["cost"] - base_cost
+            add_clicks = rungs[step]["clicks"] - base_clicks
+            if add_cost <= 0 or add_clicks <= 0:
+                continue
+            if used + add_cost > limit or rungs[step]["cost"] > row_limit:
+                continue
+            score = add_clicks / add_cost
+            if best is None or score > best[0]:
+                best = (score, kw, step, add_cost)
+        if best is None:
+            break
+        _score, kw, step, add_cost = best
+        if kw not in at:
+            per_group[pool[kw]["group"]] += 1
+        at[kw] = step
+        used += add_cost
+
+    # ── 고른 결과 펴기 ─────────────────────────────────────────────────
+    def _row(kw: str, step: int, **extra: Any) -> dict[str, Any]:
+        item, rung = pool[kw], pool[kw]["rungs"][step]
+        return {key: item[key] for key in
+                ("keyword", "volume", "hidden", "ctr", "ctr_measured", "ads",
+                 "intent", "disease", "job", "grade", "group")} | {
+            "bid": rung["bid"], "imp": rung["imp"],
+            "clicks": rung["clicks"], "cost": rung["cost"],
+            # 「한 칸 더 올리면 얼마에 몇 클릭이 붙나」 — 남은 한도가 생겼을 때
+            # 사무소가 손으로 올릴 수 있게 다음 칸을 함께 낸다.
+            "next": (pool[kw]["rungs"][step + 1]
+                     if step + 1 < len(pool[kw]["rungs"]) else None),
+            "steps": len(pool[kw]["rungs"]), "step": step,
+            # 클릭에서 손님까지. 사슬이 덜 찼으면 `None` — 0 으로 채우지 않는다.
+            "funnel": funnel.expect(rung["clicks"], rung["cost"], link)} | extra
+
     groups: list[dict[str, Any]] = []
     for key, label in _PLAN_GROUPS:
-        pool = buckets[key]
-        share = len(pool) / total_rows
-        group_daily = max(int(daily * share), 0)
-        budget = group_daily * days
-        limit, row_limit = budget * fill, budget * row_cap
-        # 검색량이 있는 줄을 먼저 본다 — 판정에 쓸 신호가 그쪽에 있다.
-        # 🔴 **클릭 추정으로 줄 세우지 않는다** (2026-09-20 정정). 그 값은 실측보다
-        #    37배 낮은 바닥값이라, 그걸로 자르면 엉뚱한 줄이 잘린다.
-        #    대신 «수요가 증명된 순»으로 본다 —
-        #      ① 검색량이 공개된 줄(네이버가 값을 줄 만큼 검색이 있다)
-        #      ② 광고 자리가 많은 줄(광고주가 그만큼 돈을 걸고 있다)
-        #      ③ 검색량이 큰 줄
-        pool.sort(key=lambda x: (x["hidden"], -x["ads"], -(x["volume"] or 0), x["cost_min"]))
-        used, taken, dropped = 0, [], []
-        for row in pool:
-            if min_clicks and row["clicks_min"] < min_clicks:
-                dropped.append({**row,
-                                "why": f"최소 추정 {days}일 {row['clicks_min']}회 — 하한 미만"})
+        taken = sorted((_row(kw, step) for kw, step in at.items()
+                        if pool[kw]["group"] == key),
+                       key=lambda item: -item["clicks"])
+        # 못 담은 후보는 **왜 못 담았는지**와 함께 낸다. 값이 비싸서인지,
+        # 한도가 다 차서인지가 다른 이야기다.
+        rest = []
+        for kw, item in pool.items():
+            if item["group"] != key or kw in at:
                 continue
-            if row["cost_min"] > row_limit:
-                dropped.append({**row, "why": "한 줄이 이 지갑 예산을 독식합니다"})
-                continue
-            if len(taken) >= max_per_group:
-                dropped.append({**row, "why": f"이 지갑의 등록 상한 {max_per_group}개를 넘습니다"})
-                continue
-            if taken and used + row["cost_min"] > limit:
-                dropped.append({**row, "why": "남은 예산을 넘깁니다"})
-                continue
-            used += row["cost_min"]; taken.append(row)
+            entry = item["rungs"][item["entry"]]
+            why = ("한 줄이 한도의 {:.0%}를 넘습니다".format(row_cap)
+                   if entry["cost"] > row_limit else
+                   "남은 한도({:,}원)로는 이 검색어의 {:,}원짜리 칸을 못 삽니다"
+                   .format(max(limit - used, 0), entry["cost"]))
+            rest.append(_row(kw, item["entry"], why=why))
+        rest.sort(key=lambda item: -item["clicks"])
+        spent = sum(item["cost"] for item in taken)
         groups.append({
-            "key": key, "label": label, "daily": group_daily, "budget": budget,
-            "candidates": len(pool), "picked": len(taken),
-            "clicks_min": round(sum(x["clicks_min"] for x in taken), 1), "cost_min": used,
-            "ratio": round(used / budget, 3) if budget else None,
-            "rows": taken, "dropped": dropped[:20],
+            "key": key, "label": label,
+            "candidates": len(taken) + len(rest), "picked": len(taken),
+            "clicks": round(sum(item["clicks"] for item in taken), 1),
+            "cost": spent, "imp": sum(item["imp"] for item in taken),
+            "ratio": round(spent / used, 3) if used else None,
+            "rows": taken, "dropped": rest[:20],
         })
 
-    cost = sum(g["cost_min"] for g in groups)
-    budget = sum(g["budget"] for g in groups)
-    if not ctr_by_kw:
-        notes.append(f"실측 클릭률이 붙은 검색어가 없어 전부 기본값 {adscore.FALLBACK_CTR}% 로 셌습니다.")
+    picked = [row for group in groups for row in group["rows"]]
+    clicks = round(sum(row["clicks"] for row in picked), 1)
+    info = [row for row in picked if str(row.get("intent") or "").startswith("3_")]
+
+    # ── 클릭에서 손님까지 ─────────────────────────────────────────────
+    got = funnel.expect(clicks, used, link)
+    # 🔴 **점 하나를 내보내지 않는다.** 전환은 업계 평균이라 보수~낙관이 몇 배로
+    #    갈린다. 세 줄을 늘 함께 보내 화면이 폭을 숨기지 못하게 한다.
+    scale = funnel.scenarios(clicks, used, office, saved)
+    # 목표를 못 채웠으면 «얼마가 더 있어야 하나»를 낸다. 한도를 늘리라는 말이
+    # 아니라, 이 한도로는 거기까지 못 간다는 사실을 숫자로 보여 주는 것이다.
+    target_note = None
+    if target and need_clicks is not None:
+        if clicks + 0.05 >= need_clicks:
+            target_note = {"reached": True, "need_clicks": round(need_clicks, 1),
+                           "need_cost": used}
+        else:
+            # 지금 단가(클릭당 실제 소진)가 그대로 이어진다고 보고 역산한다.
+            per_click = used / clicks if clicks else None
+            target_note = {
+                "reached": False, "need_clicks": round(need_clicks, 1),
+                "need_cost": int(round(need_clicks * per_click)) if per_click else None}
     notes.append(
-        f"검색량이 가려진 줄은 「10회 미만」의 최대치인 {HIDDEN_VOLUME_CEIL}회로 셌습니다 — "
-        "0 이 아니라 모름이고, 실제는 이보다 적을 수 있습니다.")
+        f"노출은 **네이버가 준 추정**입니다 — 「이 검색어를 얼마에 걸면 몇 번 뜨나」를 "
+        f"입찰가 {len(store.get('입찰가단') or [])}단 × 기기 2종으로 미리 받아 둔 "
+        f"창고({store.get('수집일') or '수집일 미상'} 수집, 검색어 {len(ladders):,}개)에서 "
+        "골랐습니다. 이 화면은 네이버를 부르지 않습니다.")
+    보기 = ""
+    if picked:
+        top = max(picked, key=lambda row: row["clicks"])
+        바닥 = pool[top["keyword"]]["rungs"][0]
+        if 바닥["bid"] < top["bid"]:
+            보기 = (f"「{top['keyword']}」는 {바닥['bid']:,}원에 걸면 {days}일 "
+                    f"{바닥['clicks']}클릭인데 {top['bid']:,}원에 걸면 {top['clicks']}클릭입니다 — "
+                    f"클릭당 단가는 {바닥['bid']:,}원이 싸지만 {바닥['clicks']}클릭으로는 그 말이 "
+                    "문의를 만드는지 알 수 없습니다. ")
     notes.append(
-        "🔴 클릭·소진은 «예상»이 아니라 «바닥»입니다. 검색량 × 클릭률은 그 말 그대로 "
-        "검색한 사람만 세는데, 네이버 검색광고는 확장검색으로 유사 검색어·여러 지면에 "
-        "함께 뜹니다. 사무소 실측에서 「구로노무사」 하나가 90일 13만 노출이었고, "
-        "16개 키워드의 키워드당 클릭을 2주로 펴면 3.7회인데 이 식으로는 0.1회가 "
-        "나옵니다 — 37배 낮습니다. 실제 클릭·소진은 이보다 많을 수 있습니다.")
+        f"🔴 **검색어 개수를 늘리지 않고 한 칸씩 올려 샀습니다.** {보기}그래서 **검색어당 "
+        f"{min_clicks:.0f}회**를 먼저 넘기고, 남은 한도는 «1,000원당 클릭이 가장 많이 붙는 "
+        "쪽»에 — 새 검색어를 켜든 입찰가를 한 칸 올리든 — 붙였습니다.")
     notes.append(
-        "그래서 **돈을 실제로 막는 것은 이 숫자가 아니라 광고그룹 일예산**입니다. "
-        "소진액은 «이 정도는 나간다»의 바닥이지 «이 이상은 안 나간다»가 아닙니다.")
+        f"클릭은 노출의 {adscore.FALLBACK_CTR}%(검색량 200회 이상 72개의 실측 중앙값)로 "
+        "셉니다 — 네이버 추정 응답은 클릭을 대개 0 으로 주기 때문입니다.")
+    notes.append(
+        f"창고 {len(ladders):,}개 중 {무노출:,}개는 어느 값을 걸어도 네이버가 노출 0 을 "
+        f"주고, {하한미달:,}개는 클릭당 최대 {bid_cap:,}원 안에서 {days}일 "
+        f"{min_clicks:.0f}회를 못 넘겨 빠졌습니다. 네이버 추정은 보수적입니다 — "
+        "「구로노무사」는 사무소 실측에서 90일 13만 노출인데 이 API 는 0 을 줍니다.")
+    # 「값비싼 구간」은 기본으로 꺼 둔 지갑이라(`costly_over`), 비어 있는 것이
+    # 정상이다. 그것을 「검색량이 작아 못 담았다」로 적으면 거짓말이 된다.
+    켜진지갑 = {key for key, _ in _PLAN_GROUPS} - (
+        {"costly"} if costly_over >= bid_cap else set())
+    없음 = [group["label"] for group in groups
+            if group["key"] in 켜진지갑 and not group["picked"] and not group["candidates"]]
+    밀림 = [group["label"] for group in groups
+            if group["key"] in 켜진지갑 and not group["picked"] and group["candidates"]]
+    if 없음:
+        notes.append(
+            f"🔴 **{' · '.join(없음)} 에는 후보가 하나도 없습니다.** 그 계열은 검색량이 "
+            f"작아 클릭당 {bid_cap:,}원까지 올려도 {days}일 {min_clicks:.0f}회를 못 채웁니다 — "
+            "돈으로 살 수 있는 말이 아니라 글로 가야 하는 말입니다(플레이북 §10).")
+    if 밀림:
+        notes.append(
+            f"{' · '.join(밀림)} 은 조건을 넘는 후보가 있는데 **한도에 밀렸습니다.** "
+            "지갑을 펴면 무엇이 얼마에 밀렸는지 줄마다 적혀 있습니다.")
+    if info:
+        notes.append(
+            f"방법·절차를 알아보는 정보형이 {len(info)}개 들어 있습니다"
+            f"({', '.join(row['keyword'] for row in info[:5])}). 플레이북은 이런 말에 "
+            "광고 대신 글을 쓰라고 합니다 — 클릭이 나는 구간이 여기뿐이라 담았으니, "
+            "빼시려면 그만큼 클릭이 줄어듭니다.")
+    if got:
+        clk, cvt = link["클릭당문의"], link["문의당착수"]
+        notes.append(
+            f"손님 수는 **클릭 {clicks}회 × 클릭당 문의 {clk['rate'] * 100:.1f}% × "
+            f"문의당 착수 {cvt['rate'] * 100:.0f}%** = 약 {got['customers']}명입니다. "
+            f"클릭당 문의는 {clk['source']}, 문의당 착수는 {cvt['source']}입니다.")
+        if not link["measured"]:
+            폭 = [row for row in scale if row["이름"] in ("보수", "낙관")]
+            범위 = (f" 보수~낙관으로 보면 {폭[0]['손님']}~{폭[-1]['손님']}명입니다."
+                    if len(폭) == 2 else "")
+            notes.append(
+                "🔴 **이 전환율은 이 사무소가 잰 값이 아니라 업계 평균입니다.** 공개된 "
+                "한국 산재 노무사 수치가 없어 미국 구글애즈 법률 업종과 한국 일반 "
+                "랜딩페이지 값을 가져왔습니다 — 시작점일 뿐이고, 틀리면 손님 수와 "
+                f"손님당 비용이 그 배수만큼 통째로 틀립니다.{범위}")
+    if target_note and not target_note["reached"]:
+        notes.append(
+            f"🔴 **목표 {target:.0f}명은 이 한도로 못 채웁니다.** 목표를 채우려면 클릭 "
+            f"{target_note['need_clicks']}회가 필요한데 한도 {limit:,}원으로는 {clicks}회까지입니다"
+            + (f" — 지금 단가면 약 {target_note['need_cost']:,}원이 듭니다."
+               if target_note.get("need_cost") else "."))
     return {
-        "daily": daily, "days": days, "rowCap": row_cap, "costlyOver": costly_over,
-        "groups": groups,
-        "totals": {"budget": budget, "cost_min": cost,
-                   "ratio": round(cost / budget, 3) if budget else None,
-                   "clicks_min": round(sum(g["clicks_min"] for g in groups), 1),
-                   "picked": sum(g["picked"] for g in groups),
-                   "candidates": sum(g["candidates"] for g in groups),
-                   "band": {"low": int(cost * (1 - CLICK_BAND)), "high": int(cost * (1 + CLICK_BAND))}},
+        **head, "groups": groups,
+        "totals": {"budget": limit, "cost": used,
+                   "ratio": round(used / limit, 3) if limit else None,
+                   "clicks": clicks,
+                   "imp": sum(row["imp"] for row in picked),
+                   "picked": len(picked),
+                   "candidates": len(pool),
+                   "per_keyword": round(clicks / len(picked), 1) if picked else 0,
+                   "info": len(info),
+                   # 클릭에서 손님까지. 사슬이 덜 찼으면 `None` 이고 `scale` 이 대신 온다.
+                   "funnel": got, "scale": scale, "target": target_note},
+        "notes": notes,
+    }
+
+
+BLOG_FILE = "블로그문서수.json"
+
+
+def _blog_counts() -> tuple[dict[str, int], dict[str, Any]]:
+    """블로그 문서수 — 워크북(발굴이 센 상위 300개) + `collect_blogcount.py` 창고.
+
+    창고 값이 있으면 그것을 쓴다(더 최근이고, 필터가 보는 말 전부를 센다).
+    실패로 남은 `None` 은 **빼고** 돌려준다 — 0건과 섞이면 「글이 비어 있다」가 된다.
+    """
+    counts: dict[str, int] = {}
+    for view in ("recommended", "disease"):
+        sheet, _source = _frame(view)
+        if sheet.empty or "블로그문서수" not in sheet:
+            continue
+        for kw, value in zip(sheet["키워드"].astype(str).str.strip(), sheet["블로그문서수"]):
+            value = _clean(value)
+            if value is not None:
+                counts.setdefault(kw, int(value))
+    cache = _read_json(OUT / BLOG_FILE) or {}
+    for kw, value in (cache.get("문서수") or {}).items():
+        if value is not None:
+            counts[str(kw).strip()] = int(value)
+    return counts, {"file": BLOG_FILE, "collected": cache.get("수집일"),
+                    "from_cache": sum(1 for v in (cache.get("문서수") or {}).values()
+                                      if v is not None)}
+
+
+def _filter_row(row: dict[str, Any], member: dict[str, list[str]], fid: str,
+                weights: dict[str, float]) -> dict[str, Any]:
+    return {
+        "keyword": row["kw"], "score": _clean(row["score"]), "grade": row["grade"],
+        "rank": int(row["rank"]),
+        "volume": _clean(row["vol"]), "masked": bool(row["masked"]),
+        "ads": _clean(row["ads"]), "entry": _clean(row["entry"]),
+        "blog": _clean(row["blog"]), "ctr": _clean(row["ctr"]),
+        "wh_clicks": _clean(row["wh_clicks"]), "wh_bid": _clean(row["wh_bid"]),
+        "intent": row["intent"] or None, "disease": row["disease"] or None,
+        "job": row["job"] or None, "area": bool(row["area"]),
+        # 이 말이 걸린 **다른** 필터. 여럿에 걸릴수록 이유가 겹친다는 뜻이다.
+        "also": [other for other in member.get(row["kw"], []) if other != fid],
+        "parts": {name: _clean(row.get(f"항목:{name}")) for name in weights},
+    }
+
+
+def keyword_filters(params: dict[str, str] | None = None) -> dict[str, Any]:
+    """필터 A~H 로 나눠 뽑은 키워드와 점수. 계약 — 화면 「필터로 뽑기」.
+
+    `filter` 를 주면 그 필터의 줄 **전부**를, 안 주면 필터마다 상위 `top`(기본 10)개와
+    요약을 준다. `minScore`(0~100) · `grade`(S·A·B·C, 쉼표로 여럿)로 거른다.
+
+    🔴 **여기도 네이버를 부르지 않는다.** 워크북 · `블로그문서수.json` ·
+       `예상노출_입찰사다리.json` 을 키워드로 붙여 필터만 한다. 새 수집을 돌리면
+       같은 필터·같은 점수식으로 다시 줄이 선다 — 기준은 `키워드_선별기준.json` 의
+       `필터` 칸에 저장된다.
+    """
+    from chiyu import adscore, funnel
+    from chiyu import channel as channel_mod
+    from chiyu import filters as filter_mod
+
+    params = params or {}
+    saved = funnel.load(OUT)
+    목표 = saved.get("목표") or {}
+    days = int(목표.get("기간") or DAYS_BASE)
+    daily = max(int((목표.get("한도") or 100_000) / max(days, 1)), 70)
+    # budget_plan 과 같은 규칙 — 한 번 클릭이 하루 예산의 절반을 넘지 않게.
+    bid_cap = int(daily * BID_CAP_RATIO)
+
+    df, source = _frame("all")
+    df = _with_channel(df)
+    if df.empty or "키워드" not in df:
+        return {"filters": [], "overlap": [], "source": source,
+                "notes": ["수집한 키워드 표가 없습니다."]}
+    reason = df["제외사유"].fillna("").astype(str).str.strip() if "제외사유" in df else ""
+    pool = df[(reason == "") & channel_mod.ad_pool(df)]
+    local, _local_source = _frame("local")
+    # 동네 말(필터 H)은 「구로노무사」처럼 산재 말이 없어도 받으므로 관련성 판정을
+    # 건너뛴다. 그래도 **이 사무소가 맡지 않는 일**(제외어·괴롭힘·임금체불…)은 뺀다 —
+    # 「구로임금체불노무사」가 동네 말로 올라오면 안 된다.
+    if not local.empty and "키워드" in local:
+        from chiyu import scoring
+        from chiyu.seeds import Vocabulary
+
+        vocab = Vocabulary.load()
+        local = local[[scoring.off_target(str(k), vocab) is None for k in local["키워드"]]]
+    blog, blog_meta = _blog_counts()
+    notes: list[str] = [source.get("warning")] if source.get("warning") else []
+    table = filter_mod.frame(pool, local, blog, _est_store().get("행") or {},
+                             bid_cap, days, adscore.FALLBACK_CTR,
+                             ctr_map=_ctr_by_keyword(df, notes),
+                             month_days=LADDER_MONTH_DAYS)
+    ran = filter_mod.run(table, saved.get("필터") or {})
+
+    which = str(params.get("filter") or "").strip().upper()
+    top = int(_clean(params.get("top")) or (0 if which else 10))
+    min_score = float(_clean(params.get("minScore")) or 0)
+    grades = {g.strip().upper() for g in str(params.get("grade") or "").split(",") if g.strip()}
+
+    out_filters = []
+    for f in ran["filters"]:
+        hit = ran["results"][f.id]
+        base = filter_mod.BY_ID[f.id]
+        shown = hit[hit["score"] >= min_score] if not hit.empty else hit
+        if grades and not shown.empty:
+            shown = shown[shown["grade"].isin(grades)]
+        if which and f.id != which:
+            rows = []
+        else:
+            view = shown.head(top) if top else shown
+            rows = [_filter_row(r, ran["member"], f.id, f.weights)
+                    for r in view.to_dict("records")]
+        out_filters.append({
+            "id": f.id, "name": f.name, "what": f.what, "channel": f.channel,
+            "basis": f.basis, "caution": f.caution,
+            "condition": f.cond_text(f.params) if f.cond_text else "",
+            "params": f.params, "defaults": {"params": base.params, "weights": base.weights},
+            "changed": f.params != base.params or f.weights != base.weights,
+            "weights": [{"key": k, "weight": w, "label": filter_mod.COMPONENTS[k]["label"],
+                         "how": filter_mod.COMPONENTS[k]["how"]} for k, w in f.weights.items()],
+            "count": int(len(hit)), "shown": int(len(shown)),
+            "grades": {g: int((hit["grade"] == g).sum()) for g in ("S", "A", "B", "C")}
+                      if not hit.empty else {},
+            "rows": rows,
+        })
+
+    # 여러 필터에 걸린 말 — 이유가 겹치는 말이 가장 믿을 만하다.
+    scores = {f.id: dict(zip(ran["results"][f.id]["kw"], ran["results"][f.id]["score"]))
+              for f in ran["filters"]}
+    overlap = []
+    for kw, ids in ran["member"].items():
+        if len(ids) < 2:
+            continue
+        overlap.append({"keyword": kw, "filters": ids,
+                        "avg": round(sum(scores[i][kw] for i in ids) / len(ids), 1)})
+    overlap.sort(key=lambda item: (-len(item["filters"]), -item["avg"]))
+
+    with_blog = int(table["blog"].notna().sum())
+    if source.get("rechecked"):
+        notes.append(
+            f"수집 뒤에 바뀐 규칙으로 {source['rechecked']}개를 더 걸렀습니다 — 「산재 밖 노무 업무」"
+            "(괴롭힘·임금체불·해고…, `data/other_work.txt`)와 「직종+노무사」만 있는 말입니다. "
+            "워크북에는 남아 있고 다음 발굴 때 같은 규칙으로 빠집니다.")
+    notes.append(
+        f"블로그 문서수는 {with_blog:,}/{len(table):,}개에 있습니다"
+        + ("." if with_blog >= len(table) * 0.9 else
+           " — 나머지는 필터 C 에서 빠집니다. 「수집」에서 블로그 문서수를 돌리면 채워집니다."))
+    notes.append(
+        "점수는 **필터 안의 순위**로 매긴 0~100점입니다. 필터끼리 점수를 비교하지 마십시오 — "
+        "A 의 90점과 C 의 90점은 각자 무리 안에서 앞쪽이라는 뜻일 뿐입니다.")
+    notes.append(
+        "가중치는 측정값이 아니라 설계 선택입니다. 필터의 목적을 가장 직접 말하는 항목에 "
+        "큰 몫을 줬고, 바꾸면 `키워드_선별기준.json` 에 저장됩니다.")
+    return {
+        "filters": out_filters, "overlap": overlap[:50], "total": int(len(table)),
+        "bid_cap": bid_cap, "days": days, "blog": {**blog_meta, "with": with_blog},
         "source": source, "notes": notes,
     }
+
+
+PAGE1_FILE = "1페이지_입찰가.json"
+
+
+def page_one(keywords: list[str], *, refresh: bool = False) -> dict[str, Any]:
+    """검색어 여럿의 «1페이지에 뜨려면 얼마» — 모바일 5위·PC 10위(막차가)와 1위가.
+
+    🔴 왜 (2026-09-28, 대표님: "등록했다는데 네이버에 검색하면 1페이지에 안 뜬다 —
+       1페이지에 뜨기 위한 입찰가도 알려 달라"). 화면의 평균 순위는 **90일 평균**이고
+       대부분이 확장검색(비슷한 검색어) 노출이다. 그 말을 그대로 쳤을 때 1페이지에 드는지는
+       네이버의 순위별 입찰가 추정(`average-position-bid`)으로만 알 수 있다.
+
+    값은 세 곳에서 온다 — 먼저 있는 것을 쓴다.
+      ① 기기별 진입가 파일(매일 수집, `collect_device.py`)
+      ② 보관(`1페이지_입찰가.json`, 설정의 「키워드 보관 시간」 안)
+      ③ 네이버에 지금 묻기 — 50개씩 묶어 기기 2 × 순위 2 = 4회
+    `refresh=True` 면 ①·②를 건너뛰고 ③을 한다.
+
+    ⚠️ 막차가는 «평균 N위» 추정이라 그 값으로 걸어도 어떤 검색에서는 밀린다(`pagebid` 머리말).
+    ⚠️ 70원은 «싸다»가 아니라 «네이버가 값을 모른다»다(#038) — `모름` 으로 표시한다.
+    """
+    from chiyu import adpush
+    from chiyu.pagebid import FLOOR, PAGE_LAST
+
+    want = [k for k in dict.fromkeys(str(k).strip() for k in keywords) if k]
+    hours = adpush.keyword_cache_hours()
+    out: dict[str, dict[str, Any]] = {}
+    source: dict[str, str] = {}
+
+    def cell(last: Any, first: Any) -> dict[str, Any]:
+        last_v = int(last) if isinstance(last, (int, float)) else None
+        first_v = int(first) if isinstance(first, (int, float)) else None
+        return {"last": last_v, "first": first_v,
+                "last_unknown": last_v is not None and last_v <= FLOOR,
+                "first_unknown": first_v is not None and first_v <= FLOOR}
+
+    dev_file = _read_json(OUT / "기기별_진입가.json") or {}
+    dev_rows = dev_file.get("검색어") or []
+    dev = ({str(r.get("키워드") or "").strip(): r for r in dev_rows if isinstance(r, dict)}
+           if isinstance(dev_rows, list) else {})
+    if not refresh:
+        for k in want:
+            r = dev.get(k)
+            if r and (r.get("모바일막차가") is not None or r.get("PC막차가") is not None):
+                out[k] = {d: cell(r.get(f"{d}막차가"), r.get(f"{d}1위가")) for d in ("모바일", "PC")}
+                source[k] = f"기기별 진입가({dev_file.get('수집일') or '?'} 수집)"
+    store = _read_json(OUT / PAGE1_FILE) or {}
+    items = store.get("items") or {}
+    if not refresh:
+        for k in want:
+            got = items.get(k)
+            if k not in out and got and _fresh(str(got.get("at") or ""), hours):
+                out[k] = got["value"]
+                source[k] = f"보관({got.get('at')})"
+    need = [k for k in want if k not in out]
+    error, calls = None, 0
+    if need:
+        try:
+            from chiyu.api import NaverAdsClient
+            from chiyu.config import Settings
+
+            client = NaverAdsClient(Settings.load())
+            got_bids: dict[tuple[str, str], dict[str, int]] = {}
+            for device, api in (("모바일", "MOBILE"), ("PC", "PC")):
+                got_bids[(device, "last")] = client.average_position_bid(need, device=api, position=PAGE_LAST[device])
+                got_bids[(device, "first")] = client.average_position_bid(need, device=api, position=1)
+            calls = client.call_count
+            now = datetime.now().isoformat(timespec="seconds")
+            for k in need:
+                value = {d: cell(got_bids[(d, "last")].get(k), got_bids[(d, "first")].get(k))
+                         for d in ("모바일", "PC")}
+                if all(value[d]["last"] is None and value[d]["first"] is None for d in value):
+                    continue
+                out[k] = value
+                source[k] = "방금 네이버에서 받음"
+                items[k] = {"at": now, "value": value}
+            store["items"] = items
+            try:
+                (OUT / PAGE1_FILE).write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
+            except OSError:
+                pass
+        except Exception as exc:  # noqa: BLE001 — 키가 없거나 네이버 오류. 사유를 그대로 낸다
+            error = f"{type(exc).__name__}: {exc}"
+    return {"rows": out, "source": source, "page_last": PAGE_LAST, "hours": hours,
+            "calls": calls, "error": error,
+            "missing": [k for k in want if k not in out]}
+
+
+# 실측 평균 순위가 1페이지 안인데 네이버 추정이 지금 입찰가의 이 배수보다 크면 «추정이 크게 비싸다».
+ESTIMATE_DOUBT = 3
+
+
+def page_one_verdict(value: dict[str, Any] | None, bid: int | None, cap: int | None,
+                     device: str = "모바일", actual_rank: float | None = None,
+                     actual_days: int | None = None) -> dict[str, Any] | None:
+    """지금 입찰가로 1페이지(그 기기 막차가)에 드는가 — 한 줄 판정과 올릴 값.
+
+    🔴 **실측이 추정보다 먼저다** (2026-09-28). 네이버 추정(`average-position-bid`)은 이 계정에서
+       실측과 크게 어긋났다 — 「폐암산재」 모바일 5위 추정 37,690원인데 실측은 200원 입찰로
+       90일 평균 1.8위였다(#070 의 «추정이 214배 비쌌다»와 같은 현상). 추정만 보여 주면 사무소가
+       입찰가를 수십 배 올리게 된다. 그래서 실측 평균 순위가 있으면 그것을 먼저 말하고, 추정이
+       그보다 `ESTIMATE_DOUBT`배 넘게 비싸면 «추정이 크게 비싸다»고 붙인다.
+       ⚠️ 실측 순위는 확장검색 노출까지 합친 평균이다 — 이 말을 그대로 쳤을 때의 순위와 다를 수 있다.
+    """
+    from chiyu.pagebid import PAGE_LAST
+
+    if not value or device not in value:
+        if actual_rank:
+            return {"state": "실측", "target": None, "actual_rank": actual_rank,
+                    "say": f"실측 평균 {actual_rank:g}위({actual_days or '?'}일, 확장검색 포함) — 네이버 1페이지 추정은 아직 받지 못했습니다"}
+        return None
+    c = value[device]
+    last = c.get("last")
+    if last is None:
+        return {"state": "모름", "say": f"{device} 1페이지 값을 받지 못했습니다", "target": None}
+    page = PAGE_LAST[device]
+    estimate = int(-(-int(last) // 10) * 10)
+    if actual_rank and bid and actual_rank <= page:
+        doubt = estimate > bid * ESTIMATE_DOUBT and not c.get("last_unknown")
+        return {"state": "실측 안", "target": None, "actual_rank": actual_rank, "estimate": estimate, "doubt": doubt,
+                "say": (f"실측으로는 {bid:,}원에 평균 {actual_rank:g}위({actual_days or '?'}일) — 1페이지({page}위까지) 안입니다"
+                        + (f". 네이버 추정({estimate:,}원)은 실측보다 크게 비쌉니다 — 추정만 보고 올리지 마세요"
+                           if doubt else ""))}
+    if c.get("last_unknown"):
+        return {"state": "모름", "target": None,
+                "say": (f"네이버가 {device} 1페이지 값을 모릅니다(70원) — 경쟁이 거의 없어 최저가로도 뜰 수 있지만 "
+                        "보장은 아닙니다")}
+    target = estimate                               # 10원 단위 올림
+    first = c.get("first")
+    first_text = (f" · 1위는 약 {int(-(-int(first) // 10) * 10):,}원"
+                  if isinstance(first, (int, float)) and not c.get("first_unknown") else "")
+    if bid is None:
+        # 아직 광고에 없는 말 — 견줄 입찰가가 없으니 «얼마면 뜨나»만 말한다.
+        return {"state": "미등록", "target": target, "over_cap": cap is not None and target > cap,
+                "say": (f"{device} 1페이지 끝({page}위)에 뜨려면 네이버 추정 약 {target:,}원{first_text}"
+                        + (f" — 한도 {cap:,}원보다 비쌉니다" if cap is not None and target > cap else "")
+                        + ". 추정은 이 계정 실측보다 크게 비싸게 나온 적이 있습니다")}
+    if bid >= target:
+        return {"state": "안", "target": target,
+                "say": f"지금 {bid:,}원 ≥ {device} 1페이지 끝({PAGE_LAST[device]}위) 추정 {target:,}원 — 평균적으로 1페이지 안입니다"}
+    over_cap = cap is not None and target > cap
+    return {"state": "밖", "target": target, "over_cap": over_cap, "actual_rank": actual_rank,
+            "up": (target - bid) if bid is not None else None,
+            "say": ((f"실측 평균 {actual_rank:g}위({actual_days or '?'}일)로 1페이지 밖입니다. " if actual_rank else "")
+                    + f"지금 {bid or 0:,}원 < {device} 1페이지 끝({PAGE_LAST[device]}위) 네이버 추정 {target:,}원 — "
+                    "이 말을 그대로 치면 1페이지 밖일 수 있습니다"
+                    + (f". 한도 {cap:,}원으로는 1페이지까지 못 올립니다" if over_cap else
+                       f". {target - (bid or 0):,}원 올리면 1페이지 끝에 걸칩니다"))}
+
+
+# 실측 근거로 쓸 최소 표본 · 기준. 「시작가」는 1페이지 비율이 START_RATE 이상인 가장 싼 입찰가,
+# 「안 뜨면 올릴 값」은 STEP_RATE 이상인 가장 싼 입찰가. 표본이 모자라면 실측을 쓰지 않는다.
+EVIDENCE_MIN_START = 5
+EVIDENCE_MIN_STEP = 3
+EVIDENCE_START_RATE = 0.6
+EVIDENCE_STEP_RATE = 0.9
+
+
+def _bid_evidence() -> dict[str, Any]:
+    """이 계정의 실측 — **입찰가마다 실제로 몇 위에 떴나.** 추천 입찰가의 근거다.
+
+    🔴 왜 (2026-09-28, 대표님: "네이버가 값 모름인데 어캐 추천 목록에 뜬 건지 … 정확하게 근거를
+       제시해 주고 추천 가격도 제시해야 하는 거 아닌가"). 네이버 입찰가 추정은 이 계정에서 거의
+       맞지 않았다 — 하루 기준 진입가는 94%가 70원(=모름)이고, 「산재보험」 1페이지 추정은 3,560원인데
+       실제로는 70원에 평균 3.4위였다. 믿을 수 있는 가격 근거는 **이 계정이 실제로 건 값과 그 결과**다.
+
+    입찰가별로 줄을 모아 «평균 순위가 1페이지(모바일 5위) 안이었던 비율»과 실제 클릭당 비용을 센다.
+    ⚠️ 성과 파일의 입찰가는 **지금 걸린 값**이다 — 90일 동안 바뀌었을 수 있다.
+    ⚠️ 평균 순위에는 확장검색(비슷한 검색어) 노출이 섞여 있다.
+    """
+    from chiyu.pagebid import PAGE_LAST
+
+    perf = performance_payload()
+    if str((perf.get("source") or {}).get("mode")) != "live":
+        return {"usable": False, "levels": [], "why": "광고 성과 실측이 없습니다(수집 전이거나 예시 값)."}
+    page = PAGE_LAST["모바일"]
+    by_bid: dict[int, list[dict[str, Any]]] = {}
+    for row in perf.get("keywords") or []:
+        imp = int(row.get("노출수") or 0)
+        rank = _clean(row.get("평균순위"))
+        bid = _clean(row.get("입찰가"))
+        if imp <= 0 or rank is None or not isinstance(bid, (int, float)):
+            continue
+        by_bid.setdefault(int(bid), []).append(row)
+    levels = []
+    for bid in sorted(by_bid):
+        rows = by_bid[bid]
+        ok = [r for r in rows if float(r["평균순위"]) <= page]
+        cpcs = [int(r.get("광고비") or 0) / int(r["클릭수"]) for r in rows if int(r.get("클릭수") or 0) > 0]
+        levels.append({
+            "bid": bid, "n": len(rows), "page1": len(ok), "rate": round(len(ok) / len(rows), 2),
+            "cpc_min": int(min(cpcs)) if cpcs else None, "cpc_max": int(max(cpcs)) if cpcs else None,
+            "ok": [(r["키워드"], r["평균순위"]) for r in sorted(ok, key=lambda r: -int(r.get("노출수") or 0))[:3]],
+            "bad": [(r["키워드"], r["평균순위"]) for r in rows if r not in ok][:3],
+        })
+    start = next((lv for lv in levels if lv["n"] >= EVIDENCE_MIN_START and lv["rate"] >= EVIDENCE_START_RATE), None)
+    step = next((lv for lv in levels if start and lv["bid"] > start["bid"]
+                 and lv["n"] >= EVIDENCE_MIN_STEP and lv["rate"] >= EVIDENCE_STEP_RATE), None)
+    days = (perf.get("period") or {}).get("일수") or 90
+    return {"usable": bool(start), "levels": levels, "start": start, "step": step, "days": days, "page": page,
+            "collected": perf.get("collected_at"),
+            "why": None if start else (f"실측 표본이 모자랍니다 — 한 입찰가에 {EVIDENCE_MIN_START}개 이상 걸려 있고 "
+                                       f"그중 {int(EVIDENCE_START_RATE * 100)}% 이상이 1페이지였던 값이 없습니다. "
+                                       "네이버 추정으로 대신합니다.")}
+
+
+def ad_picks(params: dict[str, str] | None = None,
+             registered: set[str] | None = None) -> dict[str, Any]:
+    """광고 등록 후보 — 「검색광고」 탭의 「검색어 고르기」. 규칙은 `chiyu.adselect` 하나다.
+
+    `device` 모바일·PC(기본 모바일) · `daily` 넣을 광고그룹의 하루 예산(입찰 한도를
+    정한다 — 안 주면 설정의 하루 최대). `registered` 는 계정에 이미 있는 검색어(부르는
+    쪽이 계정 구조 캐시에서 준다). 안 주면 이 앱으로 등록한 원장만 본다.
+
+    🔴 **네이버를 부르지 않는다.** 워크북 · 기기별 진입가 파일만 읽는다. 일괄 등록
+       (`serve._ads_bulk`)이 **같은 함수**를 다시 불러 서버에서 입찰가를 정한다 —
+       화면이 보낸 입찰가는 쓰지 않는다.
+    """
+    from chiyu import adaccount, adpush, adselect
+
+    params = params or {}
+    device = str(params.get("device") or "모바일")
+    if device not in ("모바일", "PC"):
+        device = "모바일"
+    try:
+        daily = int(float(params.get("daily") or 0)) or adaccount.daily_ceiling()
+    except (TypeError, ValueError):
+        daily = adaccount.daily_ceiling()
+    daily = min(daily, adaccount.daily_ceiling())
+    rule = adselect.BidRule(device, adpush.bid_basis(), adpush.bid_ceiling(), daily)
+
+    df, source = _frame("all")
+    df = _with_channel(df)
+    if registered is None:
+        index, _meta = _ad_log_index()
+        registered = set(index)
+    evidence = _bid_evidence()
+    result = adselect.select(df, _read_json(OUT / "기기별_진입가.json"), rule,
+                             registered=registered, evidence=evidence)
+    result["evidence"] = evidence
+    # 실측 표를 읽었다는 안내(`mode=live`)는 경고가 아니다 — 그때는 싣지 않는다.
+    notes = ([source.get("warning")] if source.get("warning") and source.get("mode") != "live" else [])
+    if not (result["bid_rule"].get("prices_collected")):
+        notes.append("기기별 입찰가 파일이 없어 워크북의 한 달 기준 진입가로 겁니다(더 비싸게 나옵니다). "
+                     "「지금 최신화」로 기기별 진입가를 받으면 하루 기준으로 바뀝니다.")
+    return {**result, "source": source, "notes": notes,
+            "limits": {"max_bid": adpush.bid_ceiling(), "daily_ceiling": adaccount.daily_ceiling(),
+                       "month_ceiling": adpush.month_ceiling(), "basis": adpush.bid_basis(),
+                       "confirmed": adpush.limits_confirmed()}}
 
 
 def ad_registry() -> dict[str, Any]:
@@ -3223,8 +4046,8 @@ def ad_registry() -> dict[str, Any]:
     if not meta.get("exists"):
         source = _empty_source(
             "광고 등록 이력 없음",
-            "아직 이 앱으로 등록한 광고 키워드가 없습니다. 키워드 상세에서 "
-            "「광고그룹에 등록」을 한 번 실행하면 원장이 채워집니다.")
+            "아직 이 앱으로 등록한 광고 키워드가 없습니다. 「검색광고 → 새로 등록하기」에서 "
+            "검색어를 넣으면 원장이 채워집니다.")
     else:
         from chiyu import adpush
 
@@ -3843,12 +4666,80 @@ ESTIMATE_MAX_BIDS = 12
 
 
 def _current_bid(keyword: str) -> int | None:
-    """지금 걸려 있는 입찰가. 곡선 위에 현재 점을 찍으려고 낸다."""
+    """지금 걸려 있는 입찰가. 곡선 위에 현재 점을 찍으려고 낸다.
+
+    이 앱으로 넣은 원장을 먼저 보고, 없으면 계정 성과 수집(광고관리자에서 직접 넣은 검색어 포함)을 본다.
+    """
     for row in (ad_registry().get("rows") or []):
         if str(row.get("keyword") or "").strip() == keyword:
             value = _clean(row.get("bid"))
             return int(value) if isinstance(value, (int, float)) else None
-    return None
+    actual, _demo = _performance_row(keyword)
+    value = _clean((actual or {}).get("bid"))
+    return int(value) if isinstance(value, (int, float)) else None
+
+
+def _sim_shape(keyword: str, points: list[dict[str, Any]]) -> dict[str, Any]:
+    """네이버 추정 곡선을 **쓸 수 있는 모양**으로 고치고, 실측과 기간 환산을 붙인다.
+
+    🔴 왜 (2026-09-28, 대표님: "시뮬레이터 수치가 아무것도 안 뜨네"). 네이버 예상 성과는
+       ① 노출은 주면서 클릭을 0 으로 주거나(「산재보험」 1,500~3,000원 구간), ② 모든 입찰가에서
+       노출 0 을 준다(「폐암산재」 — 그런데 이 계정 실측은 200원에 90일 노출 8,692·클릭 37).
+       그대로 그리면 0 곡선이 된다. 그래서
+         · 노출이 있는데 클릭이 0 이면 **노출 × 클릭률**로 채우고 `estimated` 로 표시한다
+           (클릭률은 이 검색어 실측 → `adscore` 실측 → 표본 중앙값 순). 비용은 클릭 × 입찰가 —
+           네이버는 입찰가 이하로만 받으므로 **최대치**다.
+         · 모든 입찰가에서 노출 0 이면 곡선을 버리고 그 사실을 말한다.
+         · 실측(90일 성과)이 있으면 **먼저** 붙인다 — 지금 입찰가에서 실제로 난 값과 기간 환산.
+       값은 사무소가 정한 광고 기간(`adaccount.ad_period`, 기본 14일)으로 환산한다. 네이버 추정은
+       한 달 기준이다(`collect_estimate` 와 같은 해석).
+    """
+    from chiyu import adaccount, adscore
+
+    period = adaccount.ad_period()["days"]
+    actual, _demo = _performance_row(keyword)
+    ctr, ctr_from = None, None
+    if actual and actual.get("imp"):
+        ctr, ctr_from = actual["clk"] / actual["imp"] * 100, "이 검색어 실측 클릭률"
+    if ctr is None or ctr <= 0:
+        df, _src = _frame("all")
+        measured = _ctr_by_keyword(df, []) if not df.empty else {}
+        if keyword in measured:
+            ctr, ctr_from = measured[keyword], "네이버 모바일 클릭률(검색량 200회 이상)"
+        else:
+            ctr, ctr_from = adscore.FALLBACK_CTR, f"표본 중앙값 {adscore.FALLBACK_CTR}%"
+    scale = period / LADDER_MONTH_DAYS
+    shaped, any_imp, filled = [], False, 0
+    for point in points:
+        imp = float(point.get("impressions") or 0)
+        clk = float(point.get("clicks") or 0)
+        cost = float(point.get("cost") or 0)
+        bid = int(point.get("bid") or 0)
+        any_imp = any_imp or imp > 0
+        estimated = False
+        if imp > 0 and clk <= 0:
+            clk, cost, estimated = imp * ctr / 100, imp * ctr / 100 * bid, True
+            filled += 1
+        shaped.append({"bid": bid, "impressions": round(imp * scale), "clicks": round(clk * scale, 1),
+                       "cost": int(round(cost * scale)), "estimated": estimated})
+    real = None
+    if actual and actual.get("days"):
+        days = int(actual["days"]) or 90
+        real = {**actual, "period": period,
+                "clicks_period": round(actual["clk"] * period / days, 1),
+                "cost_period": int(round(actual["cost"] * period / days)),
+                "imp_period": int(round(actual["imp"] * period / days))}
+    notes = []
+    if not any_imp:
+        notes.append("네이버 추정이 이 검색어에 모든 입찰가에서 노출 0 을 줍니다 — 곡선을 그릴 수 없습니다."
+                     + (f" 이 계정 실측은 {actual.get('bid') or '?'}원에 {actual.get('days')}일 노출 {actual['imp']:,}회라 "
+                        "추정과 맞지 않습니다. 아래 실측을 보십시오." if actual and actual.get("imp") else ""))
+    elif filled:
+        notes.append(f"네이버가 클릭을 0 으로 준 {filled}개 입찰가는 노출 × 클릭률 {ctr:.2f}%({ctr_from})로 채웠습니다. "
+                     "비용은 클릭 × 입찰가라 최대치입니다(네이버는 입찰가 이하로만 받습니다).")
+    notes.append(f"값은 광고 기간 {period}일로 환산했습니다(네이버 추정은 한 달 기준).")
+    return {"points": shaped if any_imp else [], "actual": real, "ctr": round(ctr, 2), "ctr_from": ctr_from,
+            "period": period, "sim_notes": notes, "usable": any_imp}
 
 
 def estimate(params: dict[str, str] | None = None) -> dict[str, Any]:
@@ -3886,10 +4777,10 @@ def estimate(params: dict[str, str] | None = None) -> dict[str, Any]:
     kept = (cache.get("items") or {}).get(cache_key)
     refresh = str(params.get("refresh") or "") in {"1", "true", "True"}
     if kept and not refresh and _fresh(kept.get("saved_at", ""), hours) and kept.get("row"):
+        shape = _sim_shape(keyword, list((kept["row"] or {}).get("points") or []))
         return {
             "keyword": keyword, "device": device, "bids": bids,
-            "available": True,
-            "points": list((kept["row"] or {}).get("points") or []),
+            **shape, "available": shape["usable"],
             "current_bid": _current_bid(keyword),
             "source": {"mode": "cache", "label": "입찰가별 성과 추정(보관분)",
                        "file": KEYWORD_CACHE_FILE.name, "archive": ARCHIVE,
@@ -3902,8 +4793,9 @@ def estimate(params: dict[str, str] | None = None) -> dict[str, Any]:
     from chiyu.config import Settings
 
     def _unavailable(reason: str) -> dict[str, Any]:
+        shape = _sim_shape(keyword, [])
         return {
-            "keyword": keyword, "device": device, "bids": bids,
+            "keyword": keyword, "device": device, "bids": bids, **shape,
             "available": False, "points": [], "current_bid": _current_bid(keyword),
             "source": _empty_source("입찰가별 성과 추정 없음", reason),
             "warning": reason,
@@ -3932,9 +4824,10 @@ def estimate(params: dict[str, str] | None = None) -> dict[str, Any]:
 
     _remember_lookup(cache, cache_key, {"points": points},
                      datetime.now().strftime("%Y-%m-%d"), 0, count=False)
+    shape = _sim_shape(keyword, points)
     return {
         "keyword": keyword, "device": device, "bids": bids,
-        "available": True, "points": points,
+        **shape, "available": shape["usable"],
         "current_bid": _current_bid(keyword),
         "source": {"mode": "live", "label": "입찰가별 성과 추정(검색광고 API)",
                    "file": None, "archive": ARCHIVE,

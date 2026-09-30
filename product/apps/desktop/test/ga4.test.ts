@@ -103,6 +103,21 @@ describe('runReport 파싱', () => {
     expect(data.thresholded).toBe(false);
   });
 
+  it('광고 검색어(utm_term)별 방문 — 「(not set)」은 빼고 방문 많은 순', () => {
+    const data = buildReportData({
+      channels: report([]), landing: report([]), daily: report([]), conversionMetric: 'keyEvents',
+      terms: report([
+        { d: ['(not set)', 'google', 'organic'], m: ['900', '500', '9'] },
+        { d: ['폐암산재', 'naver', 'cpc'], m: ['12', '8', '2'] },
+        { d: ['산재노무사', 'naver', 'cpc'], m: ['30', '20', '1'] }
+      ])
+    });
+    expect(data.terms.map((row) => row.term)).toEqual(['산재노무사', '폐암산재']);
+    expect(data.terms[1]).toMatchObject({ source: 'naver', medium: 'cpc', sessions: 12, engaged: 8, conversions: 2 });
+    // 옛 캐시처럼 terms 가 없으면 빈 목록 — 지어내지 않는다.
+    expect(buildReportData({ channels: report([]), landing: report([]), daily: report([]), conversionMetric: 'conversions' }).terms).toEqual([]);
+  });
+
   it('랜딩은 상위 10개까지만 준다', () => {
     const rows = Array.from({ length: 14 }, (_, index) => ({ d: [`/p${index}`], m: [String(100 - index), '1'] }));
     const data = buildReportData({ channels: report([]), landing: report(rows), daily: report([]), conversionMetric: 'conversions' });

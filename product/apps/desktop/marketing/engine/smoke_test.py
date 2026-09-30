@@ -179,6 +179,593 @@ def check_links() -> bool:
     return True
 
 
+class _FakeAds:
+    """네트워크 없는 가짜 광고 계정. 쓰기 경로의 관문만 본다(돈이 나가지 않는다).
+
+    `_request` 가 받는 메서드·경로만 흉내 낸다 — 등록된 키워드는 이 객체 안에만 쌓인다.
+    """
+
+    def __init__(self, *, group_budget: tuple[bool, int] = (True, 2500),
+                 campaign_budget: tuple[bool, int] = (False, 0), shared: bool = False):
+        from types import SimpleNamespace
+
+        self.settings = SimpleNamespace(customer_id="4334654")
+        self.campaign = {"nccCampaignId": "cmp-1", "name": "노동법률사무소 치유", "campaignTp": "WEB_SITE",
+                         "useDailyBudget": campaign_budget[0], "dailyBudget": campaign_budget[1]}
+        self.groups = {"grp-1": {"nccAdgroupId": "grp-1", "nccCampaignId": "cmp-1", "name": "치유_MO",
+                                 "useDailyBudget": group_budget[0], "dailyBudget": group_budget[1],
+                                 "pcChannelId": "ch-1", "mobileChannelId": "ch-1",
+                                 **({"sharedBudgetId": "sb-1", "sharedDailyBudget": 3000} if shared else {})}}
+        self.keywords: dict[str, list[dict]] = {"grp-1": [{"nccKeywordId": "k-0", "keyword": "산재노무사",
+                                                           "bidAmt": 70, "userLock": False}]}
+        self.ads = {"grp-1": [{"nccAdId": "ad-1", "type": "TEXT_45", "inspectStatus": "APPROVED",
+                               "ad": {"headline": "산재 전문 노무사", "description": "불승인 재심사 상담 치유 노동법률사무소",
+                                      "pc": {"final": "https://chiyu.example.com"}, "mobile": {"final": "https://chiyu.example.com"}}}]}
+        self.posts: list[tuple[str, object]] = []
+
+    def campaigns(self):
+        return [self.campaign] + list(getattr(self, "extra_campaigns", {}).values())
+
+    def adgroups(self, campaign_id):
+        return [g for g in self.groups.values() if g["nccCampaignId"] == campaign_id]
+
+    def adgroup_keywords(self, gid):
+        return list(self.keywords.get(gid, []))
+
+    def stats(self, ids, since, until):
+        # 이번 기간(since 가 더 늦음)에는 캠페인·그룹·키워드에 실적이 있고, 직전 기간은 절반.
+        half = since < "2026-09-20"
+        out = {}
+        for i in ids:
+            if i.startswith(("cmp", "grp", "kw", "nkw")):
+                out[i] = {"impCnt": 50 if half else 100, "clkCnt": 2 if half else 4,
+                          "salesAmt": 150 if half else 300, "avgRnk": 2.0}
+        return out
+
+    def stats_breakdown(self, eid, since, until, breakdown="day"):
+        return [{"dateStart": until, "impCnt": 10, "clkCnt": 1, "salesAmt": 70}] if eid.startswith("cmp") else []
+
+    def adgroup_ads(self, gid):
+        return list(self.ads.get(gid, []))
+
+    def update_keywords(self, items, fields):
+        self.posts.append(("/ncc/keywords:" + fields, items))
+        for item in items:
+            for rows in self.keywords.values():
+                for k in rows:
+                    if k["nccKeywordId"] == item["nccKeywordId"]:
+                        k.update({key: item[key] for key in item if key in ("userLock", "bidAmt", "useGroupBidAmt")})
+
+    def _request(self, method, path, params=None, json_body=None):
+        if method == "GET" and path == "/ncc/channels":
+            return [{"nccBusinessChannelId": "ch-1", "channelKey": "https://chiyu.example.com",
+                     "name": "치유", "status": "ELIGIBLE"}] + list(getattr(self, "new_channels", []))
+        if method == "POST" and path == "/ncc/channels":
+            self.posts.append((path, json_body))
+            self.new_channels = getattr(self, "new_channels", [])
+            ch = {**json_body, "nccBusinessChannelId": f"ch-{len(self.new_channels) + 2}",
+                  "status": "PENDING", "inspectStatus": "UNDER_REVIEW"}
+            self.new_channels.append(ch)
+            return ch
+        if method == "GET" and path.startswith("/ncc/adgroups/"):
+            return dict(self.groups.get(path.rsplit("/", 1)[1]) or {})
+        if method == "GET" and path.startswith("/ncc/campaigns/"):
+            cid = path.rsplit("/", 1)[1]
+            extra = getattr(self, "extra_campaigns", {})
+            return dict(extra[cid]) if cid in extra else (dict(self.campaign) if cid == self.campaign["nccCampaignId"] else {})
+        if method == "POST" and path == "/ncc/campaigns":
+            self.posts.append((path, json_body))
+            self.extra_campaigns = getattr(self, "extra_campaigns", {})
+            cid = f"cmp-{len(self.extra_campaigns) + 2}"
+            self.extra_campaigns[cid] = {**json_body, "nccCampaignId": cid}
+            return self.extra_campaigns[cid]
+        if method == "PUT" and path.startswith("/ncc/campaigns/"):
+            self.posts.append((path, json_body))
+            cid = path.rsplit("/", 1)[1]
+            target = getattr(self, "extra_campaigns", {}).get(cid) or (self.campaign if cid == self.campaign["nccCampaignId"] else {})
+            keys = ("userLock",) if (params or {}).get("fields") == "userLock" else ("useDailyBudget", "dailyBudget", "deliveryMethod")
+            target.update({k: json_body[k] for k in keys if k in json_body})
+            return json_body
+        if method == "DELETE" and path.startswith("/ncc/campaigns/"):
+            self.posts.append((path, None))
+            cid = path.rsplit("/", 1)[1]
+            self.extra_campaigns.pop(cid, None)
+            for gid in [g for g, v in self.groups.items() if v.get("nccCampaignId") == cid]:
+                self.groups.pop(gid)
+            return None
+        if method == "PUT" and path.startswith("/ncc/ads/"):
+            self.posts.append((path, json_body))
+            for ads in self.ads.values():
+                for ad in ads:
+                    if ad["nccAdId"] == json_body["nccAdId"]:
+                        ad["userLock"] = json_body["userLock"]
+            return json_body
+        if method == "DELETE" and path.startswith("/ncc/ads/"):
+            self.posts.append((path, None))
+            ad_id = path.rsplit("/", 1)[1]
+            for gid in self.ads:
+                self.ads[gid] = [a for a in self.ads[gid] if a["nccAdId"] != ad_id]
+            return None
+        if method == "POST" and path == "/ncc/keywords":
+            self.posts.append((path, json_body))
+            gid = params["nccAdgroupId"]
+            made = []
+            for i, item in enumerate(json_body):
+                row = {**item, "nccKeywordId": f"k-{len(self.keywords[gid]) + i + 1}"}
+                made.append(row)
+            self.keywords[gid].extend(made)
+            return made
+        if method == "PUT" and path.startswith("/ncc/adgroups/"):
+            self.posts.append((path, json_body))
+            keys = ("userLock",) if (params or {}).get("fields") == "userLock" else ("useDailyBudget", "dailyBudget")
+            self.groups[path.rsplit("/", 1)[1]].update({k: json_body[k] for k in keys if k in json_body})
+            return json_body
+        if method == "POST" and path == "/ncc/adgroups":
+            self.posts.append((path, json_body))
+            gid = f"grp-{len(self.groups) + 1}"
+            self.groups[gid] = {**json_body, "nccAdgroupId": gid}
+            self.keywords[gid], self.ads[gid] = [], []
+            return self.groups[gid]
+        if method == "POST" and path == "/ncc/ads":
+            self.posts.append((path, json_body))
+            ad = {**json_body, "nccAdId": f"ad-{len(self.posts)}", "inspectStatus": "UNDER_REVIEW"}
+            self.ads[json_body["nccAdgroupId"]].append(ad)
+            return ad
+        if method == "DELETE" and path == "/ncc/keywords":
+            self.posts.append((path, params))
+            ids = set(str(params["ids"]).split(","))
+            for gid in self.keywords:
+                self.keywords[gid] = [k for k in self.keywords[gid] if k["nccKeywordId"] not in ids]
+            return None
+        if method == "DELETE" and path.startswith("/ncc/adgroups/"):
+            self.posts.append((path, None))
+            gid = path.rsplit("/", 1)[1]
+            self.groups.pop(gid, None)
+            self.keywords.pop(gid, None)
+            return None
+        raise AssertionError(f"예상하지 못한 호출: {method} {path}")
+
+
+def check_ad_bulk() -> bool:
+    """일괄 등록·광고그룹·하루 예산 — 돈이 걸린 관문이 계약대로 막고 여는가 (2026-09-28).
+
+    **네트워크를 쓰지 않는다.** 가짜 계정(`_FakeAds`)에 대고 본다.
+      ① 선별 규칙 — 관문 넷(산재 관련 · 상담 · 수요 · 이미 광고 중)과 순위 넷, 입찰가 규칙
+      ② 하루 예산은 세 겹(그룹 · 공유 · 캠페인) 중 최소 — 셋 다 없으면 무제한으로 막는다
+      ③ 일괄 등록 — 계정 확인 전 거부 · 한도 넘는 입찰가 거부 · 다른 사이트 주소 거부 ·
+         꺼진 채 등록이 기본 · 100개씩 나눠 보냄 · 이미 있는 말 건너뜀
+      ④ 그룹 만들기·예산 켜기 — 설정의 하루 최대를 넘으면 거부 · 소재 복사
+    """
+    say("[0/3] 일괄 등록 관문 확인  (adselect · adaccount · adpush.push_bulk — 가짜 계정)")
+    import os
+
+    import pandas as pd
+
+    from chiyu import adaccount, adpush, adselect
+
+    import tempfile
+
+    # 가짜 계정에 쓴 기록이 **실제 아카이브의 등록 원장**에 섞이면 안 된다 — 로그를 임시 파일로 돌린다.
+    saved_env = {k: os.environ.get(k) for k in ("CHIYU_MAX_DAILY_BUDGET", "CHIYU_MAX_BID", "CHIYU_MAX_MONTH_COST",
+                                                 "CHIYU_AD_LIMITS_CONFIRMED")}
+    saved_log = adpush.LOG
+    tmp = tempfile.TemporaryDirectory()
+    adpush.LOG = Path(tmp.name) / "광고등록_로그.jsonl"
+    os.environ["CHIYU_MAX_DAILY_BUDGET"] = "10000"
+    os.environ["CHIYU_MAX_BID"] = "3000"
+    os.environ["CHIYU_MAX_MONTH_COST"] = "400000"
+    os.environ.pop("CHIYU_AD_LIMITS_CONFIRMED", None)
+    try:
+        return _check_ad_bulk(adaccount, adpush, adselect, pd)
+    finally:
+        adpush.LOG = saved_log
+        tmp.cleanup()
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def _check_ad_bulk(adaccount, adpush, adselect, pd) -> bool:
+    import os
+
+    fails: list[str] = []
+
+    # ① 선별 규칙
+    df = pd.DataFrame([
+        {"키워드": "산재불승인", "총검색량": 240, "검색량비고": "", "노출광고수": 10, "검색의도": "1_최우선(불승인·재심사)",
+         "최소노출입찰가": 9720, "제외사유": "", "채널": "건너뜀", "채널사유": "진입가 비쌈"},
+        {"키워드": "산재신청", "총검색량": 3770, "검색량비고": "", "노출광고수": 10, "검색의도": "2_실행(신청·보상)",
+         "최소노출입찰가": 14290, "제외사유": "", "채널": "건너뜀", "채널사유": ""},
+        {"키워드": "요양보호사허리디스크산재", "총검색량": 18, "검색량비고": "10회 미만", "노출광고수": 3,
+         "검색의도": "4_기타", "매칭질병": "허리디스크", "매칭직종": "요양보호사", "제외사유": "", "채널": "광고"},
+        {"키워드": "산재보험", "총검색량": 24300, "검색량비고": "", "노출광고수": 10, "검색의도": "4_기타",
+         "제외사유": "", "채널": "건너뜀", "채널사유": ""},
+        {"키워드": "산재소송", "총검색량": 150, "검색량비고": "", "노출광고수": 10, "검색의도": "1_최우선(불승인·재심사)",
+         "제외사유": "", "채널": "건너뜀"},
+        {"키워드": "근로복지공단서식", "총검색량": 500, "검색량비고": "", "노출광고수": 3, "검색의도": "4_기타",
+         "제외사유": "", "채널": "상담의도없음"},
+        {"키워드": "전주산재", "총검색량": 90, "검색량비고": "", "노출광고수": 3, "검색의도": "4_기타",
+         "제외사유": "", "채널": "건너뜀", "채널사유": "사무소 권역(…) 밖 지역 검색어"},
+        {"키워드": "직장내괴롭힘노무사", "총검색량": 900, "제외사유": "산재 밖 노무 업무"},
+        {"키워드": "폐암산재불승인후기", "총검색량": 18, "검색량비고": "10회 미만", "노출광고수": 0,
+         "검색의도": "1_최우선(불승인·재심사)", "제외사유": ""},
+        {"키워드": "산재노무사", "총검색량": 620, "검색량비고": "", "노출광고수": 10, "검색의도": "2_실행(신청·보상)",
+         "제외사유": ""},
+        # 사무소 동네 말 — 「산재 연관성 낮음」으로 걸렀어도 받는다(1순위). 산재 밖 노무 업무는 그대로 뺀다.
+        {"키워드": "구로노무사", "총검색량": 130, "검색량비고": "", "노출광고수": 7, "검색의도": "4_기타",
+         "제외사유": "산재 연관성 낮음"},
+        {"키워드": "구로임금체불노무사", "총검색량": 40, "검색량비고": "", "노출광고수": 3, "검색의도": "4_기타",
+         "제외사유": "산재 밖 노무 업무 '임금체불'"},
+    ])
+    dev = {"수집일": "2026-09-28", "검색어": [{"키워드": "산재불승인", "모바일하루진입가": 70},
+                                         {"키워드": "산재보험", "모바일하루진입가": 3560}]}
+    rule = adselect.BidRule("모바일", "하루진입가", 3000, 2500)   # 한도 = min(3000, 1250) = 1250
+    got = adselect.select(df, dev, rule, registered={"산재노무사"})
+    by = {r["keyword"]: r for r in got["rows"]}
+    gate = {r["keyword"]: r["gate"] for r in got["excluded"]}
+    want_rows = {"산재불승인": (1, 70, False), "산재신청": (2, 1250, True), "구로노무사": (1, 70, False),
+                 "요양보호사허리디스크산재": (3, 70, False), "산재보험": (4, 1250, True)}
+    for kw, (tier, bid, capped) in want_rows.items():
+        r = by.get(kw)
+        if not r or (r["tier"], r["bid"], r["capped"]) != (tier, bid, capped):
+            fails.append(f"선별 {kw}: 기대 (순위{tier}·{bid}원·한도깎임 {capped}) 실제 {r and (r['tier'], r['bid'], r['capped'])}")
+    # 반자동 — 아무것도 미리 체크하지 않는다. 추천은 1~3순위에만 붙는다.
+    if any(r["checked"] for r in got["rows"]):
+        fails.append("선별 — 미리 체크된 줄이 있습니다(사람이 보고 골라야 합니다)")
+    if by.get("산재보험", {}).get("recommended") is not False or by.get("산재불승인", {}).get("recommended") is not True:
+        fails.append("선별 — 추천은 1~3순위에만 붙어야 합니다")
+    for kw, g in {"산재소송": "consult", "근로복지공단서식": "consult", "전주산재": "consult",
+                  "폐암산재불승인후기": "demand"}.items():
+        if gate.get(kw) != g:
+            fails.append(f"관문 {kw}: 기대 {g} 실제 {gate.get(kw)}")
+    if "구로임금체불노무사" in by:
+        fails.append("관문 — 동네 말이라도 산재 밖 노무 업무(임금체불)는 빠져야 합니다")
+    if "직장내괴롭힘노무사" in by or [r for r in got["already"] if r["keyword"] == "산재노무사"] == []:
+        fails.append("관문 — 산재 밖 노무 업무가 남았거나 이미 광고 중인 말이 「already」에 없습니다")
+    if [r["keyword"] for r in got["rows"]][:1] != ["산재불승인"]:
+        fails.append(f"순서 — 1순위가 맨 앞이어야 합니다: {[r['keyword'] for r in got['rows']]}")
+
+    # ①-2 실측 근거 입찰가 — 시작가·올릴 값·한도 깎기 (2026-09-28)
+    ev = {"usable": True, "days": 90, "page": 5,
+          "start": {"bid": 70, "n": 9, "page1": 7, "rate": 0.78, "cpc_min": 66, "cpc_max": 77, "ok": [("구로노무사", 2.8)], "bad": [("산업재해", 14.6)]},
+          "step": {"bid": 200, "n": 4, "page1": 4, "rate": 1.0, "cpc_min": 105, "cpc_max": 192, "ok": [], "bad": []}}
+    ex = adselect.select(df, dev, adselect.BidRule("모바일", "하루진입가", 3000, 2500), registered=set(), evidence=ev)
+    r0 = {r["keyword"]: r for r in ex["rows"]}.get("산재보험") or {}
+    if (r0.get("bid"), r0.get("next_bid"), r0.get("source")) != (70, 200, "이 계정 실측") or "3,560" not in str(r0.get("reference_text")):
+        fails.append(f"실측 근거 — 시작 70·올림 200·네이버 추정 참고가 아닙니다: {r0}")
+    small = adselect.select(df, dev, adselect.BidRule("모바일", "하루진입가", 3000, 280), registered=set(), evidence=ev)  # 한도 140
+    r1 = {r["keyword"]: r for r in small["rows"]}.get("산재보험") or {}
+    if (r1.get("bid"), r1.get("next_bid")) != (70, 140):
+        fails.append(f"실측 근거 — 한도(140원)로 올릴 값을 깎지 않았습니다: {r1}")
+    tiny = adselect.select(df, dev, adselect.BidRule("모바일", "하루진입가", 3000, 140), registered=set(), evidence=ev)  # 한도 70
+    r2 = {r["keyword"]: r for r in tiny["rows"]}.get("산재보험") or {}
+    if (r2.get("bid"), r2.get("next_bid")) != (70, None):
+        fails.append(f"실측 근거 — 한도가 시작가와 같으면 올릴 값이 없어야 합니다: {r2}")
+
+    # ①-3 검색어 권장 — 지워도 됨 / 올리세요(1페이지 최소) / 내려도 됨 / 그대로 / 지켜보기
+    from datetime import datetime, timedelta
+    from chiyu import adadvice
+    lv = [{"bid": 70, "n": 9, "page1": 7, "rate": 0.78}, {"bid": 140, "n": 3, "page1": 2, "rate": 0.67},
+          {"bid": 200, "n": 4, "page1": 4, "rate": 1.0}]
+    evd = {"days": 90, "levels": lv}
+    now = datetime(2026, 9, 28, 12, 0)
+    ok_in = {"in": True, "tier": 2}
+    cases = {
+        "산업재해(70원·14.6위·범위 넓은 말)": ({"on": True, "bid": 70, "perf": {"imp": 61, "clk": 0, "avg_rank": 14.6},
+                                          "verdict": {"in": True, "tier": 4}}, 3000, ("raise", 200, 200)),
+        "폐암산재(200원·1.9위)": ({"on": True, "bid": 200, "perf": {"imp": 7930, "clk": 34, "cost": 3600, "avg_rank": 1.9},
+                                 "verdict": ok_in}, 3000, ("lower", 140, None)),
+        "장애등급(선별 기준 밖)": ({"on": True, "bid": 140, "perf": {"imp": 2809, "clk": 16, "avg_rank": 10.3},
+                               "verdict": {"in": False, "gate": "산재 관련", "why": "연관성 낮음"}}, 3000, ("delete", None, None)),
+        "새로 넣은 말(5일째·노출 0)": ({"on": True, "bid": 70, "perf": None, "verdict": ok_in,
+                                   "registered_at": (now - timedelta(days=5)).isoformat()}, 3000, ("wait", None, None)),
+        "노출 0·한도 부족": ({"on": True, "bid": 70, "perf": {"imp": 0}, "verdict": ok_in,
+                           "registered_at": (now - timedelta(days=60)).isoformat()}, 100, ("raise", None, 200)),
+        "구로노무사(70원·2.8위)": ({"on": True, "bid": 70, "perf": {"imp": 130691, "clk": 34, "avg_rank": 2.8},
+                                "verdict": ok_in}, 3000, ("keep", None, None)),
+        "보이는데 안 눌림": ({"on": True, "bid": 70, "perf": {"imp": 2000, "clk": 0, "avg_rank": 3.0},
+                          "verdict": ok_in}, 3000, ("delete", None, None)),
+        # 수집 표에 아직 없을 뿐 산재 관련인 말(「인공관절산재」 90일 34클릭·1.9위)은 지우라고 하면 안 된다
+        "수집 대기(200원·1.9위)": ({"on": True, "bid": 200, "perf": {"imp": 7930, "clk": 34, "cost": 3600, "avg_rank": 1.9},
+                                 "verdict": {"in": False, "pending": True, "gate": "수집 대기", "why": ""}}, 3000, ("lower", 140, None)),
+    }
+    for name, (row, cap_, (act_, target_, minimum_)) in cases.items():
+        got = adadvice.advise(row, evd, cap_, now=now)
+        if (got["action"], got["target_bid"], got["min_page1_bid"]) != (act_, target_, minimum_) or not got["reason"]:
+            fails.append(f"권장 {name}: 기대 {(act_, target_, minimum_)} 실제 {(got['action'], got['target_bid'], got['min_page1_bid'])} — {got['reason'][:80]}")
+
+    # ② 하루 예산 세 겹
+    cases = [((True, 2500), (False, 0), False, 2500), ((False, 0), (True, 5000), False, 5000),
+             ((False, 0), (False, 0), False, None), ((True, 8000), (False, 0), True, 3000)]
+    for gb, cb, shared, want in cases:
+        fake = _FakeAds(group_budget=gb, campaign_budget=cb, shared=shared)
+        amount = adaccount.effective_budget(fake.campaign, fake.groups["grp-1"])["amount"]
+        if amount != want:
+            fails.append(f"예산 겹 {gb}/{cb}/공유{shared}: 기대 {want} 실제 {amount}")
+
+    # ③ 일괄 등록
+    ok_diag = {"통과": True, "customer_id": "4334654"}
+    fake = _FakeAds()
+    # 한도를 앱에서 정하기 전에는 등록·그룹 생성·예산 변경이 전부 막혀야 한다.
+    for name, call in (("일괄 등록", lambda: adpush.push_bulk(fake, "grp-1", [{"keyword": "산재x", "bid": 70}], confirm=True, diag=ok_diag)),
+                       ("예산 켜기", lambda: adaccount.set_budget(fake, "grp-1", 3000, confirm=True, diag=ok_diag)),
+                       ("그룹 만들기", lambda: adaccount.create_group(fake, name="x", daily=3000, campaign_id="cmp-1", confirm=True, diag=ok_diag))):
+        try:
+            call()
+            fails.append(f"한도 미확정인데 {name}이(가) 통과했습니다")
+        except adpush.GuardFailed:
+            pass
+    if fake.posts:
+        fails.append(f"한도 미확정인데 네이버로 보낸 요청이 있습니다: {fake.posts[:1]}")
+    os.environ["CHIYU_AD_LIMITS_CONFIRMED"] = "2026-09-28T01:40:00"
+    items = [{"keyword": f"산재테스트{i}", "bid": 70,
+              "links": {"pc": f"https://chiyu.example.com/?utm_term={i}",
+                        "mobile": f"https://chiyu.example.com/?utm_term={i}"}} for i in range(150)]
+    items.append({"keyword": "산재노무사", "bid": 70})
+    try:
+        adpush.push_bulk(fake, "grp-1", items, confirm=True, diag={"통과": False, "사유": "미확인"})
+        fails.append("일괄 — 계정 확인 전인데 등록됐습니다")
+    except adpush.GuardFailed:
+        pass
+    for bad, why in (([{"keyword": "산재x", "bid": 1300}], "그룹 하루 2,500원의 절반 넘는 입찰가"),
+                     ([{"keyword": "산재x", "bid": 75}], "10원 단위 아님"),
+                     ([{"keyword": "산재x", "bid": 70, "links": {"pc": "https://other.example.org/"}}], "다른 사이트")):
+        try:
+            adpush.push_bulk(fake, "grp-1", bad, confirm=True, diag=ok_diag)
+            fails.append(f"일괄 — {why}인데 통과했습니다")
+        except adpush.GuardFailed:
+            pass
+    out = adpush.push_bulk(fake, "grp-1", items, confirm=True, diag=ok_diag)
+    posted = [b for p, b in fake.posts if p == "/ncc/keywords"]
+    if [len(b) for b in posted] != [100, 50]:
+        fails.append(f"일괄 — 100개씩 나눠 보내야 합니다: {[len(b) for b in posted]}")
+    if any(not x["userLock"] for b in posted for x in b):
+        fails.append("일괄 — 기본은 꺼진 채(userLock=True) 등록이어야 합니다")
+    if out.get("확인수") != 150 or not out.get("검증됨") or len(out.get("건너뜀") or []) != 1:
+        fails.append(f"일괄 — 결과가 다릅니다: 확인 {out.get('확인수')} 검증 {out.get('검증됨')} 건너뜀 {out.get('건너뜀')}")
+    unlimited = _FakeAds(group_budget=(False, 0))
+    try:
+        adpush.push_bulk(unlimited, "grp-1", [{"keyword": "산재x", "bid": 70}], confirm=True, diag=ok_diag)
+        fails.append("일괄 — 하루 예산 무제한 그룹에 등록됐습니다")
+    except adpush.GuardFailed:
+        pass
+
+    # ④ 그룹 만들기 · 예산 켜기
+    fake = _FakeAds(group_budget=(False, 0))
+    try:
+        adaccount.set_budget(fake, "grp-1", 20000, confirm=True, diag=ok_diag)
+        fails.append("예산 — 하루 최대 10,000원을 넘는 값이 통과했습니다")
+    except adpush.GuardFailed:
+        pass
+    r = adaccount.set_budget(fake, "grp-1", 3000, confirm=True, diag=ok_diag)
+    if not r.get("검증됨") or fake.groups["grp-1"]["dailyBudget"] != 3000:
+        fails.append(f"예산 켜기 — 반영이 확인되지 않았습니다: {r}")
+    r = adaccount.create_group(fake, name="치유_PC", daily=3000, campaign_id="cmp-1",
+                               copy_from="grp-1", confirm=True, diag=ok_diag)
+    new = fake.groups.get(r.get("adgroup") or "", {})
+    if not r.get("검증됨") or not new.get("useDailyBudget") or new.get("pcChannelId") != "ch-1" or len(r["소재복사"]) != 1:
+        fails.append(f"그룹 만들기 — 예산 켜짐·사이트·소재 복사가 맞지 않습니다: {r}")
+    try:
+        adaccount.create_group(fake, name="x", daily=3000, campaign_id="cmp-1", confirm=False, diag=ok_diag)
+        fails.append("그룹 만들기 — confirm 없이 만들어졌습니다")
+    except adpush.GuardFailed:
+        pass
+    # 연결 사이트를 고르면 그 사이트로 만든다 · 계정에 없는 사이트 ID 는 거부한다
+    rs = adaccount.create_group(fake, name="치유_사이트", daily=1000, campaign_id="cmp-1", channel_id="ch-1",
+                                confirm=True, diag=ok_diag)
+    if fake.groups.get(rs.get("adgroup") or "", {}).get("adgroupType") != "WEB_SITE":
+        fails.append("그룹 만들기 — 광고그룹 유형(adgroupType)을 보내지 않았습니다(네이버가 400 으로 거절)")
+    if fake.groups.get(rs.get("adgroup") or "", {}).get("pcChannelId") != "ch-1" or rs.get("site") != "https://chiyu.example.com":
+        fails.append(f"그룹 만들기 — 고른 사이트로 만들어지지 않았습니다: {rs}")
+    fake.groups.pop(rs.get("adgroup") or "", None)
+    try:
+        adaccount.create_group(fake, name="x", daily=1000, campaign_id="cmp-1", channel_id="남의채널",
+                               confirm=True, diag=ok_diag)
+        fails.append("그룹 만들기 — 계정에 없는 사이트로 만들어졌습니다")
+    except adpush.GuardFailed:
+        pass
+
+    # ④-2 그룹 안 검색어 — ID 로, 그 그룹 안에서만 끄기·켜기·입찰가·지우기
+    kg = _FakeAds()
+    kg.keywords["grp-1"] = [{"nccKeywordId": f"g{i}", "keyword": f"산재말{i}", "bidAmt": 70, "userLock": False,
+                             "status": "ELIGIBLE", "statusReason": "ELIGIBLE", "inspectStatus": "APPROVED"}
+                            for i in range(3)]
+    view = adaccount.keyword_view(kg.keywords["grp-1"][0], kg.groups["grp-1"])
+    if not view["say"].startswith("노출 가능") or view["on"] is not True:
+        fails.append(f"검색어 보기 — 상태 풀이가 이상합니다: {view}")
+    r1 = adaccount.keyword_action(kg, "grp-1", ["g0", "g1", "남의그룹ID"], "pause", confirm=True, diag=ok_diag)
+    if not r1["검증됨"] or r1["못찾음"] != ["남의그룹ID"] or not all(k["userLock"] for k in kg.keywords["grp-1"][:2]):
+        fails.append(f"검색어 끄기 — 결과가 다릅니다: {r1}")
+    try:
+        adaccount.keyword_action(kg, "grp-1", ["g2"], "bid", bid=1300, confirm=True, diag=ok_diag)
+        fails.append("검색어 입찰가 — 그룹 하루 2,500원의 절반을 넘는 값이 통과했습니다")
+    except adpush.GuardFailed:
+        pass
+    r2 = adaccount.keyword_action(kg, "grp-1", ["g2"], "bid", bid=500, confirm=True, diag=ok_diag)
+    r3 = adaccount.keyword_action(kg, "grp-1", ["g0"], "resume", confirm=True, diag=ok_diag)
+    r4 = adaccount.keyword_action(kg, "grp-1", ["g1"], "delete", confirm=True, diag=ok_diag)
+    if not (r2["검증됨"] and r3["검증됨"] and r4["검증됨"]) or [k["nccKeywordId"] for k in kg.keywords["grp-1"]] != ["g0", "g2"]:
+        fails.append(f"검색어 입찰가·켜기·지우기 — {r2} / {r3} / {r4}")
+    saved_confirm = os.environ.pop("CHIYU_AD_LIMITS_CONFIRMED")
+    try:
+        adaccount.keyword_action(kg, "grp-1", ["g0"], "resume", confirm=True, diag=ok_diag)
+        fails.append("검색어 켜기 — 한도 미확정인데 통과했습니다")
+    except adpush.GuardFailed:
+        pass
+    adaccount.keyword_action(kg, "grp-1", ["g2"], "pause", confirm=True, diag=ok_diag)   # 끄기는 한도 없이도 된다
+    os.environ["CHIYU_AD_LIMITS_CONFIRMED"] = saved_confirm
+
+    # ④-3 우리 캠페인 → 우리 그룹(새 문구) → 문구 켜기·끄기·지우기 → 캠페인 지우기 (2026-09-28)
+    cf = _FakeAds()
+    try:
+        adaccount.create_campaign(cf, name="치유_앱테스트", daily=20000, confirm=True, diag=ok_diag)
+        fails.append("캠페인 — 하루 최대 10,000원을 넘는 예산이 통과했습니다")
+    except adpush.GuardFailed:
+        pass
+    rc = adaccount.create_campaign(cf, name="치유_앱테스트", daily=5000, confirm=True, diag=ok_diag)
+    cid = rc.get("campaign") or ""
+    made = cf.extra_campaigns.get(cid, {})
+    if not rc.get("검증됨") or made.get("deliveryMethod") != "STANDARD" or not made.get("useDailyBudget"):
+        fails.append(f"캠페인 만들기 — 하루 예산·균등 소진이 아닙니다: {made}")
+    try:
+        adaccount.create_campaign(cf, name="치유_앱테스트", daily=5000, confirm=True, diag=ok_diag)
+        fails.append("캠페인 — 같은 이름이 또 만들어졌습니다")
+    except adpush.GuardFailed:
+        pass
+    before_posts = len(cf.posts)
+    try:
+        adaccount.create_group(cf, name="치유_앱그룹", daily=3000, campaign_id=cid, channel_id="ch-1",
+                               ads=[{"title": "산재 상담", "description": "짧음"}], confirm=True, diag=ok_diag)
+        fails.append("그룹 — 규칙에 걸리는 새 문구로 만들어졌습니다")
+    except adpush.GuardFailed:
+        pass
+    if len(cf.posts) != before_posts:
+        fails.append("그룹 — 문구가 걸렸는데 네이버로 먼저 보냈습니다(빈 그룹이 남습니다)")
+    rg = adaccount.create_group(cf, name="치유_앱그룹", daily=3000, campaign_id=cid, channel_id="ch-1",
+                                ads=[{"title": "산재 노무사 상담", "description": "불승인·재심사 상담 치유 노동법률사무소"}],
+                                confirm=True, diag=ok_diag)
+    ng = rg.get("adgroup") or ""
+    new_ads = cf.ads.get(ng, [])
+    if len(new_ads) != 1 or new_ads[0].get("userLock") is not False or new_ads[0]["ad"]["pc"]["final"] != "https://chiyu.example.com":
+        fails.append(f"그룹 — 새 문구가 켜진 채·그룹 사이트 주소로 들어가지 않았습니다: {new_ads}")
+    ra = adaccount.add_ads(cf, ng, [{"title": "산재 불승인 상담", "description": "불승인 재심사 청구 도와드립니다 치유 노동법률사무소"}],
+                           confirm=True, diag=ok_diag)
+    ids = [a["nccAdId"] for a in cf.ads[ng]]
+    rp = adaccount.ad_action(cf, ng, ids, "pause", confirm=True, diag=ok_diag)
+    rd = adaccount.ad_action(cf, ng, ids[:1], "delete", confirm=True, diag=ok_diag)
+    if not (ra.get("검증됨") and rp.get("검증됨") and rd.get("검증됨")) or len(cf.ads[ng]) != 1 or not cf.ads[ng][0]["userLock"]:
+        fails.append(f"문구 쓰기·끄기·지우기 — {ra.get('요약')} / {rp.get('요약')} / {rd.get('요약')}")
+    rb = adaccount.set_campaign_budget(cf, cid, 4000, confirm=True, diag=ok_diag)
+    if not rb.get("검증됨") or cf.extra_campaigns[cid]["dailyBudget"] != 4000:
+        fails.append(f"캠페인 하루 예산 — 반영되지 않았습니다: {rb}")
+    cf.keywords[ng] = [{"nccKeywordId": "live", "keyword": "산재켜짐", "userLock": False}]
+    for typed, why in (("치유_앱테스트", "켜진 검색어가 있는데"), ("다른이름", "이름이 다른데")):
+        if why.startswith("이름"):
+            cf.keywords[ng][0]["userLock"] = True
+        try:
+            adaccount.delete_campaign(cf, cid, typed_name=typed, confirm=True, diag=ok_diag)
+            fails.append(f"캠페인 지우기 — {why} 지워졌습니다")
+        except adpush.GuardFailed:
+            pass
+    # 사무소가 만든 캠페인·그룹도 관리한다 — 끄기는 한도 없이, 켜기는 하루 최대 안에서만.
+    main_id, main_gid = cf.campaign["nccCampaignId"], "grp-1"
+    r_off = adaccount.set_campaign_on(cf, main_id, False, confirm=True, diag=ok_diag)
+    g_off = adaccount.set_group_on(cf, main_gid, False, confirm=True, diag=ok_diag)
+    if not (r_off.get("검증됨") and cf.campaign.get("userLock") is True
+            and g_off.get("검증됨") and cf.groups[main_gid].get("userLock") is True):
+        fails.append(f"사무소 캠페인·그룹 끄기 — 꺼지지 않았습니다: {r_off.get('요약')} / {g_off.get('요약')}")
+    cf.groups[main_gid].update({"useDailyBudget": False})
+    try:
+        adaccount.set_group_on(cf, main_gid, True, confirm=True, diag=ok_diag)
+        fails.append("그룹 켜기 — 하루 예산이 없는(무제한) 그룹이 켜졌습니다")
+    except adpush.GuardFailed:
+        pass
+    cf.groups[main_gid].update({"useDailyBudget": True, "dailyBudget": 2500})
+    g_on = adaccount.set_group_on(cf, main_gid, True, confirm=True, diag=ok_diag)
+    rbd = adaccount.set_campaign_budget(cf, main_id, 5000, delivery="STANDARD", confirm=True, diag=ok_diag)
+    if not (g_on.get("검증됨") and cf.groups[main_gid].get("userLock") is False
+            and rbd.get("검증됨") and cf.campaign.get("deliveryMethod") == "STANDARD" and cf.campaign.get("dailyBudget") == 5000):
+        fails.append(f"사무소 그룹 켜기·캠페인 예산+소진 방식 — {g_on.get('요약')} / {rbd.get('요약')}")
+    # 홈페이지 비즈채널 — 블로그 말고 GA4 가 있는 홈페이지로. 주소는 도메인까지만, 같은 사이트·네이버 주소는 거부.
+    for bad_site in ("blog.naver.com/chiyu82", "https://www.chiyu.example.com/x"):
+        try:
+            adaccount.create_site_channel(cf, site=bad_site, name="홈", confirm=True, diag=ok_diag)
+            fails.append(f"비즈채널 — 받으면 안 되는 주소가 등록됐습니다: {bad_site}")
+        except adpush.GuardFailed:
+            pass
+    try:
+        adaccount.create_site_channel(cf, site="chiyusanjae.com", name="치유 홈페이지", site_name="노동법률사무소 치유 산재",
+                                      confirm=True, diag=ok_diag)
+        fails.append("비즈채널 — 10자를 넘는 사이트 이름을 보냈습니다(네이버 400)")
+    except adpush.GuardFailed:
+        pass
+    rch = adaccount.create_site_channel(cf, site="chiyusanjae.com/산재?utm_source=x", name="치유 홈페이지",
+                                        site_name="노동법률사무소 치유", confirm=True, diag=ok_diag)  # 띄어쓰기는 빼고 보낸다
+    sent = next((b for p_, b in cf.posts if p_ == "/ncc/channels"), {}) or {}
+    if (not rch.get("검증됨") or sent.get("channelTp") != "SITE"
+            or (sent.get("businessInfo") or {}).get("site") != "https://chiyusanjae.com"
+            or (sent.get("businessInfo") or {}).get("siteName") != "노동법률사무소치유"):
+        fails.append(f"비즈채널 등록 — 모양이 네이버 예제와 다릅니다: {sent} / {rch.get('요약')}")
+    ov = adaccount.overview(cf)
+    if not any(c.get("inspect") == "검수 중" for c in ov["channels"]):
+        fails.append(f"비즈채널 — 검수 상태가 계정 보기에 안 나옵니다: {ov['channels']}")
+    mine = {c["id"]: c["ours"] for c in ov["campaigns"]}
+    if mine.get(cid) is not True or mine.get(cf.campaign["nccCampaignId"]) is not False:
+        fails.append(f"계정 보기 — 앱이 만든 캠페인 표시가 틀립니다: {mine}")
+    rx = adaccount.delete_campaign(cf, cid, typed_name="치유_앱테스트", confirm=True, diag=ok_diag)
+    if not rx.get("검증됨") or cid in cf.extra_campaigns or ng in cf.groups:
+        fails.append(f"캠페인 지우기 — 캠페인·안의 그룹이 남았습니다: {rx}")
+
+    # ④-4 성과 한눈에 — 기간 합계 · 직전 기간 · 일별(빈 날 0) · 소재·검색어 줄 (2026-09-29)
+    from datetime import date as _date
+    from chiyu import addash
+    dash = addash.dashboard(_FakeAds(), 7, today=_date(2026, 9, 29))
+    if (dash["period"] != {"since": "2026-09-22", "until": "2026-09-28", "days": 7}
+            or len(dash["daily"]) != 7 or dash["daily"][-1]["imp"] != 10 or dash["daily"][0]["imp"] != 0
+            or dash["totals"]["imp"] != 10 or dash["prev_totals"]["imp"] != 50  # 합계 = 일별 합(차트와 같게)
+            or dash["campaigns"][0]["cpc"] != 75 or not dash["keywords"]):
+        fails.append(f"성과 한눈에 — 모양이 틀립니다: {dash['period']} {dash['totals']} {dash['prev_totals']} {dash['daily'][-2:]}")
+
+    # ⑤ 지우기 — 되돌릴 수 없으므로 이름 재입력 · 켜진 검색어 없음을 요구한다.
+    gid = r.get("adgroup") or ""
+    fake.keywords[gid] = [{"nccKeywordId": "k-live", "keyword": "산재켜짐", "userLock": False}]
+    for typed, why in (("치유_PC", "켜진 검색어가 있는데"), ("치유_pc2", "이름이 다른데")):
+        if why.startswith("이름"):
+            fake.keywords[gid][0]["userLock"] = True
+        try:
+            adaccount.delete_group(fake, gid, typed_name=typed, confirm=True, diag=ok_diag)
+            fails.append(f"그룹 지우기 — {why} 지워졌습니다")
+        except adpush.GuardFailed:
+            pass
+    if gid not in fake.groups:
+        fails.append("그룹 지우기 — 관문에 걸렸는데 그룹이 사라졌습니다")
+    d = adaccount.delete_group(fake, gid, typed_name=" 치유_PC ", confirm=True, diag=ok_diag)
+    if not d.get("검증됨") or gid in fake.groups:
+        fails.append(f"그룹 지우기 — 지워졌다는 확인이 없습니다: {d}")
+    gone = adpush.remove(fake, "grp-1", ["k-1", "k-2"], confirm=True, diag=ok_diag)
+    if not gone.get("검증됨") or any(k["nccKeywordId"] in ("k-1", "k-2") for k in fake.keywords["grp-1"]):
+        fails.append(f"검색어 지우기 — 확인되지 않았습니다: {gone}")
+
+    if fails:
+        for f in fails:
+            say(f"      실패 — {f}")
+        return False
+    say("      OK — 성과 한눈에(기간·직전·일별) · 우리 캠페인(균등 소진·예산·이름 중복·지우기)·새 문구(보내기 전 검사·켜기/끄기/지우기) · 권장 8종(지워도 됨·올리세요 1페이지 최소·내려도 됨·그대로·지켜보기) · 그룹 안 검색어(ID·끄기/켜기/입찰가/지우기·남의 그룹 ID 무시) · 지우기(이름 재입력·켜진 검색어 차단·재조회 확인) · 선별(관문 4·순위 4·한도 깎임·미리 체크 없음) · 예산 세 겹 · 한도 미확정 차단 3종 · 일괄 등록 관문 6종 · 그룹 만들기/예산 켜기")
+    return True
+
+
+def check_relevance() -> bool:
+    """관련성 판정 — 이 사무소가 맡지 않는 노무 업무를 빼는가 (2026-09-21 대표님 지시)."""
+    say("\n[0/3] 관련성 판정 계약 확인  (산재 밖 노무 업무 · 직종+노무사)")
+    from chiyu import scoring
+    from chiyu.seeds import Vocabulary
+
+    vocab = Vocabulary.load()
+    cases = {
+        # 괴롭힘·임금·해고는 **산재 말이 없을 때만** 뺀다
+        "직장내괴롭힘노무사": False, "임금체불노무사": False, "부당해고": False,
+        "직장내괴롭힘산재": True, "산재해고": True,
+        # 「노무사」만으로는 산재 정황이 아니다 — 직종+노무사는 뺀다
+        "간호사노무사": False, "일용직노무사": False, "건설현장노무사": False,
+        # 질병+노무사, 직종+진짜 정황은 남긴다
+        "소음성난청노무사": True, "허리디스크노무사": True, "요양보호사공단": True,
+        "요양보호사산재": True, "산재노무사": True, "근로복지공단불승인": True,
+        # 2026-09-28 — 짧아도 뜻이 하나뿐인 질병명 + 노무사·보상 (계정에서 클릭을 모으던 말)
+        "난청노무사": True, "난청보상": True, "진폐노무사": True,
+        # 이음매 오탐은 계속 막는다 — 「전화상담」 안의 「화상」
+        "전화상담노무사": False,
+    }
+    wrong = [f"{k}(기대 {'남김' if want else '뺌'})" for k, want in cases.items()
+             if scoring.classify(k, vocab).relevant != want]
+    if wrong:
+        say(f"      실패 — 판정이 어긋남: {', '.join(wrong)}")
+        return False
+    say(f"      OK — {len(cases)}건 판정 일치 (괴롭힘·임금체불은 산재 말 없을 때만 뺌, 직종+노무사 뺌)")
+    return True
+
+
 def check_channel_route() -> bool:
     """채널 배정 — 「진입가를 모른다」를 「판정 못 한다」로 끝내지 않는가.
 
@@ -243,7 +830,11 @@ def check_console() -> bool:
     say("")
     ok = check_channel_route() and ok
     say("")
+    ok = check_relevance() and ok
+    say("")
     ok = check_links() and ok
+    say("")
+    ok = check_ad_bulk() and ok
     say("")
     say("[0/3] 콘솔 읽기 계약 확인  (keyword-detail · kin-opportunities · ad-registry · actions · estimate)")
     import console_data
@@ -302,9 +893,23 @@ def check_console() -> bool:
         ("keywords(관련만)",
          lambda: console_data.keyword_payload({"view": "all", "limit": "10"}),
          ("rows", "total", "relevance", "excluded", "source")),
+        # 2026-09-21 — 「한도를 정하면 그 안에서 켤 것만」. 창고(`예상노출_입찰사다리`)
+        # 에서 고르고 네이버를 부르지 않는다. 한도·클릭당비용 상한·클릭 하한이 함께 와야
+        # 사무소가 «왜 이만큼만 나왔나»를 읽을 수 있다.
         ("budget-plan",
-         lambda: console_data.budget_plan({"daily": "2000", "days": "14"}),
-         ("daily", "days", "groups", "totals", "source", "notes")),
+         lambda: console_data.budget_plan({"limit": "100000", "days": "14"}),
+         ("daily", "days", "limit", "bid_cap", "minClicks", "funnel", "criteria",
+          "groups", "totals", "source", "notes")),
+        # 2026-09-21 — 필터 A~H. 필터마다 조건·점수식·근거가 함께 와야 사무소가
+        # «왜 이 말이 여기 있나»를 읽는다.
+        ("keyword-filters",
+         lambda: console_data.keyword_filters({"top": "20"}),
+         ("filters", "overlap", "total", "source", "notes")),
+        # 2026-09-28 — 「검색광고 → 검색어 고르기」. 등록에 쓰는 규칙은 이것 하나다.
+        # 빠진 말마다 관문과 사유, 입찰가마다 근거가 와야 한다.
+        ("ad-picks",
+         lambda: console_data.ad_picks({"device": "모바일", "daily": "2500"}, registered=set()),
+         ("rows", "excluded", "already", "gates", "tiers", "total", "bid_rule", "source", "limits")),
         # 계약 §13.1 — 실행 제안. 성과가 데모면 제안이 **비어 있어야** 정상이고,
         # 그 사유가 적혀 있어야 한다(가짜 제안 금지).
         ("actions",
@@ -444,6 +1049,146 @@ def check_console() -> bool:
                    if key not in summary]
             if gap:
                 say(f"      실패 — {name}: summary 에 빠진 칸 {gap}")
+                ok = False
+                continue
+        if name == "budget-plan":
+            totals = payload["totals"]
+            # 🔴 창고가 비면 **비었다고 말해야** 한다. 빈 목록만 내보내면 사무소는
+            #    「고를 것이 없다」와 「아직 안 받았다」를 구분할 수 없다.
+            if totals is None:
+                if not payload["notes"]:
+                    say(f"      실패 — {name}: 고른 것이 없는데 사유가 없습니다(조용한 폴백)")
+                    ok = False
+                continue
+            rows = [row for group in payload["groups"] for row in (group.get("rows") or [])]
+            gap = [row.get("keyword") for row in rows
+                   if any(key not in row for key in ("bid", "clicks", "cost", "imp"))]
+            if gap:
+                say(f"      실패 — {name}: 줄에 빠진 칸이 있습니다 — {gap[:3]}")
+                ok = False
+                continue
+            # 🔴 **한도를 넘기면 안 된다.** 한도는 이 화면의 존재 이유다.
+            if totals["cost"] > payload["limit"]:
+                say(f"      실패 — {name}: 한도 {payload['limit']:,}원인데 "
+                    f"예상 금액이 {totals['cost']:,}원입니다")
+                ok = False
+                continue
+            # 🔴 클릭 하한 미만인 줄이 담기면 안 된다(대표님 지시 2026-09-21).
+            #    «개수를 늘리지 말고 한 칸씩 올려 사라»는 규칙이 여기서 지켜진다.
+            얕은 = [row["keyword"] for row in rows if row["clicks"] < payload["minClicks"]]
+            if 얕은:
+                say(f"      실패 — {name}: 클릭 하한 {payload['minClicks']}회 미만인 줄 "
+                    f"{len(얕은)}건 — {얕은[:3]}")
+                ok = False
+                continue
+            # 🔴 **남의 숫자를 내 숫자로 내보내지 않는다** (대표님 지시 2026-09-21).
+            #    전환율은 업계 평균에서 시작한다. 그것 자체는 괜찮지만, 어디서 온
+            #    값인지가 빠지면 다음 사람이 이 사무소 실측으로 읽는다 — 실제로 그
+            #    사고를 한 번 냈다(시험용으로 넣어 둔 상담 5건을 「금고 측정」이라고
+            #    문서에 박았다).
+            link = payload["funnel"]
+            bad_chain = False
+            for key in ("클릭당문의", "문의당착수"):
+                stage = link[key]
+                if stage.get("basis") not in ("업계평균", "사무소실측", "사무소입력"):
+                    say(f"      실패 — {name}: {key} 의 근거가 이름 붙지 않았습니다 — {stage}")
+                    ok, bad_chain = False, True
+                    break
+                if not str(stage.get("source") or "").strip():
+                    say(f"      실패 — {name}: {key} 에 출처가 없습니다(남의 숫자를 "
+                        "내 숫자처럼 내보냄)")
+                    ok, bad_chain = False, True
+                    break
+                # 실측이라면 표본 수가 함께 와야 한다. 「40%」만으로는 5건짜리인지
+                # 500건짜리인지 구분할 수 없다.
+                if stage.get("basis") == "사무소실측" and not stage.get("n"):
+                    say(f"      실패 — {name}: {key} 이 실측인데 표본 수(n)가 없습니다")
+                    ok, bad_chain = False, True
+                    break
+            else:
+                # 🔴 점 하나만 내보내면 화면이 폭을 숨긴다. 업계 평균으로 선 동안에는
+                #    보수·기준·낙관 세 줄이 반드시 함께 와야 한다.
+                if not link["measured"] and len(totals["scale"] or []) < 3:
+                    say(f"      실패 — {name}: 업계 평균으로 세면서 보수·기준·낙관을 "
+                        "함께 내지 않았습니다")
+                    ok, bad_chain = False, True
+            if bad_chain:
+                continue
+            # 🔴 사다리 맨 아래 칸으로 개수만 늘리면 안 된다. 「한 칸 더 올릴 수
+            #    있는데 안 올린」 줄이 있다면, 그 칸을 살 한도가 남지 않았다는
+            #    뜻이어야 한다 — 남은 한도로 살 수 있는데 안 샀으면 규칙이 샌 것이다.
+            남은 = payload["limit"] - totals["cost"]
+            샐뻔 = [row["keyword"] for row in rows
+                    if row.get("next") and row["next"]["cost"] - row["cost"] <= 남은]
+            if 샐뻔:
+                say(f"      실패 — {name}: 남은 한도 {남은:,}원으로 한 칸 더 올릴 수 있는데 "
+                    f"안 올린 줄 {len(샐뻔)}건 — {샐뻔[:3]}")
+                ok = False
+                continue
+        if name == "ad-picks":
+            rule = payload["bid_rule"]
+            bad = [row["keyword"] for row in payload["rows"]
+                   if not (rule["floor"] <= row["bid"] <= rule["cap"]) or row["bid"] % 10 or not row["why"]]
+            if bad:
+                say(f"      실패 — {name}: 한도({rule['cap']:,}원) 밖이거나 근거 없는 입찰가 {bad[:3]}")
+                ok = False
+                continue
+            # 🔴 사유 없이 빠진 말이 있으면 「왜 없지」를 답할 수 없다.
+            if any(not row["why"] or row["gate"] not in {g["id"] for g in payload["gates"]}
+                   for row in payload["excluded"]):
+                say(f"      실패 — {name}: 관문·사유 없이 빠진 말이 있습니다")
+                ok = False
+                continue
+            # 🔴 소송·기관 말이 후보에 남으면 안 된다(변호사 몫·상담으로 안 옴).
+            from chiyu.adscore import AD_NOISE as _noise
+            stray = [row["keyword"] for row in payload["rows"]
+                     if "소송" in row["keyword"]
+                     or (any(n in row["keyword"] for n in _noise) and not str(row.get("intent") or "").startswith("1_"))]
+            if stray:
+                say(f"      실패 — {name}: 상담으로 이어지지 않는 말이 후보에 있습니다 {stray[:3]}")
+                ok = False
+                continue
+        if name == "keyword-filters":
+            ids = [item["id"] for item in payload["filters"]]
+            if ids != list("ABCDEFGH"):
+                say(f"      실패 — {name}: 필터가 A~H 가 아닙니다 — {ids}")
+                ok = False
+                continue
+            bad = []
+            for item in payload["filters"]:
+                # 조건·점수식·근거 중 하나라도 비면 «왜 여기 있나»를 못 읽는다.
+                if not item["condition"] or not item["weights"] or not item["basis"]:
+                    bad.append(f"{item['id']}: 조건·점수식·근거 중 빈 칸")
+                scores = [row["score"] for row in item["rows"]]
+                if any(s is None or not 0 <= s <= 100 for s in scores):
+                    bad.append(f"{item['id']}: 0~100 밖의 점수")
+                if scores != sorted(scores, reverse=True):
+                    bad.append(f"{item['id']}: 점수 순으로 서 있지 않음")
+                if any(row["grade"] not in ("S", "A", "B", "C") for row in item["rows"]):
+                    bad.append(f"{item['id']}: 등급이 S/A/B/C 가 아님")
+                # 🔴 동네 필터에 병원·간판어나 이음매 말이 들어오면 안 된다
+                #    (「관악구정형외과」·「무리한동작노무사」가 들어와 있었다).
+                if item["id"] == "H":
+                    from chiyu.filters import LOCAL_CONTEXT
+                    from chiyu.channel import OFFICE_AREA
+                    stray = [row["keyword"] for row in item["rows"]
+                             if not row["keyword"].replace(" ", "").startswith(OFFICE_AREA)
+                             or not any(w in row["keyword"] for w in LOCAL_CONTEXT)]
+                    if stray:
+                        bad.append(f"H: 동네 노무·산재 말이 아닌 줄 {stray[:3]}")
+                # 🔴 이 사무소가 맡지 않는 노무 업무가 어느 필터에도 남으면 안 된다.
+                from chiyu import scoring as _scoring
+                from chiyu.seeds import Vocabulary as _Vocab
+                _vocab = _Vocab.load()
+                stray = [row["keyword"] for row in item["rows"]
+                         if _scoring.off_target(row["keyword"], _vocab)]
+                if stray:
+                    bad.append(f"{item['id']}: 맡지 않는 업무의 말 {stray[:3]}")
+                # 🔴 소송은 변호사 영역 — 「확실한 말」에 들어오면 안 된다.
+                if item["id"] == "A" and any("소송" in row["keyword"] for row in item["rows"]):
+                    bad.append("A: 「소송」이 든 말이 들어 있음")
+            if bad:
+                say(f"      실패 — {name}: {' / '.join(bad[:4])}")
                 ok = False
                 continue
         if name == "estimate":

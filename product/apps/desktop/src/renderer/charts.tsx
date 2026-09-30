@@ -5,7 +5,7 @@
 //   · 표본이 없으면 빈 그림 대신 이유를 적고, 표본이 적으면 「판단 보류」를 붙인다.
 //   · 색만으로 뜻을 나르지 않는다 — 값과 이름을 글자로 함께 둔다.
 //   · 「표로 보기」를 열면 같은 값을 표로 읽을 수 있다(화면 읽기 프로그램도 같다).
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 export const CHART_INK = ['#218269', '#4b8d82', '#6db9a8', '#bd8a35', '#b2554c', '#9aa8a4', '#315c57'];
 
@@ -532,4 +532,69 @@ export function StackedBars({ bars, series, format = fmtNum, height = 200 }: {
     </g>; })}
   </svg>
   <div className="chart-legend inline">{series.map((name, index) => <span key={name}><i style={{ background: CHART_INK[index % CHART_INK.length] }} />{name}</span>)}</div></>;
+}
+
+/**
+ * 두 축 꺾은선 — 네이버 광고관리자 차트처럼 왼쪽 축(예: 노출)과 오른쪽 축(예: 클릭)을 한 판에.
+ * 크기가 다른 두 값을 같은 축에 그리면 작은 쪽이 바닥에 깔린다 — 축을 따로 둔다.
+ * 마우스를 올리면 그날의 두 값을 글자로 보인다(색만으로 뜻을 나르지 않는다).
+ */
+export function DualLine({ points, left, right, height = 260 }: {
+  points: Array<{ label: string; a: number; b: number }>;
+  left: { name: string; color: string; format?: (value: number) => string };
+  right: { name: string; color: string; format?: (value: number) => string };
+  height?: number;
+}) {
+  const titleId = useId();
+  const [hover, setHover] = useState<number | null>(null);
+  if (points.length < 2) return <ChartEmpty title="그릴 값이 없습니다" reason="선을 그리려면 날이 둘 이상 있어야 합니다." />;
+  const fa = left.format ?? fmtNum; const fb = right.format ?? fmtNum;
+  const width = 760; const pad = { top: 16, right: 56, bottom: 34, left: 56 };
+  // 두 축 눈금을 같은 칸 수로 맞춘다 — 격자선 하나에 양쪽 값이 모두 «딱 떨어지는» 수로 오게.
+  const maxA = Math.max(1, ...points.map((point) => point.a));
+  const ticksA = niceTicks(0, maxA, 4);
+  const stepA = (ticksA[1] ?? 1) - (ticksA[0] ?? 0) || 1;
+  // 맨 위 눈금이 가장 큰 값보다 낮으면 한 칸 더 — 오른쪽 축 눈금이 같은 격자선에 오게.
+  while ((ticksA[ticksA.length - 1] ?? 0) < maxA) ticksA.push((ticksA[ticksA.length - 1] ?? 0) + stepA);
+  const intervals = Math.max(1, ticksA.length - 1);
+  const topA = ticksA[ticksA.length - 1] ?? maxA;
+  const rawB = Math.max(1, ...points.map((point) => point.b));
+  const unitB = [1, 2, 5].flatMap((m) => [1, 10, 100, 1000, 10000, 100000].map((e) => m * e)).sort((x, y) => x - y).find((unit) => unit * intervals >= rawB) ?? rawB;
+  const topB = unitB * intervals;
+  const sx = linear(0, points.length - 1, pad.left, width - pad.right);
+  const sa = linear(0, topA, height - pad.bottom, pad.top);
+  const sb = linear(0, topB, height - pad.bottom, pad.top);
+  const path = (pick: (point: { a: number; b: number }) => number, scale: Scale) =>
+    points.map((point, index) => `${index ? 'L' : 'M'}${sx(index).toFixed(1)},${scale(pick(point)).toFixed(1)}`).join(' ');
+  const step = Math.max(1, Math.ceil(points.length / 8));
+  const tickText = (value: number) => value >= 10_000 ? fmtCompact(value) : fmtNum(value);
+  const col = (width - pad.left - pad.right) / Math.max(1, points.length - 1);
+  const at = hover === null ? null : points[hover];
+  const tipX = hover === null ? 0 : Math.min(Math.max(sx(hover) + 10, pad.left), width - pad.right - 150);
+  return <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby={titleId} className="chart-svg dual-line" onMouseLeave={() => setHover(null)}>
+    <title id={titleId}>{points.map((point) => `${point.label} ${left.name} ${fa(point.a)} · ${right.name} ${fb(point.b)}`).join(', ')}</title>
+    {ticksA.map((tick, index) => <g key={tick}>
+      <line x1={pad.left} x2={width - pad.right} y1={sa(tick)} y2={sa(tick)} className="chart-grid" />
+      <text x={pad.left - 6} y={sa(tick) + 4} textAnchor="end" className="chart-tick" fill={left.color}>{tickText(tick)}</text>
+      <text x={width - pad.right + 6} y={sb(unitB * index) + 4} textAnchor="start" className="chart-tick" fill={right.color}>{tickText(unitB * index)}</text>
+    </g>)}
+    {points.map((point, index) => index % step === 0 || (index === points.length - 1 && index % step >= step / 2)
+      ? <text key={point.label} x={sx(index)} y={height - pad.bottom + 16} textAnchor="middle" className="chart-tick">{point.label}</text> : null)}
+    <line x1={pad.left} x2={width - pad.right} y1={height - pad.bottom} y2={height - pad.bottom} className="chart-axis" />
+    <path d={path((point) => point.a, sa)} fill="none" stroke={left.color} strokeWidth={2.2} />
+    <path d={path((point) => point.b, sb)} fill="none" stroke={right.color} strokeWidth={2.2} />
+    {points.length <= 31 && points.map((point, index) => <g key={`dot-${point.label}`}>
+      <circle cx={sx(index)} cy={sa(point.a)} r={3.2} fill={left.color} />
+      <circle cx={sx(index)} cy={sb(point.b)} r={3.2} fill={right.color} />
+    </g>)}
+    {points.map((point, index) => <rect key={`hit-${point.label}`} x={sx(index) - col / 2} y={pad.top} width={col} height={height - pad.top - pad.bottom}
+      fill="transparent" onMouseEnter={() => setHover(index)} />)}
+    {at && hover !== null && <g pointerEvents="none">
+      <line x1={sx(hover)} x2={sx(hover)} y1={pad.top} y2={height - pad.bottom} stroke="#9aa8a4" strokeDasharray="3 3" />
+      <rect x={tipX} y={pad.top + 4} width={146} height={58} rx={6} className="dual-tip" />
+      <text x={tipX + 10} y={pad.top + 22} className="chart-value">{at.label}</text>
+      <text x={tipX + 10} y={pad.top + 39} className="chart-tick" fill={left.color}>{left.name} {fa(at.a)}</text>
+      <text x={tipX + 10} y={pad.top + 55} className="chart-tick" fill={right.color}>{right.name} {fb(at.b)}</text>
+    </g>}
+  </svg>;
 }

@@ -19,17 +19,17 @@ import {
 
 // ── 작은 부품 ────────────────────────────────────────────────────
 
-function Btn({ children, onClick, type = 'button', kind = 'primary', disabled = false }: { children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; kind?: 'primary' | 'secondary' | 'quiet' | 'danger'; disabled?: boolean }) {
+export function Btn({ children, onClick, type = 'button', kind = 'primary', disabled = false }: { children: ReactNode; onClick?: () => void; type?: 'button' | 'submit'; kind?: 'primary' | 'secondary' | 'quiet' | 'danger'; disabled?: boolean }) {
   return <button type={type} onClick={onClick} disabled={disabled} className={`button ${kind}`}>{children}</button>;
 }
-function Note({ title, children, tone = 'info' }: { title: string; children: ReactNode; tone?: 'info' | 'warning' | 'danger' | 'success' }) {
+export function Note({ title, children, tone = 'info' }: { title: string; children: ReactNode; tone?: 'info' | 'warning' | 'danger' | 'success' }) {
   return <div className={`notice ${tone}`}>{tone === 'warning' || tone === 'danger' ? <AlertTriangle /> : <CheckCircle2 />}<div><strong>{title}</strong><p>{children}</p></div></div>;
 }
 /** 비어 있는 자리 — 무엇이 없는지가 아니라 왜 없는지와 무엇을 하면 채워지는지를 적는다. */
 export function Blank({ title, why, todo }: { title: string; why: string; todo: string }) {
   return <div className="mkc-blank" role="status"><strong>{title}</strong><p>{why}</p><small>{todo}</small></div>;
 }
-function Busy({ label }: { label: string }) {
+export function Busy({ label }: { label: string }) {
   return <div className="mkc-busy"><RefreshCw className="spin" /><span>{label}</span></div>;
 }
 /** 실측이 아닌 값에는 늘 같은 표시를 붙인다. */
@@ -57,7 +57,11 @@ function sourceWarning(payload: { source?: unknown; warning?: string | null } | 
 /** 네이버 추정(계약 §13.3) — 입찰가 하나에 클릭·비용·노출 하나. */
 type EstimatePayload = {
   keyword?: string; device?: string; available?: boolean;
-  points?: Array<{ bid: number; clicks?: number | null; cost?: number | null; impressions?: number | null }>;
+  points?: Array<{ bid: number; clicks?: number | null; cost?: number | null; impressions?: number | null; estimated?: boolean }>;
+  // 2026-09-28 — 실측(계정 성과)과 광고 기간 환산. 네이버 추정이 0 만 줄 때도 이것은 온다.
+  actual?: { imp: number; clk: number; cost: number; cpc: number | null; avg_rank: number | null; bid: number | null; days: number;
+    period: number; clicks_period: number; cost_period: number; imp_period: number; group?: string } | null;
+  ctr?: number; ctr_from?: string; period?: number; sim_notes?: string[]; current_bid?: number | null;
   source?: unknown; warning?: string | null; error?: string;
 };
 
@@ -104,7 +108,7 @@ const nowMonday = () => {
 // 첫 진입은 엔진 기동(파이썬 + 6MB 엑셀)을 기다린다. 45초는 실측으로 모자랐다(2026-09-13).
 const ENGINE_WAIT_MS = 120_000;
 
-async function engineRead<T>(name: string, query?: Record<string, string | number>): Promise<T> {
+export async function engineRead<T>(name: string, query?: Record<string, string | number>): Promise<T> {
   if (!window.chiyu?.marketingConsole) throw new Error('Windows 앱에서만 마케팅 엔진에 닿습니다.');
   let timer = 0;
   const waited = new Promise<never>((_resolve, reject) => {
@@ -116,7 +120,7 @@ async function engineRead<T>(name: string, query?: Record<string, string | numbe
     return result.data as T;
   } finally { window.clearTimeout(timer); }
 }
-async function engineWrite<T>(name: string, body?: Record<string, unknown>): Promise<T> {
+export async function engineWrite<T>(name: string, body?: Record<string, unknown>): Promise<T> {
   if (!window.chiyu?.marketingConsoleWrite) throw new Error('Windows 앱에서만 광고 작업을 보낼 수 있습니다.');
   const result = await window.chiyu.marketingConsoleWrite(name, body);
   if (!result.ok) throw new Error(result.error ?? '마케팅 엔진이 요청을 받지 못했습니다.');
@@ -281,8 +285,19 @@ type KeywordDetail = {
   performance?: { imp: number | null; clk: number | null; cost: number | null; cpc: number | null; avg_rank: number | null } | null;
   report?: { quote?: { 진입가: number | null; 하루진입가: number | null; 막차가: number | null; '1위가': number | null; 진입모름?: boolean; 막차모름?: boolean; '1위모름'?: boolean; 하루모름?: boolean; 끝순위?: number } | null } | null;
   verdict?: Verdict | null; trend?: Trend | null; devices?: Devices | null;
+  page1?: Page1 | null;
   demo?: boolean; source?: unknown; error?: string;
 };
+/** 1페이지에 뜨려면 얼마(2026-09-28). 판정 문장은 엔진(`console_data.page_one_verdict`)이 쓴다 — 실측 순위가 추정보다 먼저다. */
+export type Page1Verdict = { state: string; say: string; target?: number | null; over_cap?: boolean; up?: number | null; actual_rank?: number | null; estimate?: number | null; doubt?: boolean };
+type Page1 = {
+  value?: Record<'모바일' | 'PC', { last: number | null; first: number | null; last_unknown?: boolean; first_unknown?: boolean }> | null;
+  source?: string | null; error?: string | null; bid?: number | null; cap?: number | null;
+  모바일?: Page1Verdict | null; PC?: Page1Verdict | null;
+};
+/** 판정 상태 → 표시 색. 1페이지 안(실측·추정) 초록 · 밖 주황 · 나머지 회색. */
+export const page1Tone = (state?: string) => state === '실측 안' || state === '안' ? 'rec' : state === '밖' ? 'warn' : '';
+export const page1Label: Record<string, string> = { '실측 안': '실측 1페이지', '안': '1페이지 추정 안', '밖': '1페이지 밖일 수 있음', '미등록': '광고에 없음', '모름': '값 모름', '실측': '실측만 있음' };
 type AdGroup = { id?: string; nccAdgroupId?: string; name?: string };
 type PlanRow = { 키워드?: string; 입찰가?: number | null; bidAmt?: number | null; 월최대비용?: number | null; 최종URL?: string | null };
 type AdPlan = { plan?: { rows?: PlanRow[]; n?: number; month_cost?: number | null; 최종URL?: string | null; skipped?: Array<Record<string, unknown>> }; diag?: { 통과?: boolean; 사유?: string }; target?: { name?: string }; hint?: string; error?: string; result?: { 요약?: string } };
@@ -430,6 +445,17 @@ export function KeywordDetailDialog({ keyword, onClose, onOpenSettings, onSwitch
       </div>}
       {data?.found && data.live && <Note title="수집 표에 없어 지금 받은 값입니다">{String((data.source as { warning?: string } | undefined)?.warning ?? '수집 표에 없어 검색광고 API 로 지금 받았습니다. 다음 수집부터 표에 들어옵니다.')}</Note>}
       {data?.found && <>
+        {data.page1 && (data.page1.모바일 || data.page1.PC || data.page1.error) && <section className="mkc-panel mkc-page1">
+          <h4>1페이지에 뜨려면</h4>
+          {(['모바일', 'PC'] as const).map((key) => {
+            const verdict = data.page1?.[key];
+            return verdict ? <p key={key} className="mkc-page1-line">
+              <span className={`ads-badge ${page1Tone(verdict.state)}`}>{key} · {page1Label[verdict.state] ?? verdict.state}</span> {verdict.say}</p> : null;
+          })}
+          {!data.page1.모바일 && !data.page1.PC && <p className="mkc-say">1페이지 값을 받지 못했습니다{data.page1.error ? ` — ${data.page1.error}` : ''}.</p>}
+          <p className="mkc-foot">모바일은 5위, PC는 10위까지가 1페이지입니다(네이버가 알려 준 크기). 추정은 «평균 그 순위»라 그 값으로도 밀리는 검색이 있습니다{data.page1.source ? ` · 값: ${data.page1.source}` : ''}.
+            직접 검색해 확인하면 노출 수만 늘고, 사무소 IP 를 노출 제한해 두었다면 사무소 컴퓨터에서는 안 보입니다 — 네이버 광고관리자의 노출 진단·미리보기 도구로 확인하세요.</p>
+        </section>}
         <section className="mkc-panel mkc-verdict">
           <h4>이 키워드는 어디에 좋은가</h4>
           {verdict?.label
@@ -1346,6 +1372,7 @@ type Ga4Report = {
   configured: boolean; fetchedAt?: string | null; cached?: boolean; days?: number;
   channels?: Array<{ source: string; medium: string; group: string; sessions: number; engaged: number; conversions: number; cvr: Interval }>;
   landing?: Array<{ page: string; sessions: number; conversions: number; cvr: Interval }>;
+  terms?: Array<{ term: string; source: string; medium: string; sessions: number; engaged: number; conversions: number; cvr: Interval }>;
   daily?: Array<{ date: string; paid: number; organic: number; conversions: number }>;
   totals?: { sessions: number; engaged: number; conversions: number };
   thresholded?: boolean; error?: string | null;
@@ -1391,7 +1418,7 @@ export function KeywordCharts() {
  * 광고 등록에 쓰는 주소는 설정의 「랜딩 URL 과 utm」이 정본이고, 이 상자는 **광고 밖 매체**
  * (당근·밴드·파워컨텐츠·플레이스·QR)와 키워드별 확인용이다.
  */
-function UtmLinkDialog({ keywords, landingUrl, onClose }: { keywords: string[]; landingUrl: string; onClose: () => void }) {
+export function UtmLinkDialog({ keywords, landingUrl, onClose }: { keywords: string[]; landingUrl: string; onClose: () => void }) {
   const frame = useRef<HTMLElement | null>(null);
   const [channelId, setChannelId] = useState(UTM_CHANNELS[0]!.id);
   const channel: UtmChannel = channelById(channelId);
@@ -1509,6 +1536,8 @@ export function AdsWorkspace() {
   const [status, setStatus] = useState<'all' | 'on' | 'paused'>('all');
   const [picked, setPicked] = useState<string[]>([]);
   const [pausePlan, setPausePlan] = useState<{ keywords: string[]; pause: boolean; preview: Record<string, unknown> } | null>(null);
+  // 지우기(2026-09-28) — 되돌릴 수 없다. 미리보기로 계정에서 실제로 찾은 것만 확인창에 올린다.
+  const [removePlan, setRemovePlan] = useState<{ keywords: string[]; found: Array<{ 키워드: string; 광고그룹?: string }>; missing: Array<{ 키워드: string }> } | null>(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   // 입찰가 조정 — 행에서 숫자를 고치고, 확인창을 누른 뒤에만 네이버로 나간다(계약 §13.2).
@@ -1535,6 +1564,22 @@ export function AdsWorkspace() {
     if (!pausePlan) return;
     setBusy('pause'); const { keywords, pause } = pausePlan; setPausePlan(null);
     try { const result = await engineWrite<{ error?: string }>('ads/pause', { keywords, pause, confirm: true }); setMessage(result.error ?? `${keywords.length}개 광고 상태 변경을 확인했습니다.`); setPicked([]); reload(); }
+    catch (reason) { setMessage((reason as Error).message); }
+    finally { setBusy(''); }
+  };
+  const planRemove = async () => {
+    if (!picked.length) { setMessage('지울 광고 검색어를 먼저 고르십시오.'); return; }
+    setBusy('remove-plan'); setMessage('');
+    try {
+      const preview = await engineWrite<{ 찾음?: Array<{ 키워드: string; 광고그룹?: string }>; 못찾음?: Array<{ 키워드: string }> }>('ads/remove/plan', { keywords: picked });
+      setRemovePlan({ keywords: picked, found: preview.찾음 ?? [], missing: preview.못찾음 ?? [] });
+    } catch (reason) { setMessage((reason as Error).message); }
+    finally { setBusy(''); }
+  };
+  const runRemove = async () => {
+    if (!removePlan) return;
+    setBusy('remove'); const { keywords } = removePlan; setRemovePlan(null);
+    try { const result = await engineWrite<{ 요약?: string }>('ads/remove', { keywords, confirm: true }); setMessage(result.요약 ?? `${keywords.length}개 지우기를 보냈습니다.`); setPicked([]); reload(); }
     catch (reason) { setMessage((reason as Error).message); }
     finally { setBusy(''); }
   };
@@ -1581,6 +1626,7 @@ export function AdsWorkspace() {
                 </select>
                 <Btn kind="secondary" disabled={busy === 'pause-plan' || !picked.length} onClick={() => void planPause(true)}>고른 광고 내리기</Btn>
                 <Btn kind="quiet" disabled={busy === 'pause-plan' || !picked.length} onClick={() => void planPause(false)}>다시 켜기</Btn>
+                <Btn kind="danger" disabled={busy === 'remove-plan' || !picked.length} onClick={() => void planRemove()}>고른 광고 지우기</Btn>
               </div></div>
             {error ? <Blank title="등록 원장을 읽지 못했습니다" why={error} todo="엔진이 켜져 있는지 확인한 뒤 다시 열어 주십시오." />
               : loading && !data ? <Busy label="등록 원장을 읽는 중" />
@@ -1607,13 +1653,22 @@ export function AdsWorkspace() {
                   </span>
                   : <Btn kind="quiet" onClick={() => startEdit(row)}>입찰가 조정</Btn>}</td>
               </tr>)}</tbody></table></div>
-                  : <Blank title="광고에 넣어 둔 검색어가 없습니다" why="등록 기록이 비어 있습니다." todo="「키워드」 탭에서 검색어를 골라 광고그룹에 넣으면 여기에 쌓입니다." />}
+                  : <Blank title="광고에 넣어 둔 검색어가 없습니다" why="등록 기록이 비어 있습니다." todo="「검색광고 → 새로 등록하기」에서 검색어를 골라 넣으면 여기에 쌓입니다." />}
           </section>
     {bidAsk && <div className="mkc-dialog-backdrop" role="presentation">
       <div className="mkc-confirm" role="alertdialog" aria-label="입찰가 조정 확인">
         <strong>{bidAsk.keyword} 입찰가를 바꿀까요?</strong>
         <p>현재 입찰가 {won(bidAsk.current)} → {won(bidAsk.bid)}. 기준값 상한은 {won(limits.data?.maxBid ?? null)} 입니다. 확인을 누르면 네이버 계정에 실제로 반영됩니다.</p>
         <div><Btn kind="quiet" onClick={() => setBidAsk(null)}>취소</Btn><Btn disabled={busy === 'bid'} onClick={() => void runBid()}>확인하고 조정</Btn></div>
+      </div>
+    </div>}
+    {removePlan && <div className="mkc-dialog-backdrop" role="presentation">
+      <div className="mkc-confirm" role="alertdialog" aria-label="광고 지우기 확인">
+        <strong>검색어 {removePlan.found.length}개를 네이버 계정에서 지울까요?</strong>
+        <p><b>되돌릴 수 없습니다.</b> 지운 검색어는 다시 넣어야 하고, 그 검색어의 광고관리자 성과 화면도 이어지지 않습니다. 잠깐 멈추려면 「고른 광고 내리기」를 쓰십시오.</p>
+        <p>{removePlan.found.slice(0, 8).map((row) => `${row.키워드}${row.광고그룹 ? `(${row.광고그룹})` : ''}`).join(' · ')}{removePlan.found.length > 8 ? ' 외' : ''}
+          {removePlan.missing.length > 0 ? ` — 계정에 없는 ${removePlan.missing.length}개는 건너뜁니다.` : ''}</p>
+        <div><Btn kind="quiet" onClick={() => setRemovePlan(null)}>취소</Btn><Btn kind="danger" disabled={busy === 'remove' || !removePlan.found.length} onClick={() => void runRemove()}>확인하고 지우기</Btn></div>
       </div>
     </div>}
     {pausePlan && <div className="mkc-dialog-backdrop" role="presentation">
@@ -1880,6 +1935,18 @@ export function WebTrafficWorkspace() {
                 <td className="num">{fmtNum(row.sessions)}</td><td className="num">{fmtNum(row.engaged)}</td><td className="num">{fmtNum(row.conversions)}</td><td>{fmtInterval(row.cvr)}</td>
               </tr>)}</tbody></table></div>
               : <Blank title="경로별 값이 없습니다" why="이 기간에 기록된 방문이 없습니다." todo="사이트에 GA4 태그가 붙어 있는지 확인해 주십시오." />}
+          </section>
+          <section className="mkc-section">
+            <div className="section-head"><div><h2>광고 검색어별 방문</h2><p>광고 주소에 붙인 검색어(utm_term)로 GA4 가 센 방문입니다 — 어느 검색어로 와서 머물고 문의까지 했는지. 홈페이지로 가는 광고만 잡힙니다(네이버 블로그는 GA4 를 못 넣습니다).</p></div></div>
+            {(found.terms ?? []).length ? <div className="table-scroll"><table className="dense mkc-table">
+              <thead><tr><th>검색어</th><th>출처 / 매체</th><th className="num">방문</th><th className="num">참여</th><th className="num">전환</th><th>전환율(95% 구간)</th></tr></thead>
+              <tbody>{(found.terms ?? []).map((row, index) => <tr key={`${row.term}-${row.source}-${row.medium}-${index}`}>
+                <td><strong>{row.term}</strong></td><td>{row.source} / {row.medium}</td>
+                <td className="num">{fmtNum(row.sessions)}</td><td className="num">{fmtNum(row.engaged)}</td><td className="num">{fmtNum(row.conversions)}</td><td>{fmtInterval(row.cvr)}</td>
+              </tr>)}</tbody></table></div>
+              : <Blank title={found.terms ? '검색어가 붙은 방문이 아직 없습니다' : '검색어별 값을 아직 받지 않았습니다'}
+                why={found.terms ? '이 기간에 utm_term 이 붙은 방문이 없습니다. 광고가 블로그로 가고 있거나, 홈페이지 광고를 켠 지 얼마 안 됐을 수 있습니다.' : '받아 둔 값이 이 기능 이전 것입니다.'}
+                todo={found.terms ? '검색광고 → 「홈페이지(웹사이트) 등록」 후 그 사이트로 가는 광고그룹에 검색어를 넣으면 여기 쌓입니다.' : '새로 받아 오면 나타납니다.'} />}
           </section>
           <section className="mkc-section">
             <div className="section-head"><div><h2>많이 들어온 페이지</h2><p>방문이 많은 열 곳입니다.</p></div></div>
@@ -2481,6 +2548,8 @@ const SIM_BIDS = [100, 300, 500, 1000, 2000, 3000];
 
 export function BidSimulator() {
   const registry = useEngine<AdRegistry>('ad-registry', undefined, true);
+  // 계정에 실제로 걸린 검색어(광고관리자에서 직접 넣은 것 포함) — 성과 수집에서 온다.
+  const perf = useEngine<{ keywords?: Array<{ 키워드?: string; 입찰가?: number | null; 광고비?: number | null }> }>('performance', undefined, true);
   const reco = useEngine<RecoPayload>('recommendations', { limit: 8 });
   const limits = useSharedAnalysis<Limits>('marketingLimits');
   const [keyword, setKeyword] = useState('');
@@ -2491,7 +2560,15 @@ export function BidSimulator() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
-  const registered = useMemo(() => (registry.data?.rows ?? []).filter((row) => row.keyword), [registry.data]);
+  const registered = useMemo(() => {
+    const out = new Map<string, { keyword: string; bid?: number | null; cost?: number | null }>();
+    for (const row of registry.data?.rows ?? []) if (row.keyword) out.set(row.keyword, { keyword: row.keyword, bid: num(row.bid), cost: num(row.cost) });
+    for (const row of perf.data?.keywords ?? []) {
+      const name = String(row.키워드 ?? '').trim();
+      if (name && !out.has(name)) out.set(name, { keyword: name, bid: num(row.입찰가), cost: num(row.광고비) });
+    }
+    return [...out.values()];
+  }, [registry.data, perf.data]);
   const suggested = useMemo(() => {
     const ads = (reco.data?.groups ?? []).find((group) => group.key === 'ads')?.rows ?? [];
     const known = new Set(registered.map((row) => row.keyword));
@@ -2516,6 +2593,21 @@ export function BidSimulator() {
   const pickedCpc = picked && picked.cost !== null && picked.clicks !== null && picked.clicks > 0 ? picked.cost / picked.clicks : null;
   const reason = sourceWarning(estimate.data);
   const unavailable = estimate.data?.available === false;
+  const actual = estimate.data?.actual ?? null;
+  const period = estimate.data?.period ?? 14;
+  // 실측 — 지금 입찰가에서 실제로 난 값. 네이버 추정이 0 만 줘도 이것은 믿을 수 있는 한 점이다.
+  const actualBox = actual ? <div className="mk-sim-actual">
+    <strong>실측 — 지금 입찰가 {won(actual.bid)}{actual.group ? ` · ${actual.group}` : ''}</strong>
+    <dl className="mk-facts">
+      <div><dt>{actual.days}일 노출</dt><dd>{fmtNum(actual.imp)}</dd></div>
+      <div><dt>{actual.days}일 클릭</dt><dd>{fmtNum(actual.clk)}</dd></div>
+      <div><dt>{actual.days}일 비용</dt><dd>{won(actual.cost)}</dd></div>
+      <div><dt>클릭당 비용</dt><dd>{won(actual.cpc)}</dd></div>
+      <div><dt>평균 순위</dt><dd>{actual.avg_rank ? `${actual.avg_rank}위` : '—'}</dd></div>
+    </dl>
+    <p className="mk-w-note">{period}일로 환산하면 클릭 약 <b>{fmtNum(actual.clicks_period, 1)}회</b> · 비용 약 <b>{won(actual.cost_period)}</b>(노출 {fmtNum(actual.imp_period)}회). 노출에는 확장검색(비슷한 검색어)이 섞여 있습니다.</p>
+  </div> : null;
+  const simNotes = estimate.data?.sim_notes ?? [];
 
   const apply = async () => {
     setAsk(false); setBusy(true); setMessage('');
@@ -2538,8 +2630,11 @@ export function BidSimulator() {
         </select>
       </label>
       <label htmlFor="mk-sim-typed"><span>직접 입력</span>
-        <input id="mk-sim-typed" value={typed} placeholder="검색어" onChange={(event) => setTyped(event.target.value)}
-          onKeyDown={(event) => { if (event.key === 'Enter' && typed.trim()) { setKeyword(typed.trim()); setMessage(''); } }} />
+        <span className="mk-sim-typed">
+          <input id="mk-sim-typed" value={typed} placeholder="검색어 입력 후 Enter" onChange={(event) => setTyped(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && typed.trim()) { setKeyword(typed.trim()); setMessage(''); } }} />
+          <Btn kind="secondary" disabled={!typed.trim()} onClick={() => { setKeyword(typed.trim()); setMessage(''); }}>보기</Btn>
+        </span>
       </label>
       <span className="segmented" role="tablist" aria-label="기기">{(['모바일', 'PC'] as const).map((value) => (
         <button key={value} type="button" role="tab" aria-selected={device === value} className={device === value ? 'active' : ''} onClick={() => setDevice(value)}>{value}</button>
@@ -2553,8 +2648,13 @@ export function BidSimulator() {
     {!keyword ? <WidgetBlank why="아직 검색어를 고르지 않았습니다." todo="위에서 검색어를 고르거나 직접 입력한 뒤 Enter 를 누르십시오." />
       : !estimate.data && !estimate.error ? <Busy label="입찰가별 추정을 받는 중" />
         : estimate.error ? <WidgetBlank why={estimate.error} todo="엔진이 뜨면 슬라이더를 다시 움직여 주십시오." />
-          : unavailable || points.length < 2 ? <WidgetBlank why={reason || '네이버 추정을 받지 못했습니다.'} todo="「API 설정」에서 검색광고 계정을 연결하면 입찰가별 추정을 받습니다." />
+          : unavailable || points.length < 2 ? <>
+            {actualBox}
+            {simNotes.length > 0 ? simNotes.map((note) => <p key={note} className="mk-w-note">{note}</p>)
+              : <WidgetBlank why={reason || '네이버 추정을 받지 못했습니다.'} todo="「API 설정」에서 검색광고 계정을 연결하면 입찰가별 추정을 받습니다." />}
+          </>
             : <>
+              {actualBox}
               <Curve points={points.filter((point) => point.clicks !== null).map((point) => ({ x: point.bid, y: Number(point.clicks) }))}
                 xLabel="입찰가(원)" yLabel="예상 클릭" xFormat={fmtCompact} yFormat={(value) => fmtNum(value)} height={150}
                 rules={num(current?.bid) ? [{ x: Number(current?.bid), label: won(Number(current?.bid)) }] : []}
@@ -2564,10 +2664,11 @@ export function BidSimulator() {
                 rules={num(current?.bid) ? [{ x: Number(current?.bid), label: won(Number(current?.bid)) }] : []}
                 mark={picked && picked.cost !== null ? { x: picked.bid, y: picked.cost } : null} />
               <dl className="mk-facts">
-                <div><dt>예상 클릭</dt><dd>{picked ? fmtNum(picked.clicks) : '—'}</dd></div>
-                <div><dt>예상 비용</dt><dd>{picked ? won(picked.cost) : '—'}</dd></div>
+                <div><dt>{period}일 예상 클릭</dt><dd>{picked ? fmtNum(picked.clicks, 1) : '—'}</dd></div>
+                <div><dt>{period}일 예상 비용</dt><dd>{picked ? won(picked.cost) : '—'}</dd></div>
                 <div><dt>클릭당 비용</dt><dd>{won(pickedCpc)}</dd></div>
               </dl>
+              {simNotes.map((note) => <p key={note} className="mk-w-note">{note}</p>)}
               {reason && <p className="mk-w-note">{reason}</p>}
               {message && <p className="mk-act-message" role="status">{message}</p>}
               {current
@@ -2773,12 +2874,24 @@ type KeywordGroup = { rows?: Array<{ name: string; n: number; converted: number 
 /** 검색광고 검색어마다 돈이 얼마 들어 몇 번 눌렸고 문의가 붙었나. 귀속은 문의에 적힌 유입 검색어 기준이다. */
 export function KeywordEconomics({ adSpend }: { adSpend: number }) {
   const registry = useEngine<AdRegistry>('ad-registry', undefined, true);
+  // 계정에 실제로 걸린 검색어 전부(광고관리자에서 직접 넣은 것 포함) — 원장은 이 앱으로 넣은 것만 안다(2026-09-28).
+  const perf = useEngine<{ keywords?: Array<{ 키워드?: string; 입찰가?: number | null; 광고비?: number | null; 클릭수?: number | null; 평균순위?: number | null }>; source?: { mode?: string } }>('performance', undefined, true);
   // 같은 화면의 「매체 성과 원장」과 같은 질문이라 같은 답을 나눠 쓴다(질문이 다르면 금고를 두 번 두드린다).
   const ledger = useSharedAnalysis<{ keywords?: KeywordGroup['rows'] }>('marketingAnalytics', { days: 90, adSpend });
-  const demo = Boolean(registry.data?.demo);
+  const demo = Boolean(registry.data?.demo) && !(perf.data?.keywords ?? []).length;
   const attribution = useMemo(() => new Map((ledger.data?.keywords ?? []).map((row) => [row.name, row] as const)), [ledger.data]);
-  const rows = useMemo(() => [...(registry.data?.rows ?? [])]
-    .sort((left, right) => Number(right.cost ?? 0) - Number(left.cost ?? 0)), [registry.data]);
+  const rows = useMemo(() => {
+    const out = new Map<string, { keyword: string; bid?: number | null; cost?: number | null; clk?: number | null; cpc?: number | null; avg_rank?: number | null }>();
+    for (const row of perf.data?.keywords ?? []) {
+      const name = String(row.키워드 ?? '').trim();
+      if (!name) continue;
+      const prev = out.get(name);
+      const cost = Number(row.광고비 ?? 0) + Number(prev?.cost ?? 0), clk = Number(row.클릭수 ?? 0) + Number(prev?.clk ?? 0);
+      out.set(name, { keyword: name, bid: num(row.입찰가) ?? prev?.bid ?? null, cost, clk, cpc: clk ? cost / clk : null, avg_rank: num(row.평균순위) ?? prev?.avg_rank ?? null });
+    }
+    for (const row of registry.data?.rows ?? []) if (row.keyword && !out.has(row.keyword)) out.set(row.keyword, row);
+    return [...out.values()].sort((left, right) => Number(right.cost ?? 0) - Number(left.cost ?? 0));
+  }, [registry.data, perf.data]);
   return <Widget span={8} title="키워드 경제성" note="광고에 넣어 둔 검색어마다 든 돈과 그 돈이 만든 것입니다.">
     {registry.loading && !registry.data ? <Busy label="등록 원장을 읽는 중" />
       : registry.error ? <WidgetBlank why={registry.error} todo="엔진이 뜨면 자동으로 다시 읽습니다. 상태는 화면 위 상태줄에 적힙니다." />
@@ -2801,6 +2914,6 @@ export function KeywordEconomics({ adSpend }: { adSpend: number }) {
           {demo && <p className="mk-w-note">비용·성과는 미리보기 값이라 비웠습니다. 「API 설정」에서 검색광고 계정을 연결하면 실측으로 바뀝니다.</p>}
           <p className="mk-w-note">문의 귀속이 「—」인 검색어는 0건이 아니라 문의에 유입 검색어가 적히지 않았다는 뜻입니다.</p>
         </>
-          : <WidgetBlank why="광고에 넣어 둔 검색어가 없습니다." todo="「키워드」 탭에서 검색어를 골라 광고그룹에 넣으면 여기에 쌓입니다." />}
+          : <WidgetBlank why="광고에 넣어 둔 검색어가 없습니다." todo="「검색광고 → 새로 등록하기」에서 검색어를 골라 넣으면 여기에 쌓입니다." />}
   </Widget>;
 }

@@ -13,7 +13,7 @@ import pandas as pd
 from . import analyze, divergence, hidden, history, report, segments
 from .config import Settings
 from .expand import collect
-from .seeds import SeedPlan, Vocabulary, generate_seeds
+from .seeds import SeedPlan, Vocabulary, account_keywords, generate_seeds
 
 
 @dataclass
@@ -51,7 +51,18 @@ def run(
     run_date = date.today().isoformat()
 
     vocab = vocab or Vocabulary.load()
-    plan = generate_seeds(vocab, include_cross=include_cross)
+    # 광고 계정에서 이미 돈을 걸고 있는 말은 직접 물어 표에 넣는다(`seeds.account_keywords`).
+    import json as _json
+    try:
+        _perf = _json.loads((settings.output_dir / "성과_추세.json").read_text(encoding="utf-8"))
+        _clicked = {str(r.get("키워드") or "").strip() for r in (_perf.get("검색어") or [])
+                    if int(r.get("클릭수") or 0) > 0}
+    except Exception:  # noqa: BLE001 — 없으면 계정 씨앗 없이 돈다
+        _clicked = set()
+    account = [(k, k in _clicked) for k in account_keywords(settings.output_dir)]
+    plan = generate_seeds(vocab, include_cross=include_cross, account=account)
+    if account:
+        say(f"광고 계정 검색어 {len(account)}개를 씨앗에 더합니다(클릭 난 말 {len(_clicked)}개는 연관어까지)")
     if seeds:
         plan = SeedPlan(broad=list(seeds))
     if limit_seeds > 0:

@@ -154,9 +154,17 @@ def alerts(_args: dict[str, Any]) -> dict[str, Any]:
     return _text(console_data.alerts())
 
 
+def keyword_filters(args: dict[str, Any]) -> dict[str, Any]:
+    """필터 A~H 로 나눈 키워드와 점수. 읽기만 한다."""
+    keys = ("filter", "top", "minScore", "grade")
+    return _text(console_data.keyword_filters(
+        {k: str(args[k]) for k in keys if args.get(k) is not None}))
+
+
 def budget_plan(args: dict[str, Any]) -> dict[str, Any]:
-    """하루 예산에 맞는 키워드 목록. 계산만 한다 — 등록은 사무소가 화면에서 누른다."""
-    keys = ("daily", "days", "rowCap", "costlyOver", "fill")
+    """한도 안에서 켤 키워드 목록. 계산만 한다 — 등록은 사무소가 화면에서 누른다."""
+    keys = ("limit", "daily", "days", "minClicks", "targetCustomers", "scenario",
+            "rowCap", "costlyOver", "maxPerGroup")
     return _text(console_data.budget_plan(
         {k: str(args[k]) for k in keys if args.get(k) is not None}))
 
@@ -475,27 +483,73 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
-        "name": "budget_plan",
-        "title": "예산으로 고르기 — 하루 얼마면 어느 검색어를 켜나",
+        "name": "keyword_filters",
+        "title": "필터로 뽑기 — 목적별 키워드 A~H 와 점수",
         "description": (
-            "하루 예산과 기간을 주면 그 안에 드는 검색어 목록을 지갑 넷(값비싼 구간·불승인/재심사·"
-            "직종·질병)으로 나눠 받습니다. 줄마다 예상 클릭 수와 예상 소진액이 붙고, 지갑마다 "
-            "소진율과 «예산을 넘겨 뺀 줄»이 사유와 함께 옵니다. "
-            "🔴 「입찰 상한을 X 로 하면 몇 개가 켜지나」를 묻는 what-if 와 다릅니다 — 이쪽은 "
-            "「하루 X 원을 쓰겠다면 무엇을 켜나」입니다. "
-            "🔴 클릭·소진은 «예상»이 아니라 «바닥»입니다 — 검색량 × 클릭률은 그 말 그대로 검색한 "
-            "사람만 세는데 네이버 광고는 확장검색으로 함께 뜹니다. 실측과 37배 어긋납니다. "
-            "돈을 실제로 막는 것은 이 숫자가 아니라 광고그룹 일예산입니다. 검색량이 가려진 줄은 「10회 미만」의 최대치인 "
-            "9회로 셉니다 — 0 이 아니라 모름입니다. "
+            "이미 모아 둔 키워드를 **목적이 다른 필터 여덟 개**로 나눠 받습니다. "
+            "A 확실한 말(의뢰·불승인 — 치면 맡긴다) · B 숨은 말(검색량 미공개, 최저가 그물) · "
+            "C 글 빈자리(검색은 되는데 블로그가 적다) · D 큰 말(클릭을 모은다) · E 광고 빈자리 · "
+            "F 누르는 말(실측 클릭률) · G 직종×질병 · H 우리 동네(구로·금천·영등포·관악·동작). "
+            "필터마다 담는 조건·점수식·근거가 함께 오고, 줄마다 0~100점과 S/A/B/C 등급, "
+            "그 말이 걸린 다른 필터(`also`)가 붙습니다. `overlap` 은 여러 필터에 걸린 말입니다. "
+            "🔴 점수는 **필터 안의 순위**입니다 — 필터끼리 점수를 견주지 마십시오. "
+            "🔴 가중치는 측정값이 아니라 설계 선택이고, 사무소가 바꾸면 `키워드_선별기준.json` 에 "
+            "저장됩니다. 🔴 네이버를 부르지 않습니다 — 워크북·블로그 문서수·예상 성과 창고만 읽습니다."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "filter": {"type": "string", "description": "A~H 중 하나. 주면 그 필터의 줄 전부, 안 주면 필터마다 상위 top 개"},
+                "top": {"type": "integer", "description": "몇 개까지. 0 이면 전부. filter 를 안 주면 기본 10"},
+                "minScore": {"type": "number", "description": "이 점수(0~100) 이상만"},
+                "grade": {"type": "string", "description": "등급 — S·A·B·C, 쉼표로 여럿"},
+            },
+        },
+    },
+    {
+        "name": "budget_plan",
+        "title": "한도로 고르기 — 이 돈 안에서 무엇을 켜나",
+        "description": (
+            "한도(원)와 기간(일)을 주면 그 안에서 **클릭이 나는 검색어만** 골라 지갑 넷"
+            "(값비싼 구간·불승인/재심사·직종·질병)으로 나눠 받습니다. 줄마다 클릭당 비용"
+            "(그 검색어에서 클릭이 가장 싸게 나오는 입찰가) · 예상 클릭 · 예상 금액 · 예상 노출이 "
+            "붙고, 지갑마다 «한도에 걸려 뺀 줄»이 사유와 함께 옵니다. "
+            "🔴 노출은 **네이버가 준 추정**입니다 — `collect_estimate.py` 가 검색어별로 입찰가 "
+            "10단 × 기기 2종을 미리 받아 둔 창고(`예상노출_입찰사다리.json`)에서 고릅니다. "
+            "이 도구는 네이버를 부르지 않습니다. 창고가 비어 있으면 groups 가 비고 그 사유가 "
+            "notes 에 옵니다 — 그때는 「입찰가별 예상 성과」 수집을 먼저 안내하십시오. "
+            "🔴 검색량 × 클릭률로 세지 않습니다. 그 식은 확장검색을 못 세어 실측보다 37배 낮았고, "
+            "그 값으로 자르면 2주 클릭 0.05회짜리가 목록을 채웠습니다. "
+            "🔴 **검색어 개수를 늘리지 않습니다** — 같은 말이라도 입찰가를 한 칸 올리면 클릭이 "
+            "몇 배로 붙습니다(실측: 「산재보험」 1,000원 2주 3.7클릭 → 2,000원 22.9클릭). 그래서 "
+            "검색어당 minClicks(기본 10회/2주)를 먼저 넘기고, 남은 한도는 «1,000원당 클릭이 가장 "
+            "많이 붙는 쪽»에 — 새 검색어를 켜든 입찰가를 올리든 같은 자로 재서 — 붙입니다. "
+            "⚠️ 이 규칙은 총 클릭을 최대로 만들지 않습니다. 사다리 아래를 여러 개 사는 쪽이 총 "
+            "클릭은 크지만, 2주 3.7클릭짜리로는 그 말이 문의를 만드는지 판정할 수 없습니다. "
+            "🔴 「입찰 상한을 X 로 하면 몇 개가 켜지나」를 묻는 what-if 와 다릅니다. "
+            "🔴 **클릭 → 문의 → 손님(착수)** 까지 함께 옵니다(`funnel`·`totals.funnel`). 두 전환 모두 "
+            "**이 사무소가 잰 값이 아니라 업계 평균**입니다(미국 구글애즈 법률 업종 · 한국 일반 "
+            "랜딩페이지). 칸마다 `basis`(업계평균·사무소실측·사무소입력)와 `source`(출처 문장)가 "
+            "붙어 있으니 **손님 수를 말할 때 반드시 그 출처를 함께 말하십시오** — 사무소 실측인 것처럼 "
+            "전하면 안 됩니다. `totals.scale` 에 보수·기준·낙관 세 줄이 늘 함께 오고, 보수와 낙관은 "
+            "몇 배 차이가 납니다. 사무소 실측은 표본 30건부터 업계 평균을 대신합니다. "
+            "🔴 한도·기간·검색어당 최소 클릭·목표 손님 수·전환율은 `키워드_선별기준.json` 에 "
+            "저장돼 있고, 인자를 안 주면 그 기준으로 셉니다 — 키워드만 새로 수집해도 같은 자로 "
+            "다시 줄이 섭니다. "
             "🔴 계산만 합니다. 등록은 사무소가 화면에서 누릅니다."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "daily": {"type": "integer", "description": "하루 예산(원). 기본 2,000"},
+                "limit": {"type": "integer", "description": "기간 전체 한도(원). 주면 daily 대신 이것을 씁니다"},
+                "targetCustomers": {"type": "number", "description": "원하는 손님(착수) 수. 채우면 거기서 멈추고, 한도로 못 채우면 얼마가 더 드는지 냅니다"},
+                "scenario": {"type": "string", "description": "전환을 어느 눈으로 볼까 — 보수·기준·낙관. 기본 기준"},
+                "daily": {"type": "integer", "description": "하루 예산(원). limit 이 없을 때만 씁니다. 기본 2,000"},
                 "days": {"type": "integer", "description": "기간(일). 기본 14"},
-                "rowCap": {"type": "number", "description": "한 줄이 지갑 예산에서 차지할 수 있는 최대 비율. 기본 0.3"},
-                "costlyOver": {"type": "integer", "description": "이 진입가를 넘으면 「값비싼 구간」 지갑으로. 기본 1,000원"},
+                "minClicks": {"type": "number", "description": "검색어당 최소 클릭(2주 기준). 기본 10 — 기간에 맞춰 환산합니다. 내리면 검색어가 늘고 검색어당 클릭이 줄어듭니다"},
+                "rowCap": {"type": "number", "description": "한 줄이 한도에서 차지할 수 있는 최대 비율. 기본 1.0(제한 없음)"},
+                "costlyOver": {"type": "integer", "description": "이 입찰가를 넘으면 「값비싼 구간」 지갑으로. 기본은 사실상 꺼져 있습니다(100,000원)"},
+                "maxPerGroup": {"type": "integer", "description": "지갑당 등록 상한. 기본 20"},
             },
         },
     },
@@ -630,6 +684,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "ad_registry": ad_registry,
     "recommendations": recommendations,
     "alerts": alerts,
+    "keyword_filters": keyword_filters,
     "budget_plan": budget_plan,
     # 계약 §16.3 — 네이버 공개 자료 읽기 다섯.
     "naver_search": naver_search,

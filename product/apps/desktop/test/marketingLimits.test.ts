@@ -139,4 +139,53 @@ describe('마케팅 기준값', () => {
     expect(fields).toContain('keywordLookupsPerDay');
     expect(String(history.items.find((row) => row.field === 'keywordLookupsPerDay')?.reason)).toContain('아껴');
   });
+
+  it('검색광고 하루 최대는 한 달 최대와 맞물리고, 다른 칸 저장은 막지 않는다', async () => {
+    const { vault } = await openVault();
+    const before = await vault.request('marketingLimits', {}) as { maxDailyBudget: number };
+    // 엔진이 코드에 박아 두던 10,000원을 그대로 옮긴 기본값이다.
+    expect(before.maxDailyBudget).toBe(10_000);
+    // 하루 2만 × 30.4일 = 60.8만 > 한 달 최대 40만 — 하루 예산이 한 달 선을 넘게 두지 않는다.
+    await expect(vault.request('saveMarketingLimits', { body: { maxDailyBudget: 20_000 } }))
+      .rejects.toThrow(/한 달 최대/);
+    // 네이버 하루 예산은 10원 단위다.
+    await expect(vault.request('saveMarketingLimits', { body: { maxDailyBudget: 2_505 } }))
+      .rejects.toThrow(/10원 단위/);
+    // 두 칸을 함께 올리면 받는다.
+    await vault.request('saveMarketingLimits', { body: { maxDailyBudget: 20_000, maxMonthCost: 700_000 } });
+    expect((await vault.request('marketingLimits', {}) as { maxDailyBudget: number }).maxDailyBudget).toBe(20_000);
+    // 설정 화면은 모든 칸을 한꺼번에 보낸다 — 하루 최대·한 달 최대가 그대로면 다른 칸 저장은 통과해야 한다.
+    await vault.request('saveMarketingLimits', { body: { maxDailyBudget: 20_000, maxMonthCost: 700_000, blogHoursPerWeek: 4 } });
+    expect((await vault.request('marketingLimits', {}) as { blogHoursPerWeek: number }).blogHoursPerWeek).toBe(4);
+  });
+
+  it('광고 한도는 사무소가 세 칸을 직접 넣어 확정해야 한다 — 기본값으로는 확정되지 않는다', async () => {
+    const { vault } = await openVault();
+    type Confirmed = { adLimitsConfirmedAt: string | null };
+    // 처음에는 확정되지 않았다 — 엔진은 이 상태에서 등록·그룹 생성을 전부 막는다.
+    expect((await vault.request('marketingLimits', {}) as Confirmed).adLimitsConfirmedAt).toBeNull();
+    // 다른 화면에서 한 칸만 고친 저장은 확정이 아니다.
+    await vault.request('saveMarketingLimits', { body: { maxBid: 1_000 } });
+    expect((await vault.request('marketingLimits', {}) as Confirmed).adLimitsConfirmedAt).toBeNull();
+    // 확정하려면 세 칸을 모두 보내야 한다.
+    await expect(vault.request('saveMarketingLimits', { body: { maxDailyBudget: 3_280, confirmAdLimits: true } }))
+      .rejects.toThrow(/모두 넣어/);
+    // 화면은 월 마케팅 예산(기본 40만)이 한 달 최대보다 크면 함께 낮춰 보낸다 — 금고의 «월 예산 ≤ 월 최대비용» 규칙.
+    await expect(vault.request('saveMarketingLimits', { body: { maxDailyBudget: 3_280, maxBid: 1_000, maxMonthCost: 100_000, confirmAdLimits: true } }))
+      .rejects.toThrow(/월 예산/);
+    await vault.request('saveMarketingLimits', { body: { maxDailyBudget: 3_280, maxBid: 1_000, maxMonthCost: 100_000, monthlyBudget: 100_000, confirmAdLimits: true } });
+    const after = await vault.request('marketingLimits', {}) as Confirmed & { maxDailyBudget: number; maxMonthCost: number };
+    expect(after.adLimitsConfirmedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(after.maxDailyBudget).toBe(3_280);
+    expect(after.maxMonthCost).toBe(100_000);
+    // 2주 기간 한도 — 하루 최대 × 기간이 기간 총 한도를 넘으면 받지 않는다(대표님: 「2주만 볼 건데」).
+    expect((await vault.request('marketingLimits', {}) as { adPeriodDays: number }).adPeriodDays).toBe(14);
+    await expect(vault.request('saveMarketingLimits', { body: { adPeriodDays: 14, adPeriodBudget: 40_000, maxDailyBudget: 3_280 } }))
+      .rejects.toThrow(/기간 총 한도/);
+    // 화면은 기간 한도를 한 달 기준으로도 옮겨 보낸다 — 총 한도 × 30.4 ÷ 기간(10원 올림) = 108,580원.
+    await vault.request('saveMarketingLimits', { body: { adPeriodDays: 14, adPeriodStart: '2026-09-28', adPeriodBudget: 50_000, maxDailyBudget: 3_570, maxMonthCost: 108_580 } });
+    const period = await vault.request('marketingLimits', {}) as { adPeriodBudget: number; adPeriodStart: string };
+    expect(period.adPeriodBudget).toBe(50_000);
+    expect(period.adPeriodStart).toBe('2026-09-28');
+  });
 });

@@ -62,11 +62,13 @@ class ConsoleHandler(serve.Handler):
             self._json(console_data.algorithm_payload())
         elif path == "/api/console/operations":
             payload = serve.status()
-            from chiyu import adpush  # 지연 임포트: 상태 화면에서만 필요하다.
+            from chiyu import adaccount, adpush  # 지연 임포트: 상태 화면에서만 필요하다.
             payload["safety"] = {
                 "bid_ceiling": adpush.bid_ceiling(),
                 "month_ceiling": adpush.month_ceiling(),
-                "daily_budget_ceiling": adpush.MAX_DAILY_BUDGET,
+                "daily_budget_ceiling": adaccount.daily_ceiling(),
+                # 한 검색어씩 넣는 상세 팝업 경로의 상한. 일괄 등록은 개수 상한 대신
+                # 광고그룹 하루 예산으로 돈을 막는다(`adpush.push_bulk`).
                 "max_keywords": adpush.MAX_KEYWORDS,
                 "write_default": "일시중지 상태로 등록",
                 "confirmation": "계정 진단 + 명시적 확인 필요",
@@ -141,6 +143,9 @@ class ConsoleHandler(serve.Handler):
         elif path == "/api/console/what-if":
             # 입찰 상한 실험. 읽기만 하고 상한을 바꾸지 않는다 — 저장은 설정 화면이 한다.
             self._json(console_data.what_if(_flat_query(parsed.query)))
+        elif path == "/api/console/keyword-filters":
+            # 필터 A~H. 창고·워크북만 읽는다 — 네이버를 부르지 않는다.
+            self._json(console_data.keyword_filters(_flat_query(parsed.query)))
         elif path == "/api/console/budget-plan":
             # 「하루 X 원이면 어느 검색어를 켜나」. 계산만 하고 등록하지 않는다 —
             # 돈이 나가는 경로는 `ads/push` 하나뿐이다(`adpush` 머리말).
@@ -160,6 +165,34 @@ class ConsoleHandler(serve.Handler):
             # serve.Handler 가 이미 갖고 있는 /api/ads/groups 핸들러를 **부른다**.
             # 같은 값을 두 곳에서 만들면 언젠가 갈라진다.
             self._json(self._adgroups())
+        elif path == "/api/console/ad-account":
+            # 「검색광고」 탭 첫 화면 — 계정 확인 · 그룹별 하루 예산·키워드·소재. 읽기다.
+            self._json(self._ad_account(_flat_query(parsed.query).get("fresh") == "1"))
+        elif path == "/api/console/ad-dashboard":
+            # 「성과 한눈에」 — 기간 성과 · 일별 추세. 읽기다.
+            query = _flat_query(parsed.query)
+            try:
+                days = int(query.get("days") or 7)
+            except ValueError:
+                days = 7
+            self._json(self._ad_dashboard(days, query.get("fresh") == "1"))
+        elif path == "/api/console/ad-group-ads":
+            # 광고그룹의 광고 문구 — 제목·설명·검수·켜짐. 읽기다.
+            self._json(self._ad_group_ads(str(_flat_query(parsed.query).get("adgroup") or "").strip()))
+        elif path == "/api/console/ad-group-keywords":
+            # 광고그룹 안 검색어 목록 — 상태·성과·선별 판단. 읽기다.
+            query = _flat_query(parsed.query)
+            self._json(self._ad_group_keywords(str(query.get("adgroup") or "").strip(),
+                                               refresh_page1=query.get("refresh") == "1"))
+        elif path == "/api/console/ad-picks":
+            # 「검색어 고르기」 — 등록 후보와 빠진 말(관문·사유). 네이버를 부르지 않는다.
+            # 계정에 이미 있는 이름은 계정 구조 캐시에서 받는다(없으면 이 앱의 원장만 본다).
+            registered = None
+            try:
+                registered = {str(e.keyword).strip() for e in serve._structure_cached(self._ad_client())}
+            except Exception:  # noqa: BLE001 — 키가 없거나 계정에 못 닿아도 후보는 보여 준다
+                registered = None
+            self._json(console_data.ad_picks(_flat_query(parsed.query), registered=registered))
         elif path == "/api/console/keyword-report":
             # 검색어 한 개짜리 읽기 조회. 광고를 켜거나 돈을 쓰지 않는다.
             try:
@@ -217,6 +250,20 @@ class ConsoleHandler(serve.Handler):
                     self._json({"error": f"지원하지 않는 실시간 조회 종류입니다: {kind}"}, 400)
             except Exception as exc:  # 읽기 전용 조회: 광고 쓰기 불확실성 안내를 붙이지 않는다.
                 self._json({"error": f"{type(exc).__name__}: {exc}"}, 400)
+            return
+        if path == "/api/console/criteria":
+            # 키워드 선별 기준(한도·기간·검색어당 최소 클릭·목표 손님·전환율).
+            # 🔴 **돈이 나가지 않는다** — 아카이브의 기준 파일 한 장을 고칠 뿐이라
+            #    `confirm` 을 받지 않는다. CSRF·Origin 관문은 `do_POST` 가 이미 봤다.
+            #    광고를 켜는 것은 여전히 `/api/ads/push` 뿐이다.
+            from chiyu import funnel
+
+            patch = {key: body.get(key) for key in ("목표", "전환", "필터")
+                     if isinstance(body.get(key), dict)}
+            if not patch:
+                self._json({"error": "바꿀 값이 없습니다. 목표·전환·필터 중 하나를 주십시오."}, 400)
+                return
+            self._json({"ok": True, "criteria": funnel.save(console_data.OUT, patch)})
             return
         if path == "/api/console/auto-refresh":
             # 자동 최신화(계약 §10.1). CSRF 관문은 `serve.Handler.do_POST` 가

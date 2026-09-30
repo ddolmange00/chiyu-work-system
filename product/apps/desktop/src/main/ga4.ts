@@ -106,8 +106,11 @@ export function isPaidMedium(medium: string): boolean {
 export type Ga4ChannelRow = { source: string; medium: string; group: string; sessions: number; engaged: number; conversions: number; cvr: Rate };
 export type Ga4LandingRow = { page: string; sessions: number; conversions: number; cvr: Rate };
 export type Ga4DailyRow = { date: string; paid: number; organic: number; conversions: number };
+/** 광고 검색어별 방문 — 광고 주소의 `utm_term`(GA4 `sessionManualTerm`). 네이버 검색광고가 검색어마다 붙여 보낸다. */
+export type Ga4TermRow = { term: string; source: string; medium: string; sessions: number; engaged: number; conversions: number; cvr: Rate };
 export type Ga4ReportData = {
   channels: Ga4ChannelRow[];
+  terms: Ga4TermRow[];
   landing: Ga4LandingRow[];
   daily: Ga4DailyRow[];
   totals: { sessions: number; engaged: number; conversions: number };
@@ -116,8 +119,18 @@ export type Ga4ReportData = {
 };
 
 /** 세 응답을 화면이 읽는 모양으로 맞춘다. 계산은 여기 한 곳에서만 한다. */
-export function buildReportData(input: { channels: unknown; landing: unknown; daily: unknown; conversionMetric: string }): Ga4ReportData {
+export function buildReportData(input: { channels: unknown; landing: unknown; daily: unknown; terms?: unknown; conversionMetric: string }): Ga4ReportData {
   const channelsParsed = parseRunReport(input.channels);
+  const termsParsed = parseRunReport(input.terms);
+  // utm_term 이 없는 방문은 GA4 가 「(not set)」으로 준다 — 검색어가 아니다.
+  const terms = termsParsed.rows
+    .filter((row) => { const term = (row.dimensions[0] ?? '').trim(); return term !== '' && term !== '(not set)'; })
+    .map((row) => {
+      const sessions = row.metrics[0] ?? 0;
+      const conversions = row.metrics[2] ?? 0;
+      return { term: row.dimensions[0] ?? '', source: row.dimensions[1] ?? '', medium: row.dimensions[2] ?? '',
+        sessions, engaged: row.metrics[1] ?? 0, conversions, cvr: wilson(conversions, sessions) };
+    }).sort((left, right) => right.sessions - left.sessions || right.conversions - left.conversions);
   const landingParsed = parseRunReport(input.landing);
   const dailyParsed = parseRunReport(input.daily);
 
@@ -149,14 +162,14 @@ export function buildReportData(input: { channels: unknown; landing: unknown; da
   }
 
   return {
-    channels, landing,
+    channels, landing, terms,
     daily: [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date)),
     totals: {
       sessions: channels.reduce((sum, row) => sum + row.sessions, 0),
       engaged: channels.reduce((sum, row) => sum + row.engaged, 0),
       conversions: channels.reduce((sum, row) => sum + row.conversions, 0)
     },
-    thresholded: channelsParsed.thresholded || landingParsed.thresholded || dailyParsed.thresholded,
+    thresholded: channelsParsed.thresholded || landingParsed.thresholded || dailyParsed.thresholded || termsParsed.thresholded,
     conversionMetric: input.conversionMetric
   };
 }
@@ -229,7 +242,13 @@ export async function fetchReport(
       metrics: [{ name: 'sessions' }, { name: metric }],
       limit: 2000
     });
-    return buildReportData({ channels, landing, daily, conversionMetric: metric });
+    const terms = await runReport(credentials.propertyId, token, request, {
+      dateRanges: range,
+      dimensions: [{ name: 'sessionManualTerm' }, { name: 'sessionSource' }, { name: 'sessionMedium' }],
+      metrics: [{ name: 'sessions' }, { name: 'engagedSessions' }, { name: metric }],
+      limit: 500
+    });
+    return buildReportData({ channels, landing, daily, terms, conversionMetric: metric });
   };
 
   try { return await load('keyEvents'); }

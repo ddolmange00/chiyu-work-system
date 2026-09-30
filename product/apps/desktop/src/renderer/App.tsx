@@ -12,11 +12,12 @@ import {
 } from './IntegratedPanels.js';
 import { DOCUMENT_SOURCES, fillCaseDocuments, type CustomDocument, type DocumentOverride, type DocumentSettings, type DocumentSource } from './caseDocuments.js';
 import { RecordDeleteDialog } from './RecordDeleteDialog.js';
+import { AdsPage } from './adSetup.js';
 import { TemplateCanvas } from './TemplateCanvas.js';
 import { diseaseLabels, inquirySources, LOST_REASON_OPTIONS, statusLabels, toLocalInput } from './labels.js';
-import { AnalysisAssumptionsEditor, BidCapsWidget, ChannelCostEditor, KeywordAnalysis, KeywordBudgetPlanner, KeywordMarketStats, LimitAdvice, ManagementAnalysis, MarketingLimitsEditor, PipelineStrip, PublicDataAnalysis, SalesAnalysis, useAdSpend } from './analysisPages.js';
+import { AnalysisAssumptionsEditor, BidCapsWidget, ChannelCostEditor, KeywordAnalysis, KeywordBudgetPlanner, KeywordFilters, KeywordMarketStats, LimitAdvice, ManagementAnalysis, MarketingLimitsEditor, PipelineStrip, PublicDataAnalysis, SalesAnalysis, useAdSpend } from './analysisPages.js';
 import {
-  ActionsWidget, adSpendFrom, AdsWorkspace, AlertsWidget, BidSimulator, BriefingWidget, BudgetPlanner, ChannelLedger, ChannelPlanTable, DataStatusRow,
+  ActionsWidget, adSpendFrom, AlertsWidget, BidSimulator, BriefingWidget, BudgetPlanner, ChannelLedger, ChannelPlanTable, DataStatusRow,
   engineSay, FreshnessBar, KeywordCharts, KeywordDetailDialog, KeywordEconomics, KinOpportunities, KpiStrip,
   LocalChannelsWorkspace, MarketingArchiveFolder, MarketingFreshnessProvider, PlaceWorkspace, RecommendationsWidget,
   trackedUrl, TrafficTrend, useFreshness, useSharedAnalysis, WebTrafficWorkspace, type Tracking
@@ -1518,6 +1519,8 @@ function MarketingKeywords({onOpenSettings}:{onOpenSettings:()=>void}){
   const freshness=useFreshness();
   return <div className="analysis marketing-analysis marketing-keyword-analysis">
     <KeywordAnalysis onSelect={setKeyword} collecting={Boolean(freshness?.collecting)}/>
+    {/* 목적이 다른 필터 A~H 로 나눠 뽑는다 — 한 점수로 섞지 않는다(대표님 지시 2026-09-21). */}
+    <KeywordFilters onSelect={setKeyword}/>
     {/* 「좋은 것을 다 켜는 것」이 아니라 「예산이 감당하는 만큼 켜는 것」. 계산은 엔진이 한다. */}
     <KeywordBudgetPlanner onSelect={setKeyword}/>
     <details className="keyword-market" onToggle={event=>setMarket(event.currentTarget.open)}>
@@ -1573,7 +1576,7 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
     {view==='summary'&&<MarketingHome onViewChange={onViewChange}/>}
     {view==='analysis'&&<MarketingAnalysisView onViewChange={onViewChange}/>}
     {view==='keywords'&&<MarketingKeywords onOpenSettings={openSettings}/>}
-    {view==='ads'&&<AdsWorkspace/>}
+    {view==='ads'&&<AdsPage onOpenSettings={openSettings}/>}
     {view==='place'&&<PlaceWorkspace/>}
     {view==='local'&&<LocalChannelsWorkspace/>}
     {view==='web'&&<WebTrafficWorkspace/>}
