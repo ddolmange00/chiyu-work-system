@@ -1,6 +1,6 @@
 {
   "name": "@chiyu/desktop",
-  "version": "0.7.9-local",
+  "version": "0.7.10-local",
   "description": "개인 컴퓨터에서 고객문의·사건·일정·아카이브를 관리하는 치유 업무 시스템",
   "author": "치유 노무사사무소",
   "private": true,

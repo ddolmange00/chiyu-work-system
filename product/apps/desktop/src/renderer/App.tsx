@@ -202,7 +202,7 @@ export function App(){
         {page==='marketing-overview'&&<MarketingConsole view={marketingView} onViewChange={setMarketingView} actor={session.data!.actor.displayName}/>}
         {page==='system'&&<LocalDataManagement/>} 
       </div>
-      {<footer className="version-bar"><span>치유 0.7.9-local</span><span>외부 업무 서버 없음</span><span>개인 컴퓨터용</span><b>{session.data!.vault.status==='connected'?'개인금고 정상':'금고 확인 필요'}</b></footer>}
+      {<footer className="version-bar"><span>치유 0.7.10-local</span><span>외부 업무 서버 없음</span><span>개인 컴퓨터용</span><b>{session.data!.vault.status==='connected'?'개인금고 정상':'금고 확인 필요'}</b></footer>}
     </main>
     {/* navigate 가 마케팅으로 갈 때 보기를 console 로 되돌리므로 그 뒤에 ai 로 덮는다. */}
     <AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>

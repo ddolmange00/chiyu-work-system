@@ -58,8 +58,11 @@ try {
   $StagedPreload = Join-Path $AppRoot 'dist-main\preload'
   New-Item -ItemType Directory -Path $StagedMain -Force | Out-Null
   New-Item -ItemType Directory -Path $StagedPreload -Force | Out-Null
-  foreach ($MainFile in @('index.js','localCrypto.js','localVault.js','dataFolders.js','operatorVault.js','marketingCredentials.js','marketingRuntime.js','claudeCliRuntime.js','analytics.js','marketingPlaybook.js')) {
-    Copy-Item -LiteralPath (Join-Path $DesktopRoot "dist-main\main\$MainFile") -Destination $StagedMain
+  # main 이 서로 불러오는 파일은 빌드 결과 전부다. 손으로 적은 목록은 새 파일(ga4·nightlyDrafts·
+  # kinCloudDraft·archiveStatsWorker)을 두 번 빠뜨려 설치본이 켜자마자 죽었다. 이전 서버 시작 코드만 뺀다.
+  foreach ($MainFile in Get-ChildItem -LiteralPath (Join-Path $DesktopRoot 'dist-main\main') -Filter '*.js' -File) {
+    if ($MainFile.Name -eq 'embeddedServer.js') { continue }
+    Copy-Item -LiteralPath $MainFile.FullName -Destination $StagedMain
   }
   Copy-Item -LiteralPath (Join-Path $DesktopRoot 'dist-main\preload\index.js') -Destination $StagedPreload
   Copy-Item -LiteralPath (Join-Path $DesktopRoot 'dist-renderer') -Destination $AppRoot -Recurse
@@ -110,6 +113,10 @@ try {
     (Join-Path $AppRoot 'dist-main\main\claudeCliRuntime.js'),
     (Join-Path $AppRoot 'dist-main\main\analytics.js'),
     (Join-Path $AppRoot 'dist-main\main\marketingPlaybook.js'),
+    (Join-Path $AppRoot 'dist-main\main\ga4.js'),
+    (Join-Path $AppRoot 'dist-main\main\nightlyDrafts.js'),
+    (Join-Path $AppRoot 'dist-main\main\kinCloudDraft.js'),
+    (Join-Path $AppRoot 'dist-main\main\archiveStatsWorker.js'),
     (Join-Path $RuntimeNodeModules '@chiyu\archive-query\dist\index.js'),
     (Join-Path $RuntimeNodeModules '@chiyu\archive-query\package.json'),
     (Join-Path $RuntimeNodeModules '@chiyu\case-forms\package.json'),
