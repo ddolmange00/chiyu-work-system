@@ -9,7 +9,8 @@ const { randomBytes, randomUUID, X509Certificate } = require('node:crypto');
 const { OfficeAuth, OfficeError, fail } = require('./auth.cjs');
 const { hash, token, encrypt, decrypt, saveKey, loadKey, wrapKey, certificate } = require('./crypto.cjs');
 const { createBackup, businessPath } = require('./backup.cjs');
-const VERSION = '0.8.0-office-preview.1';
+const { MarketingService } = require('./marketing.cjs');
+const VERSION = '0.8.0-office-preview.2';
 
 const READ = new Set('dashboard aiStatus inquiries cases caseDetail calendar documentSettings deadlines archive archiveAnalytics aiBriefing marketingOverview formTemplates consultationInsight caseWorkbookOptions salesAnalytics marketingAnalytics managementAnalytics archiveStats analysisSnapshot payments channelCosts marketingLimits marketingLimitHistory budgetPlan budgetPacing channelModel simulateAllocation marketingTracking placeWeekly channelResults ga4Config ga4Report limitAdvice analysisAssumptions'.split(' '));
 const WRITE = new Set('createInquiry updateInquiry deleteInquiry setInquiryStatus convertInquiry updateCase deleteCase saveFormSubmission createCalendarEvent cancelCalendarEvent updateCalendarEvent saveDocumentSettings createArchiveCard reviewArchiveItem saveFormTemplate resetFormTemplate importCaseWorkbook savePayment deletePayment saveChannelCost saveMarketingLimits saveMarketingTracking savePlaceWeekly deletePlaceWeekly saveChannelResult deleteChannelResult saveGa4Config clearGa4Config saveLimitAdvice decideLimitAdvice saveAnalysisAssumptions saveVaultRecord'.split(' '));
@@ -42,7 +43,7 @@ async function initialize(root, options) {
     await fsp.writeFile(path.join(root, 'server-cert.pem'), cert.cert, { flag: 'wx' });
     await fsp.writeFile(path.join(root, 'server-tls.enc'), JSON.stringify(encrypt(key, cert.privateKey, 'chiyu-office-tls/v1')), { flag: 'wx' });
     await fsp.writeFile(path.join(root, 'recovery-envelope.json'), JSON.stringify(wrapKey(key, recovery)), { flag: 'wx' });
-    const config = { version: 1, port: options.port ?? 43120, host: options.host ?? '0.0.0.0', runtimeRoot: path.resolve(options.runtimeRoot), publicArchive: path.resolve(options.publicArchive), allowedCidrs: options.allowedCidrs || ['127.0.0.0/8', '192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'], secondaryBackup: '', marketingEnabled: false };
+    const config = { version: 1, port: options.port ?? 43120, host: options.host ?? '0.0.0.0', runtimeRoot: path.resolve(options.runtimeRoot), publicArchive: path.resolve(options.publicArchive), allowedCidrs: options.allowedCidrs || ['127.0.0.0/8', '192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'], secondaryBackup: '', marketingEnabled: true };
     await fsp.writeFile(path.join(root, 'server-config.json'), JSON.stringify(config, null, 2), { flag: 'wx' });
     const auth = new OfficeAuth(path.join(root, 'office-control.sqlite3'));
     try { auth.provision(bootstrap, options.officeName || '치유 노무사사무소'); auth.set('key_canary', JSON.stringify(encrypt(key, 'chiyu-office', 'key-canary'))); } finally { auth.close(); }
@@ -54,7 +55,7 @@ async function initialize(root, options) {
     return { initialized: true, root, fingerprint: cert.fingerprint, expiresAt: cert.expiresAt, handover: path.join(root, 'handover') };
   } finally { key.fill(0); }
 }
-async function start(root) {
+async function start(root, options = {}) {
   root = path.resolve(root); const config = parseConfig(root), key = loadKey(path.join(root, 'master-key.dpapi'));
   const auth = new OfficeAuth(path.join(root, 'office-control.sqlite3'));
   if (decrypt(key, JSON.parse(auth.get('key_canary')), 'key-canary') !== 'chiyu-office') throw new Error('MASTER_KEY_MISMATCH');
@@ -84,6 +85,8 @@ async function start(root) {
     queued++;
     const result = queue.then(work); queue = result.catch(() => {}).finally(() => { queued--; }); return result;
   }
+  const marketing = new MarketingService({root,config,key,auth,runVault:(operation,payload={})=>serial(()=>vault.request(operation,payload)),offline:options.marketingOffline===true || process.env.CHIIYU_OFFICE_TEST_OFFLINE==='1'});
+  await marketing.prepare();
   function versionsFor(operation, payload) {
     let entities = [];
     if (operation === 'inquiries') entities = business.prepare('SELECT inquiry_id id FROM inquiry').all().map(row => `inquiry:${row.id}`);
@@ -96,6 +99,7 @@ async function start(root) {
     const { operation, payload = {}, requestId, expected = {} } = input;
     if (typeof operation !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload) || !/^[a-f0-9-]{36}$/i.test(requestId || '')) fail('INVALID_REQUEST', '요청 형식을 확인해 주세요.');
     const who = { actorId: identity.actorId, deviceId: identity.deviceId };
+    if(operation.startsWith('marketing.')) return {data:await marketing.dispatch(identity,input)};
     const ownerOps = new Set(['accessOverview','saveUser','removeUser','setDeviceStatus','removeDevice','office.approveDevice','office.revokeDevice','office.backup','backupLocalVault','office.serverStatus']);
     if (ownerOps.has(operation) || OWNER_ONLY.has(operation)) auth.owner(identity);
     if (identity.role === 'reviewer' && (WRITE.has(operation) || EXPORT.has(operation))) fail('READ_ONLY_ROLE', '검토자는 조회만 할 수 있습니다.', 403);
@@ -121,7 +125,7 @@ async function start(root) {
     if (operation === 'saveUser') return { data: auth.saveUser(identity, payload) };
     if (operation === 'removeUser') return { data: auth.removeUser(identity, payload) };
     if (operation === 'localVaultStatus') { const status = vault.status(); return { data: { ...status, databasePath: '24시간 사무소 서버', publicArchivePath: '24시간 사무소 서버', lastBackupAt: auth.get('last_backup') } }; }
-    if (operation === 'office.serverStatus') return { data: { version: VERSION, storage: 'server-only-sqlite', clients: auth.db.prepare("SELECT count(*) n FROM devices WHERE status='active'").get().n, lastBackupAt: auth.get('last_backup'), backupError: auth.get('last_backup_error'), certificateExpiresAt: cert.validTo, archiveCount: vault.status().publicArchiveCount, marketing: { enabled: false, reason: '이 사무소 공유판에서는 자동수집·AI 작업을 아직 활성화하지 않았습니다.' }, ...vault.status() } };
+    if (operation === 'office.serverStatus') return { data: { version: VERSION, storage: 'server-only-sqlite', clients: auth.db.prepare("SELECT count(*) n FROM devices WHERE status='active'").get().n, lastBackupAt: auth.get('last_backup'), backupError: auth.get('last_backup_error'), certificateExpiresAt: cert.validTo, archiveCount: vault.status().publicArchiveCount, marketing: marketing.publicState(), ...vault.status() } };
     if (['office.backup','backupLocalVault'].includes(operation)) return { data: await createBackup({ root, auth, key, secondary: config.secondaryBackup }) };
     if (operation === 'sealSensitive') return { data: { kind: 'chiyu-server-sensitive', envelope: encrypt(key, payload.value, 'chiyu-server-sensitive/v1') } };
     if (operation === 'openSensitive') {
@@ -144,6 +148,7 @@ async function start(root) {
     const safePayload = { ...payload };
     if (mutates) safePayload.idempotencyKey = `${identity.deviceId}:${hash(String(payload.idempotencyKey || requestId))}`;
     const data = await officeRequestIdentity.run(who, () => vault.request(operation, safePayload));
+    if(operation==='saveMarketingLimits') void marketing.restart().catch(error=>{marketing.error=error.message;});
     const versions = versionsFor(operation, payload);
     if (entity) versions[entity] = bump(entity);
     const result = { data, versions, committed: mutates };
@@ -182,7 +187,7 @@ async function start(root) {
       if (route === '/health/ready' && request.method === 'GET') { send(200, { ok: true, service: 'chiyu-office', version: VERSION }); return; }
       if (request.method !== 'POST') fail('NOT_FOUND', '지원하지 않는 요청입니다.', 404);
       const input = await body(request);
-      const result = await serial(async () => {
+      const execute = async () => {
         if (route === '/v1/bootstrap') return { data: auth.enroll(input, ip, true) };
         if (route === '/v1/pair') return { data: auth.enroll(input, ip, false) };
         const header = request.headers.authorization;
@@ -191,7 +196,9 @@ async function start(root) {
         if (route === '/v1/pair-status') return { data: { status: identity.status, displayName: identity.displayName || null, role: identity.role || null, officeName: auth.get('office_name') } };
         if (route !== '/v1/rpc') fail('NOT_FOUND', '지원하지 않는 요청입니다.', 404);
         return rpc(identity, input);
-      });
+      };
+      // External marketing calls cannot monopolize the business transaction queue.
+      const result = route==='/v1/rpc' && typeof input.operation==='string' && input.operation.startsWith('marketing.') ? await execute() : await serial(execute);
       send(200, { ok: true, ...result });
     } catch (error) {
       const known = error instanceof OfficeError || typeof error.code === 'string';
@@ -201,6 +208,7 @@ async function start(root) {
   });
   server.requestTimeout = 60000; server.headersTimeout = 15000; server.keepAliveTimeout = 5000; server.maxConnections = 128;
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(config.port, config.host, resolve); });
+  if(options.autoMarketing!==false && process.env.CHIIYU_OFFICE_AUTORUN!=='0') marketing.start();
   const timer = setInterval(() => {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(part => [part.type, part.value]));
     const today = `${parts.year}-${parts.month}-${parts.day}`;
@@ -210,10 +218,10 @@ async function start(root) {
     }
   }, 60000); timer.unref();
   async function close() {
-    clearInterval(timer); closing = true;
+    clearInterval(timer); await marketing.close(); closing = true;
     await new Promise(resolve => { server.close(resolve); server.closeIdleConnections(); });
     await queue; business.close(); vault.close(); auth.close(); key.fill(0);
   }
-  return { server, close, root, port: server.address().port, fingerprint: hash(cert.raw).toUpperCase(), serial, auth, vault };
+  return { server, close, root, port: server.address().port, fingerprint: hash(cert.raw).toUpperCase(), serial, auth, vault, marketing };
 }
 module.exports = { VERSION, initialize, start, READ, WRITE, OWNER_ONLY, TARGETS };

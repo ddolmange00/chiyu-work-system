@@ -1,3 +1,5 @@
+import { OfficeMarketingPanel } from './OfficeMarketingPanel.js';
+import { OfficeMarketingReport } from './OfficeMarketingReport.js';
 import { OfficeNote } from './OfficeNote.js';
 import { officeBridge } from './OfficeConnection.js';
 const officeMode = Boolean(officeBridge);
@@ -202,13 +204,13 @@ export function App(){
         {page==='deadlines'&&<Deadlines onOpenCase={openCase}/>} 
         {page==='archive'&&<IntegratedArchive role={role} onOpenCase={openCase}/>}
         {page==='analytics-revenue'&&<BusinessAnalytics/>}
-        {page==='marketing-overview'&&(officeMode?<Notice tone="info" title="마케팅 자동수집·AI는 아직 활성화하지 않았습니다">이 공유판 검증본은 고객·사건·일정·수납·아카이브 공유를 우선 검증합니다. 직원 PC에서 개인용 수집기나 개발자의 AI 계정을 실행하지 않습니다. 경영 분석의 수납·유입 집계는 서버의 실제 업무자료를 사용합니다.</Notice>:<MarketingConsole view={marketingView} onViewChange={setMarketingView} actor={session.data!.actor.displayName}/>)}
+        {page==='marketing-overview'&&<>{officeMode&&<OfficeMarketingPanel role={role}/>}<MarketingConsole view={marketingView} onViewChange={setMarketingView} actor={session.data!.actor.displayName}/></>}
         {page==='system'&&<LocalDataManagement/>} 
       </div>
-      {<footer className="version-bar"><span>{officeMode?'치유 0.8.0-office-preview.1':'치유 0.7.10-local'}</span><span>{officeMode?'업무자료는 사무소 서버에 저장':'외부 업무 서버 없음'}</span><span>{officeMode?'사무소 공유판 검증본':'개인 컴퓨터용'}</span><b>{session.data!.vault.status==='connected'?(officeMode?'서버 연결 정상':'개인금고 정상'):'연결 확인 필요'}</b></footer>}
+      {<footer className="version-bar"><span>{officeMode?'치유 0.8.0-office-preview.2':'치유 0.7.10-local'}</span><span>{officeMode?'업무자료는 사무소 서버에 저장':'외부 업무 서버 없음'}</span><span>{officeMode?'사무소 공유판 검증본':'개인 컴퓨터용'}</span><b>{session.data!.vault.status==='connected'?(officeMode?'서버 연결 정상':'개인금고 정상'):'연결 확인 필요'}</b></footer>}
     </main>
     {/* navigate 가 마케팅으로 갈 때 보기를 console 로 되돌리므로 그 뒤에 ai 로 덮는다. */}
-    {!officeMode&&<AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>}
+    {(!officeMode||role==='owner')&&<AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>}
     {shortcutSheet}
   </div>;
 }
@@ -1567,12 +1569,13 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
     window.addEventListener('message',receive);return()=>window.removeEventListener('message',receive);
   },[runtime?.url,onViewChange]);
   const saveSettings=async(event:FormEvent<HTMLFormElement>)=>{
+    const form=event.currentTarget;
     event.preventDefault();if(!window.chiyu)return;setBusy(true);setMessage('인증 정보를 암호화해 저장하고 실제 연결을 확인하고 있습니다.');
-    const patch=Object.fromEntries([...new FormData(event.currentTarget).entries()].map(([key,value])=>[key,String(value)]));
-    try{const result=await window.chiyu.saveMarketingSettings(patch);if(!result.ok)throw new Error(result.error??'인증 정보를 저장하지 못했습니다.');if(result.status)setSettings(result.status);if(result.runtime)setRuntime(result.runtime);event.currentTarget.reset();setMessage(connectionFailed(result.connections)?'저장은 완료됐지만 연결되지 않은 서비스가 있습니다. 키·권한·계정 ID를 확인해 주세요.':'저장과 실시간 연결 확인을 마쳤습니다. 다음 호출부터 자동으로 사용합니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}
+    const patch=Object.fromEntries([...new FormData(form).entries()].map(([key,value])=>[key,String(value)]));
+    try{const result=await window.chiyu.saveMarketingSettings(patch);if(!result.ok)throw new Error(result.error??'인증 정보를 저장하지 못했습니다.');if(result.status)setSettings(result.status);if(result.runtime)setRuntime(result.runtime);form.reset();setMessage(officeMode&&!result.connections?'서버에 인증값을 암호화 저장했습니다. 연결 다시 확인을 눌러 실제 계정 연결을 검사하세요.':connectionFailed(result.connections)?'저장은 완료됐지만 연결되지 않은 서비스가 있습니다. 키·권한·계정 ID를 확인해 주세요.':'저장과 실시간 연결 확인을 마쳤습니다. 다음 호출부터 자동으로 사용합니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}
   };
   const testSettings=async()=>{if(!window.chiyu)return;setBusy(true);setMessage('네이버 API에 읽기 전용 연결을 확인하고 있습니다.');try{const result=await window.chiyu.testMarketingSettings();if(result.status)setSettings(result.status);setMessage(connectionFailed(result.connections)?'연결 오류가 있습니다. 저장된 값과 네이버 콘솔 권한을 확인해 주세요.':'실시간 연결 확인을 마쳤습니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}};
-  const clearSettings=async()=>{if(!window.chiyu||!window.confirm('저장된 마케팅 API 인증 정보를 모두 삭제할까요?'))return;setBusy(true);try{const result=await window.chiyu.clearMarketingSettings();if(result.status)setSettings(result.status);if(result.runtime)setRuntime(result.runtime);setMessage('저장된 API 인증 정보를 모두 삭제했습니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}};
+  const clearSettings=async()=>{if(!window.chiyu||!window.confirm('저장된 마케팅 API 인증 정보를 모두 삭제할까요?'))return;setBusy(true);try{const result=await window.chiyu.clearMarketingSettings();if(!result.ok)throw new Error(result.error??'인증값을 삭제하지 못했습니다.');if(result.status)setSettings(result.status);if(result.runtime)setRuntime(result.runtime);setMessage('저장된 API 인증 정보를 모두 삭제했습니다.')}catch(error){setMessage((error as Error).message)}finally{setBusy(false)}};
   return <section className="marketing-console-page">
     <MarketingHeader view={view} onViewChange={onViewChange}/>
     {/* 상태줄은 «지금 열려 있는 탭»의 자료만 본다. 그 탭 위젯들도 같은 상태를 나눠 읽는다. */}
@@ -1595,7 +1598,7 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
     {view==='report'&&<div className="marketing-frame-shell">
       {/* 1페이지 요금표·지식iN·기기별 보기·성과 추세는 이 리포트에 있다.
           콘솔 화면만 띄우면 팀이 만들어 둔 기능 대부분이 화면에 닿지 않는다. */}
-      {runtime?.state==='ready'&&runtime.url?<iframe className="marketing-console-frame" src={marketingReportUrl(runtime.url)} title="치유 마케팅 분석 리포트"/>:<div className="marketing-frame-wait"><RefreshCw className={runtime?.state==='starting'||!runtime?'spin':''}/><strong>{runtime?.state==='error'?'마케팅 엔진을 열지 못했습니다':'마케팅 엔진을 준비하고 있습니다'}</strong><p>{runtime?.error??'리포트는 키워드 수집을 한 번 돌린 뒤에 채워집니다.'}</p>{runtime?.state==='error'&&<Button variant="secondary" onClick={()=>void loadRuntime()}>다시 연결</Button>}</div>}
+      {officeMode?<OfficeMarketingReport/>:runtime?.state==='ready'&&runtime.url?<iframe className="marketing-console-frame" src={marketingReportUrl(runtime.url)} title="치유 마케팅 분석 리포트"/>:<div className="marketing-frame-wait"><RefreshCw className={runtime?.state==='starting'||!runtime?'spin':''}/><strong>{runtime?.state==='error'?'마케팅 엔진을 열지 못했습니다':'마케팅 엔진을 준비하고 있습니다'}</strong><p>{runtime?.error??'리포트는 키워드 수집을 한 번 돌린 뒤에 채워집니다.'}</p>{runtime?.state==='error'&&<Button variant="secondary" onClick={()=>void loadRuntime()}>다시 연결</Button>}</div>}
     </div>}
     {view==='settings'&&<div className="marketing-settings-page">
       <header>
@@ -1609,7 +1612,7 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
       {message&&<div className="marketing-settings-message" role="status">{message}</div>}
       <form onSubmit={saveSettings} className="marketing-settings-form">
         {['네이버 검색광고','네이버 API HUB','집행 안전 확인','지식iN 검색(Exa)','지식iN 답변 초안(클라우드)'].map(group=><fieldset key={group}><legend>{group}</legend>{marketingSettingsGroupNotes[group]&&<p className="marketing-settings-group-note">{marketingSettingsGroupNotes[group]}</p>}<div>{marketingSettingsFields.filter(field=>field.group===group).map(field=><label key={field.name}><span>{field.label}<small>{settings?.fields?.[field.name]?.configured?`저장됨${settings?.fields?.[field.name]?.hint?` · ${settings.fields[field.name]?.hint}`:''}`:'미설정'}</small></span><input name={field.name} type={field.secret?'password':'text'} inputMode={field.name.includes('CUSTOMER_ID')?'numeric':undefined} placeholder={field.placeholder} autoComplete="off"/></label>)}</div></fieldset>)}
-        <footer><Button variant="danger" disabled={busy} onClick={clearSettings}>저장값 모두 삭제</Button><span/><Button variant="secondary" disabled={busy} onClick={testSettings}>연결 다시 확인</Button><Button type="submit" disabled={busy}>{busy?'확인 중':'저장하고 연결 확인'}</Button></footer>
+        <footer><Button variant="danger" disabled={busy} onClick={clearSettings}>저장값 모두 삭제</Button><span/><Button variant="secondary" disabled={busy} onClick={testSettings}>연결 다시 확인</Button><Button type="submit" disabled={busy}>{busy?'확인 중':officeMode?'서버에 저장':'저장하고 연결 확인'}</Button></footer>
       </form>
       <MarketingTrackingSettings/>
       <MarketingNightlySettings/>

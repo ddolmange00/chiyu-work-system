@@ -65,7 +65,7 @@ export async function officeHttp(trust: OfficeTrust, route: string, input: unkno
       });
       response.on('error', error => { clearTimeout(timer); reject(error); });
     });
-    const timer = setTimeout(() => request.destroy(new OfficeConnectionError('SERVER_TIMEOUT', '서버 응답을 확인하지 못했습니다. 저장 작업이었다면 목록을 확인한 뒤 다시 시도하세요. 로컬에는 대신 저장하지 않았습니다.')), 60000);
+    const timer = setTimeout(() => request.destroy(new OfficeConnectionError('SERVER_TIMEOUT', '서버 응답을 확인하지 못했습니다. 저장 작업이었다면 목록을 확인한 뒤 다시 시도하세요. 로컬에는 대신 저장하지 않았습니다.')), typeof (input as {operation?:unknown})?.operation === 'string' && String((input as {operation:string}).operation).startsWith('marketing.') ? 330000 : 60000);
     request.on('error', error => { clearTimeout(timer); reject(error); });
     request.end(body);
   });

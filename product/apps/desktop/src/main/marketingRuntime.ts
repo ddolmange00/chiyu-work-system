@@ -1,4 +1,4 @@
-import { app } from 'electron';
+const app: typeof import('electron').app = process.env.CHIIYU_OFFICE_SERVER === '1' ? undefined as never : require('electron').app;
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -155,7 +155,7 @@ export type MarketingLimitEnv = {
   kinFewAnswerMax: number;
 };
 
-function serverEnvironment(values: MarketingCredentialValues, archivePath: string, limits?: MarketingLimitEnv): NodeJS.ProcessEnv {
+export function serverEnvironment(values: MarketingCredentialValues, archivePath: string, limits?: MarketingLimitEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, CHIYU_DESKTOP_SETTINGS: '1', CHIYU_EMBEDDED_HOST: '1', OUTPUT_DIR: archivePath };
   if (limits) {
     env.CHIYU_MAX_BID = String(limits.maxBid);

@@ -1,3 +1,5 @@
+process.env.CHIIYU_OFFICE_TEST_OFFLINE='1';
+process.env.CHIIYU_OFFICE_AUTORUN='0';
 'use strict';
 const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path');
 const assert=require('node:assert/strict');
@@ -5,7 +7,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const {randomUUID,randomBytes}=require('node:crypto');
 const office=path.resolve(__dirname,'..');
-const app=path.join(office,'.build/치유_서버_설치_0.8.0-office-preview.1/app');
+const app=path.join(office,'.build/치유_서버_설치_0.8.0-office-preview.2/app');
 const {initialize}=require(path.join(app,'server/server.cjs'));
 const {establishTrust,officeHttp}=require(path.join(app,'runtime/officeConnection.js'));
 const root=path.join(office,'.test','process-'+randomUUID());

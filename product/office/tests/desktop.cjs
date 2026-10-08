@@ -1,3 +1,5 @@
+process.env.CHIIYU_OFFICE_TEST_OFFLINE='1';
+process.env.CHIIYU_OFFICE_AUTORUN='0';
 'use strict';
 const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path');
 const assert=require('node:assert/strict');
@@ -74,7 +76,29 @@ async function fill(client,address,fingerprint,name,code){
     await expect(staff.page.getByText('서버에 저장됨 · 이 PC에는 별도 저장하지 않습니다.',{exact:true})).toBeVisible();
     const localKeys=await staff.page.evaluate(()=>Object.keys(localStorage));
     assert.equal(localKeys.some(key=>key.startsWith('chiyu.memo.')),false);pass('Personal memo is saved centrally without localStorage business text');
+    await owner.page.getByRole('navigation').getByRole('button',{name:'마케팅',exact:true}).click();
+    await expect(owner.page.getByRole('region',{name:'서버 마케팅 자동수집'})).toBeVisible();
+    await owner.page.getByRole('button',{name:'서버 수집 설정',exact:true}).click();
+    await owner.page.getByLabel('서버 수집 시각',{exact:true}).fill('06:20');
+    await owner.page.getByRole('button',{name:'서버 설정 저장',exact:true}).click();
+    await expect(owner.page.getByText('서버의 예약 수집 설정을 저장했습니다.',{exact:true})).toBeVisible();
+    assert.equal(server.marketing.schedule().time,'06:20');
+    pass('Representative configures central marketing schedule from the packaged desktop');
+    const central=await owner.page.evaluate(()=>window.chiyu.marketingConsole('keywords'));
+    assert.equal(central.ok,true);
+    pass('Packaged desktop reads the real bundled Python keyword dataset through HTTPS');
+    await owner.page.screenshot({path:path.join(reportDir,'05-server-marketing.png')});
+    await staff.page.getByRole('navigation').getByRole('button',{name:'마케팅',exact:true}).click();
+    await expect(staff.page.getByRole('region',{name:'서버 마케팅 자동수집'})).toBeVisible();
+    await expect(staff.page.getByRole('button',{name:'서버 수집 설정',exact:true})).toHaveCount(0);
+    const staffMarketing=await staff.page.evaluate(()=>window.chiyu.marketingConsole('freshness'));
+    assert.equal(staffMarketing.ok,true);
+    pass('Staff sees shared marketing results without permission to change schedule or credentials');
     await owner.app.close();apps.splice(apps.indexOf(owner.app),1);
+    assert.equal(server.marketing.state,'ready');
+    const afterOwnerClosed=await staff.page.evaluate(()=>window.chiyu.marketingConsole('keywords'));
+    assert.equal(afterOwnerClosed.ok,true);
+    pass('Python marketing engine and shared results survive representative application shutdown');
     await staff.page.getByRole('navigation').getByRole('button',{name:'문의·상담',exact:true}).click();
     await expect(staff.page.getByRole('row').filter({hasText:'공유UI검증고객'})).toBeVisible();
     pass('Staff keeps working after representative desktop is completely closed');
@@ -86,7 +110,7 @@ async function fill(client,address,fingerprint,name,code){
     await staff.page.screenshot({path:path.join(reportDir,'04-server-offline.png')});
     assert.equal(fs.existsSync(path.join(testRoot,'staff','개인금고','chiyu-local.sqlite3')),false);pass('Server outage blocks work without falling back to local database');
     assert.deepEqual(errors,[]);pass('No renderer runtime exceptions during exercised screens');
-    fs.writeFileSync(path.join(reportDir,'desktop.json'),JSON.stringify({finishedAt:new Date().toISOString(),version:'0.8.0-office-preview.1',executable:exe,passed:tests.length,failed:0,tests,scope:'two isolated packaged Electron profiles on the same physical Windows PC; not LAN or boot verification'},null,2));
+    fs.writeFileSync(path.join(reportDir,'desktop.json'),JSON.stringify({finishedAt:new Date().toISOString(),version:'0.8.0-office-preview.2',executable:exe,passed:tests.length,failed:0,tests,scope:'two isolated packaged Electron profiles on the same physical Windows PC; not LAN or boot verification'},null,2));
     console.log('DESKTOP_OK '+tests.length);
   }catch(error){
     console.error('DESKTOP_FAILED',error);

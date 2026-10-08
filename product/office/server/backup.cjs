@@ -7,6 +7,7 @@ const { DatabaseSync, backup } = require('node:sqlite');
 const { gzipSync, gunzipSync } = require('node:zlib');
 const { encrypt, decrypt, unwrapKey, saveKey, hash } = require('./crypto.cjs');
 const { OfficeError } = require('./auth.cjs');
+const { snapshotMarketing, restoreMarketing } = require('./marketingBackup.cjs');
 const MAX_BACKUP = 512 * 1024 * 1024;
 const businessPath = root => path.join(root, 'business', '개인금고', 'chiyu-local.sqlite3');
 
@@ -27,6 +28,7 @@ async function createBackup({ root, auth, key, secondary = '' }) {
     }
     const payload = {
       files,
+      marketingFiles: await snapshotMarketing(root),
       certificate: await fsp.readFile(path.join(root, 'server-cert.pem'), 'utf8'),
       tlsKey: JSON.parse(await fsp.readFile(path.join(root, 'server-tls.enc'), 'utf8')),
       // Server-side credentials are encrypted; no personal Claude sessions are copied.
@@ -93,6 +95,7 @@ async function restoreBackup(filename, recoveryCode, destination) {
     await fsp.writeFile(path.join(root, 'server-tls.enc'), JSON.stringify(body.tlsKey));
     await fsp.writeFile(path.join(root, 'recovery-envelope.json'), JSON.stringify(item.wrappedKey));
     if (body.marketingCredentials) await fsp.writeFile(path.join(root, 'marketing-credentials.enc'), JSON.stringify(body.marketingCredentials));
+    await restoreMarketing(root, body.marketingFiles);
     if (body.ga4Credentials) await fsp.writeFile(path.join(root, 'ga4.enc'), JSON.stringify(body.ga4Credentials));
     saveKey(path.join(root, 'master-key.dpapi'), key);
     // A restored old backup must not resurrect a previously revoked device token.

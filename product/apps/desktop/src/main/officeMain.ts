@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electro
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import * as claude from './claudeCliRuntime.js';
+import { draftPrompt } from './nightlyDrafts.js';
 import { OfficeConnection, OfficeConnectionError, fingerprint, serverAddress } from './officeConnection.js';
 
 app.setName('치유 사무소 공유판');
@@ -14,7 +16,6 @@ let mainWindow: BrowserWindow | null = null;
 app.on('window-all-closed', () => app.quit());
 app.on('second-instance', () => { mainWindow?.show(); mainWindow?.focus(); });
 
-const NOT_AVAILABLE = '사무소 공유판의 자동수집·AI 작업은 아직 활성화하지 않았습니다. 개인 PC에서 별도 처리하거나 자료를 저장하지 않습니다.';
 function errorResult(error: unknown) {
   const e = error as OfficeConnectionError;
   return { __chiyuError: { code: e.code || 'OFFICE_CONNECTION_FAILED', message: e.message || '서버에 연결하지 못했습니다.', requestId: e.requestId || 'office-client' } };
@@ -102,16 +103,64 @@ app.whenReady().then(async () => {
   ipcMain.handle('shell:open-https', async (_event, raw) => { const url = new URL(String(raw)); if (url.protocol !== 'https:' || url.username || url.password) throw new Error('HTTPS 주소만 열 수 있습니다.'); await shell.openExternal(url.toString()); });
   ipcMain.handle('place:search', () => ({ items: [], error: '공유판 주소 검색 연결은 아직 설정하지 않았습니다. 주소를 직접 입력해 주세요.' }));
 
-  // Unsupported work is explicit: never start the old local Python engine or use a developer's account.
-  ipcMain.handle('marketing:status', () => ({ state: 'failed', detail: NOT_AVAILABLE, error: NOT_AVAILABLE, archivePath: '사무소 서버', baseUrl: null }));
-  ipcMain.handle('marketing:archive-path', () => ({ path: '사무소 서버', isDefault: true, source: 'server' }));
-  ipcMain.handle('marketing:drafts-status', () => ({ running: false, enabled: false, error: NOT_AVAILABLE, items: [] }));
-  ipcMain.handle('marketing:briefing-read', () => ({ ok: false, date: '', error: NOT_AVAILABLE }));
-  ipcMain.handle('marketing:settings-status', () => ({ configured: false, ready: false, fields: [], error: NOT_AVAILABLE }));
-  ipcMain.handle('marketing:openrouter-setup', () => ({ configured: false, connected: false, models: [], defaultModel: '', error: NOT_AVAILABLE }));
-  for (const name of ['marketing:archive-open','marketing:archive-path-set','marketing:archive-path-reset','marketing:console','marketing:console-write','marketing:knowledge-merge','marketing:drafts-run','marketing:draft-read','marketing:draft-open','marketing:kin-cloud-draft','marketing:kin-claude-draft','marketing:openrouter-key-save','marketing:settings-save','marketing:settings-test','marketing:settings-clear']) ipcMain.handle(name, () => ({ ok: false, opened: false, error: NOT_AVAILABLE }));
-  for (const name of ['claude:auth-status','claude:auth-login','claude:auth-logout','claude:install']) ipcMain.handle(name, () => ({ installed: false, loggedIn: false, error: NOT_AVAILABLE }));
-  for (const name of ['claude:ask','claude:workspace','claude:terminal','claude:workspace-open']) ipcMain.handle(name, () => ({ ok: false, opened: false, path: '', guide: '', error: NOT_AVAILABLE }));
+  const marketingRequest = async (action:string,payload:Record<string,unknown>={}) => {
+    try{return await connection.request('marketing.'+action,payload);}catch(error){
+      if(['console','console-write','settings-save','settings-clear','settings-test','knowledge-merge','kin-cloud-draft','draft-read'].includes(action))return {ok:false,error:(error as Error).message};
+      throw error;
+    }
+  };
+  ipcMain.handle('marketing:status',()=>marketingRequest('status'));
+  ipcMain.handle('marketing:archive-path',()=>marketingRequest('archive-path'));
+  ipcMain.handle('marketing:archive-open',async()=>{
+    const listing=await marketingRequest('archive-list') as {items:unknown[]};
+    await dialog.showMessageBox({type:'info',title:'서버 마케팅 자료',message:'마케팅 자료는 24시간 사무소 서버에 저장됩니다.',detail:JSON.stringify(listing.items,null,2).slice(0,12000)});
+    return {opened:true,path:'24시간 사무소 서버 / marketing'};
+  });
+  for(const name of ['marketing:archive-path-set','marketing:archive-path-reset'])ipcMain.handle(name,()=>marketingRequest('archive-path'));
+  ipcMain.handle('marketing:console',(_e,name,query)=>marketingRequest('console',{name,query}));
+  ipcMain.handle('marketing:console-write',(_e,name,body)=>marketingRequest('console-write',{name,body}));
+  ipcMain.handle('marketing:knowledge-merge',(_e,lines)=>marketingRequest('knowledge-merge',{lines}));
+  for(const action of ['settings-status','settings-test','settings-clear','drafts-status','drafts-run','briefing-read','openrouter-setup'])ipcMain.handle('marketing:'+action,()=>marketingRequest(action));
+  ipcMain.handle('marketing:settings-save',(_e,patch)=>marketingRequest('settings-save',{patch}));
+  ipcMain.handle('marketing:openrouter-key-save',(_e,key)=>marketingRequest('openrouter-key-save',{key}));
+  ipcMain.handle('marketing:draft-read',(_e,docId)=>marketingRequest('draft-read',{docId}));
+  ipcMain.handle('marketing:draft-open',async(_e,docId)=>{
+    const result=await marketingRequest('draft-read',{docId}) as {ok:boolean;text?:string;error?:string};
+    if(!result.ok)return {opened:false,error:result.error};
+    // Explicit user export only; the central draft remains authoritative.
+    const chosen=await dialog.showSaveDialog({title:'서버 초안 내보내기',defaultPath:path.join(exportRoot,'지식iN_초안.txt')});
+    if(chosen.canceled||!chosen.filePath)return {opened:false};
+    await writeFile(chosen.filePath,result.text||'','utf8');return {opened:true,path:chosen.filePath};
+  });
+  ipcMain.handle('marketing:kin-cloud-draft',(_e,row,model)=>marketingRequest('kin-cloud-draft',{row,model}));
+  // Manual subscription use stays the user's actual Claude CLI; never impersonate it with another provider.
+  const prepareAgent = async () => {
+    const context=await marketingRequest('agent-context') as {playbook:string;snapshot:unknown;summary:unknown};
+    const cwd=path.join(app.getPath('userData'),'AI 작업실');
+    const workspace=await claude.ensureWorkspace(cwd,undefined,path.join(app.getAppPath(),'agent-kit'));
+    await writeFile(path.join(cwd,'마케팅_플레이북.md'),context.playbook,'utf8');
+    await writeFile(path.join(cwd,'사무소_지표.json'),JSON.stringify(context.snapshot,null,2),'utf8');
+    await writeFile(path.join(cwd,'마케팅_요약.json'),JSON.stringify(context.summary,null,2),'utf8');
+    return workspace;
+  };
+  const askManual = async (prompt:string,sessionId?:string,model?:string) => {
+    if(process.env.CHIIYU_TEST_MODE==='1')return {ok:false,error:'검증 모드에서는 개인 Claude 구독을 호출하지 않습니다.'};
+    const workspace=await prepareAgent();
+    return claude.ask(prompt,{cwd:workspace.path,...(sessionId?{sessionId}:{}),...(model?{model:claude.resolveDraftModel(model)}:{})});
+  };
+  ipcMain.handle('claude:ask',(_e,prompt,sessionId)=>askManual(prompt,sessionId));
+  ipcMain.handle('claude:auth-status',()=>process.env.CHIIYU_TEST_MODE==='1'?{installed:false,loggedIn:false}:claude.readStatus());
+  ipcMain.handle('claude:auth-login',()=>claude.startLogin());
+  ipcMain.handle('claude:auth-logout',()=>claude.startLogout());
+  ipcMain.handle('claude:install',()=>claude.startInstall());
+  ipcMain.handle('claude:workspace',prepareAgent);
+  ipcMain.handle('claude:terminal',async()=>{const w=await prepareAgent();return claude.openWorkspaceTerminal(w.path,path.join(app.getAppPath(),'agent-kit'));});
+  ipcMain.handle('claude:workspace-open',async()=>{const w=await prepareAgent();const error=await shell.openPath(w.path);return {opened:!error,path:w.path,error};});
+  ipcMain.handle('marketing:kin-claude-draft',async(_e,row,model)=>{
+    const answer=await askManual(draftPrompt(row),'',model);
+    if(answer.ok&&answer.text&&row.docId)await marketingRequest('draft-save',{row,text:answer.text});
+    return {...answer,model:'Claude '+claude.resolveDraftModel(model)};
+  });
 
   mainWindow = new BrowserWindow({ width: 1450, height: 980, minWidth: 1000, minHeight: 700, show: false, backgroundColor: '#edf3f1', webPreferences: { preload: path.join(__dirname, '../preload/office.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, devTools: process.env.CHIIYU_TEST_MODE === '1' } });
   mainWindow.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));

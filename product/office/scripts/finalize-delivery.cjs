@@ -1,32 +1,27 @@
 'use strict';
 const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process');
+const VERSION='0.8.0-office-preview.2',SHORT='0.8.0-preview.2';
 const office=path.resolve(__dirname,'..'),repository=path.resolve(office,'../..'),dist=path.join(office,'dist');
-async function digest(file){const hash=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))hash.update(chunk);return hash.digest('hex').toUpperCase();}
+async function digest(file){const h=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))h.update(chunk);return h.digest('hex').toUpperCase();}
 (async()=>{
-  const integration=JSON.parse(fs.readFileSync(path.join(office,'reports/integration.json'),'utf8'));
-  const desktop=JSON.parse(fs.readFileSync(path.join(office,'reports/desktop.json'),'utf8'));
-  const lifecycle=JSON.parse(fs.readFileSync(path.join(office,'reports/process-lifecycle.json'),'utf8'));
-  if(integration.failed||desktop.failed||lifecycle.failed||integration.passed!==21||desktop.passed!==9||lifecycle.passed!==3)throw new Error('TEST_GATE_NOT_PASSED');
-  const names=['치유_서버_설치_0.8.0-office-preview.1.zip','치유_대표직원용_설치_0.8.0-office-preview.1.exe'];
-  const assets=[];
-  for(const name of names){const file=path.join(dist,name);assets.push({name,bytes:fs.statSync(file).size,sha256:await digest(file)});}
-  const receipt={version:'0.8.0-office-preview.1',createdAt:new Date().toISOString(),baseCommit:execFileSync('git',['rev-parse','HEAD'],{cwd:repository,encoding:'utf8'}).trim(),branch:'delivery/office-server-client',assets,tests:{httpsIntegration:21,packagedElectronUI:9,serverProcessLifecycle:3,totalPassed:33},storage:'server-local SQLite via pinned HTTPS; clients do not open database files',clientCodeSigned:false,validatedServerZipCRC:true,serverInstallPreflightPassed:true,unverified:['physical two-PC LAN','Windows LocalService startup after logout/reboot','long-running office workload','full personal-vault migration'],notIncluded:['marketing background collection','AI/Claude workflows','address autocomplete']};
-  fs.writeFileSync(path.join(dist,'SHA256.txt'),assets.map(item=>`${item.sha256}  ${item.name}`).join('\r\n')+'\r\n','utf8');
-  fs.writeFileSync(path.join(dist,'BUILD-RECEIPT.json'),JSON.stringify(receipt,null,2));
-  fs.writeFileSync(path.join(office,'reports/delivery.json'),JSON.stringify(receipt,null,2));
+  const names=['integration','desktop','process-lifecycle','marketing'];const tests={};
+  for(const name of names){const report=JSON.parse(fs.readFileSync(path.join(office,'reports',name+'.json'),'utf8'));if(report.failed||!report.passed||Date.now()-Date.parse(report.finishedAt||report.at||report.testedAt)>3600000)throw Error('FRESH_TEST_GATE_NOT_PASSED '+name);if(report.version&&report.version!==VERSION)throw Error('TEST_VERSION_MISMATCH '+name);tests[name]=report.passed;}
+  const total=Object.values(tests).reduce((a,b)=>a+b,0);if(total<58)throw Error('TEST_COUNT_BELOW_EXPECTED');
+  const assetNames=[`치유_서버_설치_${VERSION}.zip`,`치유_대표직원용_설치_${VERSION}.exe`],assets=[];
+  for(const name of assetNames){const file=path.join(dist,name);assets.push({name,bytes:fs.statSync(file).size,sha256:await digest(file)});}
+  const receipt={version:VERSION,createdAt:new Date().toISOString(),sourceParentCommit:execFileSync('git',['rev-parse','HEAD'],{cwd:repository,encoding:'utf8'}).trim(),branch:'delivery/office-server-client',assets,tests:{...tests,totalPassed:total},marketing:{serverWorker:true,pythonSelfContained:true,defaultSchedule:'06:00 Asia/Seoul',credentials:'server encrypted only',automaticAi:'optional server OpenRouter with zero-price provider ceiling',manualClaude:'user-authenticated unmodified Claude CLI on representative workstation',externalLiveTests:false},storage:'server-local SQLite via pinned HTTPS; no client database',clientCodeSigned:false,unverified:['physical two-PC LAN','LocalService startup after logout/reboot','live office API account credentials and permissions','long-running office workload','full personal-vault migration'],addressAutocomplete:false};
+  fs.writeFileSync(path.join(dist,'SHA256.txt'),assets.map(a=>`${a.sha256}  ${a.name}`).join('\r\n')+'\r\n');
+  fs.writeFileSync(path.join(dist,'BUILD-RECEIPT.json'),JSON.stringify(receipt,null,2));fs.writeFileSync(path.join(office,'reports/delivery.json'),JSON.stringify(receipt,null,2));
   fs.copyFileSync(path.join(office,'README.md'),path.join(dist,'사용안내.md'));
-  const guide=`치유 사무소 공유판 0.8.0-office-preview.1\r\n\r\n[아직 실자료 인계 전 검증본입니다]\r\n서버/대표/직원 공유 업무 기능과 설치파일을 만들었습니다.\r\n마케팅 자동수집·AI, 개인금고 전체 자동이관은 포함하지 않습니다.\r\n실제 사무실 PC 2대 연결과 로그아웃/재부팅 자동시작을 인계 전에 확인해야 합니다.\r\n\r\n[어느 파일을 누구에게?]\r\n1. 치유_서버_설치_0.8.0-office-preview.1.zip\r\n   24시간 서버 PC 한 대에서 압축을 완전히 풀고 '서버 설치.cmd' 실행.\r\n   Windows 관리자 권한 요청을 승인합니다.\r\n2. 치유_대표직원용_설치_0.8.0-office-preview.1.exe\r\n   대표와 직원의 업무 PC에 같은 파일을 설치합니다.\r\n\r\n[대표 계정]\r\n서버 설치 후 나온 handover 폴더의 연결 JSON과 대표최초등록.txt를 대표에게 전달.\r\n대표 PC에서 앱 실행 → 연결 파일 불러오기 → 이름/PC 이름 입력 →\r\n'대표 PC의 최초 운영자 등록' 선택 → 일회용 코드 입력.\r\n대표는 평소 자기 업무 PC에서 운영자 기능을 사용합니다.\r\n대표 PC를 끄더라도 서버와 직원의 업무는 계속됩니다.\r\n\r\n[직원 계정]\r\n직원에게는 공용 EXE와 연결 JSON만 줍니다. 대표 코드/복구 코드는 주지 마세요.\r\n직원 등록 요청 후 대표가 자기 앱 상단 '서버·직원 관리'에서 승인합니다.\r\n직원, 읽기 전용 검토자, 기존 대표/직원의 추가 PC를 선택할 수 있습니다.\r\n퇴사자 계정 중지/분실 PC 차단도 대표 앱에서 처리합니다.\r\n\r\n[백업과 24시간 가동]\r\n서버 기본 자료 경로: C:\\ProgramData\\ChiyuOfficeServer\r\n매일 한국시간 03:30 자동백업, 최근 30개. 대표 앱에서 '지금 백업' 가능.\r\n복구코드_별도보관.txt는 백업과 다른 장치나 오프라인 금고에 보관합니다.\r\n서버 PC 절전 해제, 유선 LAN, 공유기 DHCP 주소 예약, UPS를 확인하세요.\r\n공유기 포트포워딩은 하지 마세요. 외부 접속은 별도 VPN 구성이 필요합니다.\r\n\r\n[검증 범위]\r\nHTTPS/권한/공유저장/복구 21개, 설치 EXE 내부 실제 앱 화면 9개,\r\n서버 중복실행 차단/강제종료 뒤 재시작/자료보존 3개: 총 33개 통과.\r\nWindows 설치 마법사 완료와 실제 무로그인 부팅은 아직 현장 검증 전입니다.\r\n코드서명이 없는 검증본입니다. 보안 프로그램을 끄지 말고 출처와 SHA-256을 확인하세요.\r\n\r\n자세한 절차와 미구현 범위: 사용안내.md\r\n`;
-  fs.writeFileSync(path.join(dist,'설치_시작안내.txt'),'\ufeff'+guide,'utf8');
-  const desktopRoot=execFileSync('powershell.exe',['-NoProfile','-Command',"[Console]::Write([Environment]::GetFolderPath('Desktop'))"],{encoding:'utf8',windowsHide:true}).trim();
-  let delivery=path.join(desktopRoot,'치유_사무소_배포_0.8.0-preview.1');
-  if(fs.existsSync(delivery))delivery+='-'+new Date().toISOString().replace(/\D/g,'').slice(0,14);
-  fs.mkdirSync(delivery,{recursive:true});
-  for(const name of [...names,'SHA256.txt','BUILD-RECEIPT.json','설치_시작안내.txt','사용안내.md'])await fsp.copyFile(path.join(dist,name),path.join(delivery,name));
-  fs.mkdirSync(path.join(delivery,'검증기록'),{recursive:true});
-  for(const name of ['integration.json','desktop.json','process-lifecycle.json','installer.json','01-client-connection.png','02-owner-approval.png','03-shared-inquiries.png','04-server-offline.png'])await fsp.copyFile(path.join(office,'reports',name),path.join(delivery,'검증기록',name));
-  for(const asset of assets)if(await digest(path.join(delivery,asset.name))!==asset.sha256)throw new Error('DELIVERY_COPY_HASH_MISMATCH');
+  const guide=`치유 사무소 공유판 ${VERSION}\n\n[마케팅 포함 수정본]\n서버용 ZIP과 대표/직원 공용 EXE를 함께 사용합니다.\n이전 preview.1 대신 이번 preview.2 파일을 전달하세요.\n\n1. 24시간 서버 PC\n치유_서버_설치_${VERSION}.zip을 완전히 풀고 서버 설치.cmd를 실행합니다.\nNode/Python과 공공 아카이브/키워드 데이터셋이 포함되어 별도 개발 도구가 필요하지 않습니다.\n기본 업무 데이터: C:\\ProgramData\\ChiyuOfficeServer\n\n2. 대표 업무 PC\n치유_대표직원용_설치_${VERSION}.exe 설치 후 서버 연결 JSON을 불러옵니다.\n대표최초등록.txt의 일회용 코드로 운영자 등록합니다. 대표는 자기 업무 PC에서 관리합니다.\n대표 PC를 종료해도 서버의 업무 처리와 마케팅 엔진은 계속 돌아갑니다.\n\n3. 직원 PC\n대표와 같은 EXE, 서버 연결 JSON만 전달합니다. 대표/복구 코드는 직원에게 주지 않습니다.\n직원이 등록 요청하면 대표 앱 상단 서버·직원 관리에서 실제 사용자를 확인해 승인합니다.\n\n4. 마케팅 연결\n대표 앱 → 마케팅 → API 설정에서 해당 사무소의 검색광고/API HUB/필요한 Exa 키를 입력합니다.\n키는 서버에 암호화 저장됩니다. 연결 다시 확인으로 실제 계정/권한을 검사하세요.\n기본 예약은 매일 한국시간 06:00. 마케팅 상단 서버 수집 설정에서 변경합니다.\n지금 서버에서 수집으로 수동 갱신도 가능합니다. 완료 여부는 자료별 마지막 성공/실패 시각으로 확인합니다.\n등록 PC마다 중복 수집하지 않습니다. 자동 예약은 광고를 등록하거나 예산을 변경하지 않습니다.\n광고 변경은 운영자 확인과 계정·금액 상한 검사 뒤에만 실행합니다.\n\n5. AI 초안\n서버 자동 초안은 서버용 OpenRouter 키 입력 후 명시적으로 켭니다(기본 꺼짐).\n요청 시 무료 텍스트 모델/가격 상한을 확인하며 유료 모델로 자동 우회하지 않습니다.\n수동 Claude는 해당 업무 PC의 실제 Claude Code/사용자 로그인입니다. 다른 모델을 Claude로 표시하지 않습니다.\n수집된 질문과 초안은 서버에 보관합니다. 초안은 노무사 검토 후 사용하며 자동 게시하지 않습니다.\n\n6. 백업\n03:30 서버 백업에 업무 DB뿐 아니라 마케팅 설정·결과·초안과 암호화 API 키가 포함됩니다.\n복구 코드는 백업과 별도 보관하세요. 임시 캐시는 백업에서 제외합니다.\n\n7. 설치 현장 확인\n유선 LAN, 서버 절전 해제, DHCP 주소 예약, UPS, 실제 2대 연결과 로그아웃/재부팅 자동시작을 확인하세요.\n실제 사무소 계정으로 읽기 전용 연결 검사를 해야 합니다. 개발 중 광고 집행/유료 AI 호출은 실행하지 않았습니다.\n이번 자동검증 통과: ${total}개. 범위와 근거는 검증기록/BUILD-RECEIPT.json에 있습니다.\n코드서명 없는 내부 검증본이며 보안 프로그램을 끄지 말고 출처와 SHA-256을 확인하세요.\n기존 preview.1이 이미 설치됐다면 데이터 폴더를 지우지 말고 사용안내의 백업/복구 후 설치 절차를 따르세요.\n`;
+  fs.writeFileSync(path.join(dist,'설치_시작안내.txt'),'\ufeff'+guide.replace(/\n/g,'\r\n'));
+  const desktop=execFileSync('powershell.exe',['-NoProfile','-Command',"[Console]::Write([Environment]::GetFolderPath('Desktop'))"],{encoding:'utf8',windowsHide:true}).trim();
+  let delivery=path.join(desktop,'치유_사무소_배포_'+SHORT);if(fs.existsSync(delivery))delivery+='-'+Date.now();fs.mkdirSync(delivery,{recursive:true});
+  for(const name of [...assetNames,'SHA256.txt','BUILD-RECEIPT.json','사용안내.md','설치_시작안내.txt'])await fsp.copyFile(path.join(dist,name),path.join(delivery,name));
+  const evidence=path.join(delivery,'검증기록');fs.mkdirSync(evidence,{recursive:true});
+  for(const name of [...names.map(n=>n+'.json'),'installer.json','05-server-marketing.png'])await fsp.copyFile(path.join(office,'reports',name),path.join(evidence,name));
+  for(const asset of assets)if(await digest(path.join(delivery,asset.name))!==asset.sha256)throw Error('DELIVERY_HASH_MISMATCH');
   fs.writeFileSync(path.join(office,'reports/desktop-delivery-location.json'),JSON.stringify({delivery,verified:true},null,2));
-  for(const file of fs.readdirSync(path.join(office,'reports')))if(/^failure-\d+\.(txt|png)$/.test(file))fs.unlinkSync(path.join(office,'reports',file));
-  console.log(JSON.stringify({delivery,assets,testsPassed:33},null,2));
-})().catch(error=>{console.error(error);process.exitCode=1;});
+  console.log(JSON.stringify({delivery,assets,testsPassed:total},null,2));
+})().catch(e=>{console.error(e);process.exitCode=1;});

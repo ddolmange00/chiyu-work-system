@@ -75,7 +75,7 @@ export function OfficeRoot({ children }: { children: ReactNode }) {
       {message && <div className="office-message" role="status">{message}</div>}
       {status.error && <p className="office-error">{status.error}</p>}
       {!['not_configured','checking'].includes(status.status) && <button className="office-link" onClick={async () => { if(window.confirm('이 PC의 연결 정보만 지웁니다. 서버 자료는 삭제하지 않습니다. 계속할까요?')) await api.forget(); }}>이 PC의 연결 정보 초기화</button>}
-      <footer>사무소 공유판 검증본 · 자동수집·AI 작업은 미활성 상태입니다.<br/>서버가 꺼지면 저장할 수 없습니다. 개인금고로 우회 저장하지 않습니다.</footer>
+      <footer>사무소 공유판 · 마케팅 자료도 24시간 서버에서 수집·저장합니다.<br/>서버가 꺼지면 저장할 수 없습니다. 개인금고로 우회 저장하지 않습니다.</footer>
     </section>
   </main>;
   return <div className="office-connected">
@@ -94,7 +94,7 @@ export function OfficeRoot({ children }: { children: ReactNode }) {
       {overview?.devices?.filter((device:any)=>device.status!=='pending').map((device:any)=><div className="office-device-row" key={device.deviceId}><div><b>{device.userName||device.requestedName} · {roleName(device.role)}</b><small>{device.name} · {device.lastSeenAt?new Date(device.lastSeenAt).toLocaleString('ko-KR'):'접속 기록 없음'} · {device.lastIp}</small></div><span>{device.status==='active'?'접속 허용':'차단됨'}</span>{device.status==='active'&&<button className="office-secondary" disabled={busy} onClick={()=>{if(window.confirm(`${device.name}의 서버 접속을 차단할까요? 업무자료는 삭제되지 않습니다.`))void action('office.revokeDevice',{deviceId:device.deviceId});}}>접속 차단</button>}</div>)}
       <h3>직원 계정</h3>
       {overview?.users?.filter((user:any)=>user.role!=='owner').map((user:any)=><div className="office-device-row" key={user.userId}><b>{user.displayName}</b><span>{user.active?roleName(user.role):'사용 중지'}</span>{!!user.active&&<><select aria-label={`${user.displayName} 계정 권한`} value={user.role} disabled={busy} onChange={e=>void action('saveUser',{userId:user.userId,displayName:user.displayName,role:e.target.value})}><option value="staff">직원</option><option value="reviewer">검토자 · 조회 전용</option></select><button className="office-secondary" disabled={busy} onClick={()=>{if(window.confirm(`${user.displayName} 계정과 연결된 모든 PC를 차단할까요?`))void action('removeUser',{userId:user.userId});}}>계정 중지</button></>}</div>)}
-      <p className="office-muted">백업은 서버의 backups 폴더에 저장합니다. 복구 코드는 백업과 별도로 보관해야 합니다. 이 검증본은 자동수집·AI 및 기존 개인금고의 완전 자동 이관을 포함하지 않습니다.</p>
+      <p className="office-muted">백업은 서버의 backups 폴더에 저장합니다. 복구 코드는 백업과 별도로 보관해야 합니다. 마케팅 수집 설정은 마케팅 화면에서 관리합니다. 기존 개인금고의 완전 자동 이관은 별도 검수가 필요합니다.</p>
     </section></div>}
   </div>;
 }

@@ -1,3 +1,5 @@
+process.env.CHIIYU_OFFICE_TEST_OFFLINE='1';
+process.env.CHIIYU_OFFICE_AUTORUN='0';
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -108,7 +110,7 @@ function makeClient(trust) {
     assert.equal((await recoveredOwner.rpc('payments',{caseId:converted.caseId})).items.length,1);
     pass('Restored server decrypts saved cases and payments; old device tokens stay revoked');
     await fsp.mkdir(path.join(root,'reports'),{recursive:true});
-    await fsp.writeFile(path.join(root,'reports/integration.json'),JSON.stringify({finishedAt:new Date().toISOString(),version:'0.8.0-office-preview.1',tests:records,passed:records.length,failed:0,scope:'isolated HTTPS server on loopback with separate client credentials; not a two-physical-PC or boot test'},null,2));
+    await fsp.writeFile(path.join(root,'reports/integration.json'),JSON.stringify({finishedAt:new Date().toISOString(),version:'0.8.0-office-preview.2',tests:records,passed:records.length,failed:0,scope:'isolated HTTPS server on loopback with separate client credentials; not a two-physical-PC or boot test'},null,2));
     console.log(`INTEGRATION_OK ${records.length}`);
   } finally {
     if(service) await service.close();

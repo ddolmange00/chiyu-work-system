@@ -52,7 +52,7 @@ async function acquireLock() {
     if(typeof recoveryCode!=='string')throw new Error('복구 코드가 필요합니다.');
     const result=await restoreBackup(filename,recoveryCode,root);
     const opt=options();
-    fs.writeFileSync(path.join(root,'server-config.json'),JSON.stringify({version:1,port:opt.port,host:'0.0.0.0',runtimeRoot:path.resolve(opt.runtimeRoot),publicArchive:path.resolve(opt.publicArchive),allowedCidrs:opt.allowedCidrs,secondaryBackup:'',marketingEnabled:false},null,2));
+    fs.writeFileSync(path.join(root,'server-config.json'),JSON.stringify({version:1,port:opt.port,host:'0.0.0.0',runtimeRoot:path.resolve(opt.runtimeRoot),publicArchive:path.resolve(opt.publicArchive),allowedCidrs:opt.allowedCidrs,secondaryBackup:'',marketingEnabled:true},null,2));
     const auth=new OfficeAuth(path.join(root,'office-control.sqlite3'));
     try { recoveryNotice(auth,token(),auth.get('office_name')||opt.officeName); } finally { auth.close(); }
     const cert=new X509Certificate(fs.readFileSync(path.join(root,'server-cert.pem')));
@@ -68,7 +68,7 @@ async function acquireLock() {
     const config=JSON.parse(fs.readFileSync(path.join(root,'server-config.json'),'utf8'));
     const cert=new X509Certificate(fs.readFileSync(path.join(root,'server-cert.pem')));
     const key=loadKey(path.join(root,'master-key.dpapi'));key.fill(0);
-    console.log(JSON.stringify({version:VERSION,dataRoot:root,port:config.port,publicArchiveExists:fs.existsSync(config.publicArchive),runtimeExists:fs.existsSync(path.join(config.runtimeRoot,'localVault.js')),certificateExpiresAt:cert.validTo,fingerprint:hash(cert.raw).toUpperCase(),keyAccessible:true},null,2));return;
+    console.log(JSON.stringify({version:VERSION,dataRoot:root,port:config.port,publicArchiveExists:fs.existsSync(config.publicArchive),runtimeExists:fs.existsSync(path.join(config.runtimeRoot,'localVault.js')),marketingWorkerExists:fs.existsSync(path.join(config.runtimeRoot,'../marketing/engine/office_host.py')),marketingPythonExists:fs.existsSync(path.join(config.runtimeRoot,'../marketing/runtime/python.exe')),certificateExpiresAt:cert.validTo,fingerprint:hash(cert.raw).toUpperCase(),keyAccessible:true},null,2));return;
   }
   if(command!=='start')throw new Error('지원 명령: init, start, doctor, backup, restore, recover-owner');
   fs.mkdirSync(path.join(root,'logs'),{recursive:true});

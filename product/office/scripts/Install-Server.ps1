@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
   [string]$DataRoot = (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ChiyuOfficeServer'),
-  [string]$InstallRoot = (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ChiyuOfficeServer\0.8.0-office-preview.1'),
+  [string]$InstallRoot = (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'ChiyuOfficeServer\0.8.0-office-preview.2'),
   [int]$Port = 43120,
   [string[]]$OfficeSubnets = @('192.168.0.0/16','10.0.0.0/8','172.16.0.0/12'),
   [string]$OfficeName = '치유 노무사사무소',
@@ -47,7 +47,7 @@ foreach ($cidr in $OfficeSubnets) {
   $parsedIp = $null
   if (-not [Net.IPAddress]::TryParse($network,[ref]$parsedIp) -or [int]$bits -lt 8 -or [int]$bits -gt 32) { throw "너무 넓거나 유효하지 않은 접속 대역입니다: $cidr" }
 }
-foreach ($relative in @('node.exe','server\launch.cjs','server\server.cjs','runtime\localVault.js','runtime\officeRequestContext.js','archive\public-archive.sqlite3','node_modules\@chiyu\archive-query\dist\index.js','node_modules\xlsx\xlsx.js')) {
+foreach ($relative in @('node.exe','server\launch.cjs','server\server.cjs','runtime\localVault.js','runtime\officeRequestContext.js','archive\public-archive.sqlite3','node_modules\@chiyu\archive-query\dist\index.js','node_modules\xlsx\xlsx.js','server\marketing.cjs','server\marketingBackup.cjs','marketing\engine\office_host.py','marketing\runtime\python.exe','runtime\marketingRoutes.js')) {
   if (-not (Test-Path -LiteralPath (Join-Path $Source $relative) -PathType Leaf)) { throw "배포 파일이 빠졌습니다. ZIP을 완전히 풀어 주세요: $relative" }
 }
 foreach ($name in @('Register-ScheduledTask','New-NetFirewallRule','Get-NetTCPConnection','New-ScheduledTaskPrincipal')) {
@@ -70,7 +70,7 @@ if ($hasData -and -not $AdoptRestoredData) { throw "자료 폴더가 비어 있�
 if ($AdoptRestoredData -and -not (Test-Path -LiteralPath (Join-Path $DataRoot 'server-config.json'))) { throw '명시적으로 복구한 서버 폴더가 아닙니다.' }
 if (Test-Path -LiteralPath $InstallRoot) { throw "설치 폴더가 이미 있습니다. 실행 중인 파일을 덮어쓰지 않습니다: $InstallRoot" }
 Write-Host '치유 사무소 공유판 검증본을 설치합니다.' -ForegroundColor Cyan
-Write-Host '고객·사건·일정·수납·아카이브 공유를 제공합니다. 마케팅 자동수집·AI와 개인금고 자동이관은 아직 포함하지 않습니다.' -ForegroundColor Yellow
+Write-Host '고객·사건·일정·수납·아카이브 및 마케팅 자동수집을 공유합니다. API 키는 대표 앱에서 별도로 연결하세요.' -ForegroundColor Yellow
 New-Item -ItemType Directory -Path $InstallRoot -Force | Out-Null
 Copy-Item -Path (Join-Path $Source '*') -Destination $InstallRoot -Recurse
 New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null

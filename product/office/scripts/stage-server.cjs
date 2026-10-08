@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path');
 const root=path.resolve(__dirname,'../..'),office=path.join(root,'office');
-const stage=path.join(office,'.build','치유_서버_설치_0.8.0-office-preview.1');
+const stage=path.join(office,'.build','치유_서버_설치_0.8.0-office-preview.2');
 const source=path.join(office,'.build/server-app');
 const destination=path.join(stage,'app');
 const bom=(file,text)=>fs.writeFileSync(file,'\ufeff'+text.replace(/^\ufeff/,''),'utf8');

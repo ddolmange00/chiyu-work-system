@@ -1,6 +1,6 @@
 {
-  "finishedAt": "2026-10-08T07:45:24.400Z",
-  "version": "0.8.0-office-preview.1",
+  "finishedAt": "2026-10-08T09:15:52.948Z",
+  "version": "0.8.0-office-preview.2",
   "tests": [
     {
       "name": "TLS fingerprint mismatch rejected before enrollment",
