@@ -1,3 +1,6 @@
+import { OfficeNote } from './OfficeNote.js';
+import { officeBridge } from './OfficeConnection.js';
+const officeMode = Boolean(officeBridge);
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import {
   Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, CalendarClock,
@@ -153,7 +156,7 @@ export function App(){
     return()=>window.removeEventListener('keydown',onKey);
   },[shortcutHelp]);
 
-  if(session.loading)return <div className="boot"><div className="brand-seal" aria-hidden="true"/><strong>개인금고를 여는 중</strong><span>이 컴퓨터의 암호화 업무자료를 확인합니다.</span></div>;
+  if(session.loading)return <div className="boot"><div className="brand-seal" aria-hidden="true"/><strong>{officeMode?'사무소 서버에 연결 중':'개인금고를 여는 중'}</strong><span>{officeMode?'서버의 업무자료와 계정 권한을 확인합니다.':'이 컴퓨터의 암호화 업무자료를 확인합니다.'}</span></div>;
   if(session.error)return <LocalVaultGate error={session.error}/>;
   const role=session.data!.actor.role;
   const navigate=(next:Page)=>{if(next==='marketing-overview')setMarketingView('summary');setPage(next);setNavOpen(false);};
@@ -179,14 +182,14 @@ export function App(){
   return <div className={`app professional-desk${navFolded?' nav-folded':''}`}>
     <aside className={`sidebar ${navOpen?'open':''}`}><div className="brand"><div className="brand-seal" aria-hidden="true"/><div className="brand-logo" role="img" aria-label="노동법률사무소 치유"/><button className="mobile-close" aria-label="메뉴 닫기" onClick={()=>setNavOpen(false)}><X/></button></div><button type="button" className="nav-fold-btn" aria-label={navFolded?'카테고리 펼치기':'카테고리 접기'} aria-pressed={navFolded} onClick={toggleNav}>{navFolded?<PanelLeftOpen/>:<PanelLeftClose/>}</button>
       <nav aria-label="주요 메뉴">{navGroups.map(group=>('owner' in group&&group.owner)&&role!=='owner'?null:<div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={shortcutPages.indexOf(id as Page)<9?`${label} (Ctrl+${shortcutPages.indexOf(id as Page)+1})`:label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
-      <div className="vault-state"><span className="signal"/><div><strong>이 컴퓨터에 저장</strong><small>{session.data!.device.name} · 외부 서버 없음</small></div></div>
+      <div className="vault-state"><span className="signal"/><div><strong>{officeMode?'사무소 서버에 저장':'이 컴퓨터에 저장'}</strong><small>{session.data!.device.name} · {officeMode?'HTTPS 암호화 연결':'외부 서버 없음'}</small></div></div>
     </aside>
     <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}>
       <header className="topbar">
         <button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>
         <div className="connection"><Database/><b>암호화 정상</b></div>
         <div className="top-spacer"/>
-        <div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?'개인 컴퓨터 운영자':role==='staff'?'일반 사용자':'검수자'}</small></div></div>
+        <div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?(officeMode?'사무소 운영자':'개인 컴퓨터 운영자'):role==='staff'?'일반 사용자':'검수자'}</small></div></div>
       </header>
       <div className={`content${page==='marketing-overview'?` marketing-content marketing-content-${marketingView}`:''}`}>
         {page==='today'&&<Today onOpenCase={openCase} onNew={()=>navigate('new-inquiry')} onDeadlines={()=>navigate('deadlines')} onConsultations={()=>navigate('consultations')} actorId={session.data!.actor.id}/>}
@@ -199,13 +202,13 @@ export function App(){
         {page==='deadlines'&&<Deadlines onOpenCase={openCase}/>} 
         {page==='archive'&&<IntegratedArchive role={role} onOpenCase={openCase}/>}
         {page==='analytics-revenue'&&<BusinessAnalytics/>}
-        {page==='marketing-overview'&&<MarketingConsole view={marketingView} onViewChange={setMarketingView} actor={session.data!.actor.displayName}/>}
+        {page==='marketing-overview'&&(officeMode?<Notice tone="info" title="마케팅 자동수집·AI는 아직 활성화하지 않았습니다">이 공유판 검증본은 고객·사건·일정·수납·아카이브 공유를 우선 검증합니다. 직원 PC에서 개인용 수집기나 개발자의 AI 계정을 실행하지 않습니다. 경영 분석의 수납·유입 집계는 서버의 실제 업무자료를 사용합니다.</Notice>:<MarketingConsole view={marketingView} onViewChange={setMarketingView} actor={session.data!.actor.displayName}/>)}
         {page==='system'&&<LocalDataManagement/>} 
       </div>
-      {<footer className="version-bar"><span>치유 0.7.10-local</span><span>외부 업무 서버 없음</span><span>개인 컴퓨터용</span><b>{session.data!.vault.status==='connected'?'개인금고 정상':'금고 확인 필요'}</b></footer>}
+      {<footer className="version-bar"><span>{officeMode?'치유 0.8.0-office-preview.1':'치유 0.7.10-local'}</span><span>{officeMode?'업무자료는 사무소 서버에 저장':'외부 업무 서버 없음'}</span><span>{officeMode?'사무소 공유판 검증본':'개인 컴퓨터용'}</span><b>{session.data!.vault.status==='connected'?(officeMode?'서버 연결 정상':'개인금고 정상'):'연결 확인 필요'}</b></footer>}
     </main>
     {/* navigate 가 마케팅으로 갈 때 보기를 console 로 되돌리므로 그 뒤에 ai 로 덮는다. */}
-    <AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>
+    {!officeMode&&<AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>}
     {shortcutSheet}
   </div>;
 }
@@ -465,17 +468,17 @@ function LocalDataManagement(){
 
     {section==='vault'&&<>
       <section className="surface vault-ledger" aria-labelledby="vault-title">
-        <div className="section-head"><div><h2 id="vault-title">저장과 백업</h2><p>업무 자료가 이 컴퓨터 어디에 있고, 마지막 백업이 언제였는지입니다.</p></div>
+        <div className="section-head"><div><h2 id="vault-title">저장과 백업</h2><p>{officeMode?'사무소 서버의 저장 상태와 마지막 백업 시각입니다.':'업무 자료가 이 컴퓨터 어디에 있고, 마지막 백업이 언제였는지입니다.'}</p></div>
           <Button icon={<Database/>} disabled={busy} onClick={()=>void backup()}>{busy?'백업 중':'지금 백업'}</Button></div>
         {message&&<Notice tone={backedUp?'success':'danger'} title={backedUp?'백업했습니다':'백업하지 못했습니다'}>{message}</Notice>}
         {loadError&&<Notice tone="danger" title="금고 상태를 읽지 못했습니다">{loadError} · 프로그램을 다시 켜도 같으면 백업 폴더부터 확인해 주세요.</Notice>}
         <div className="vault-rows">
           <article>
-            <h3>개인 업무 원장<Status value={status?'active':'확인 중'}/></h3>
+            <h3>{officeMode?'사무소 업무 원장':'개인 업무 원장'}<Status value={status?'active':'확인 중'}/></h3>
             <dl>
               <div><dt>저장 위치</dt><dd className="path">{status?.databasePath??'확인 중'}</dd></div>
               <div><dt>저장 방식</dt><dd>SQLite · 고객정보 AES-256-GCM 암호화</dd></div>
-              <div><dt>외부 업무 서버</dt><dd>사용하지 않음</dd></div>
+              <div><dt>업무 서버</dt><dd>{officeMode?'사무소 24시간 서버 · HTTPS':'사용하지 않음'}</dd></div>
             </dl>
           </article>
           <article>
@@ -483,27 +486,27 @@ function LocalDataManagement(){
             <dl>
               <div><dt>공공자료</dt><dd>{Number(status?.publicArchiveCount??0).toLocaleString('ko-KR')}건</dd></div>
               <div><dt>자체 아카이브</dt><dd>{Number(status?.officeArchiveCount??0).toLocaleString('ko-KR')}건</dd></div>
-              <div><dt>저장 범위</dt><dd>공공자료는 읽기 전용 · 자체자료는 개인금고</dd></div>
+              <div><dt>저장 범위</dt><dd>{officeMode?'공공자료·자체자료 모두 서버에 보관':'공공자료는 읽기 전용 · 자체자료는 개인금고'}</dd></div>
             </dl>
           </article>
           <article>
             <h3>백업<Status value={status?.lastBackupAt?'completed':'대기'}/></h3>
             <dl>
               <div><dt>최근 백업</dt><dd>{status?.lastBackupAt?formatDate(status.lastBackupAt):'아직 백업하지 않음'}</dd></div>
-              <div><dt>백업 폴더</dt><dd className="path">문서\치유 업무자료\백업</dd></div>
+              <div><dt>백업 폴더</dt><dd className="path">{officeMode?'서버 자료 폴더의 backups':'문서\\치유 업무자료\\백업'}</dd></div>
               <div><dt>검사</dt><dd>저장 직후 SQLite 무결성 검사</dd></div>
             </dl>
             <Button variant="secondary" onClick={()=>void window.chiyu?.openDataFolder('backup')}>백업 폴더 열기</Button>
           </article>
         </div>
       </section>
-      <Notice tone="info" title="기존 설치 데이터는 보존합니다">마케팅 데이터는 개인 사건금고와 분리된 문서\치유\아카이브 한 곳을 정본으로 사용합니다.</Notice>
+      <Notice tone="info" title="기존 설치 데이터는 보존합니다">{officeMode?'기존 개인용 치유의 DB와 열쇠는 건드리지 않습니다. 완전 자동 이관은 포함하지 않습니다. 서버 백업 복구 코드는 백업과 별도로 보관하세요.':'마케팅 데이터는 개인 사건금고와 분리된 문서\\치유\\아카이브 한 곳을 정본으로 사용합니다.'}</Notice>
     </>}
 
     {section==='case-form'&&<FormTemplateEditor/>}
     {section==='document'&&<DocumentFormEditor/>}
     {section==='limits'&&<><MarketingLimitsEditor/><AnalysisAssumptionsEditor/></>}
-    {section==='access'&&<AccessControl/>}
+    {section==='access'&&(officeMode?<Notice tone="info" title="상단의 서버·직원 관리에서 관리하세요">운영자는 직원과 검토자 승인, 추가 PC 연결, 권한 변경, 분실·퇴사 기기 차단을 할 수 있습니다. 서버 PC의 Windows 로그인과 사무소 운영자 권한은 별개입니다.</Notice>:<AccessControl/>)}
   </>;
 }
 
@@ -720,6 +723,9 @@ function ReplyOverdue({items,onOpen}:{items:any[];onOpen:()=>void}){
 }
 
 function MemoPad({actorId}:{actorId:string}){
+  return officeMode ? <OfficeNote/> : <LocalMemoPad actorId={actorId}/>;
+}
+function LocalMemoPad({actorId}:{actorId:string}){
   const storageKey=`chiyu.memo.${actorId}`;
   const[value,setValue]=useState('');
   const[saved,setSaved]=useState(true);

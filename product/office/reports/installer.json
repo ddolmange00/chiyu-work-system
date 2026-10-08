@@ -1,0 +1,11 @@
+{
+  "verifiedAt": "2026-10-08T07:45:25.953Z",
+  "version": "0.8.0-office-preview.1",
+  "installer": "C:\\Users\\ddolm\\orca\\workspaces\\chiyu-office-delivery\\product\\office\\dist\\치유_대표직원용_설치_0.8.0-office-preview.1.exe",
+  "executable": "C:\\Users\\ddolm\\orca\\workspaces\\chiyu-office-delivery\\product\\office\\.build\\installer-extracted\\치유 사무소 공유판.exe",
+  "matchingCompiledClient": true,
+  "containsCustomerDatabase": false,
+  "containsPublicArchive": false,
+  "containsDeveloperCredentials": false,
+  "installerWizardExecuted": false
+}

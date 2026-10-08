@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { officeRequestIdentity } from './officeRequestContext.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, stat } from 'node:fs/promises';
@@ -760,9 +760,15 @@ class SqliteLocalVault implements LocalVault {
   constructor(private readonly paths: LocalVaultPaths, private readonly key: Buffer, private readonly ga4Store: ga4.Ga4Store | null = null) {
     this.db = new DatabaseSync(paths.database);
     this.db.exec(schema);
+    // Additive migration: the standalone data format remains readable.
+    const auditColumns = this.db.prepare('PRAGMA table_info(audit_log)').all() as { name: string }[];
+    for (const column of ['actor_id', 'device_id']) {
+      if (!auditColumns.some(item => item.name === column)) this.db.exec(`ALTER TABLE audit_log ADD COLUMN ${column} TEXT`);
+    }
+    this.db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;');
     this.db.prepare("INSERT OR IGNORE INTO local_meta(key,value) VALUES('schema_version','1')").run();
     this.migrateLocalSchema();
-    this.registerThisComputer();
+    if (process.env.CHIIYU_OFFICE_SERVER !== '1') this.registerThisComputer();
     this.publicDb = new DatabaseSync(paths.publicArchive, { readOnly: true });
     const publicProbe = this.publicDb.prepare("SELECT count(*) AS tables FROM sqlite_master WHERE type='table' AND name='archive_item'").get() as Record<string, unknown>;
     if (Number(publicProbe.tables ?? 0) !== 1) throw new LocalVaultError('PUBLIC_ARCHIVE_INVALID', '설치된 공공 아카이브 파일을 열지 못했습니다. 프로그램을 다시 설치해 주세요.');
@@ -896,11 +902,14 @@ class SqliteLocalVault implements LocalVault {
   }
 
   private audit(action: string, objectType: string, objectId: string, reason?: string): void {
-    const previous = this.db.prepare('SELECT entry_hash FROM audit_log ORDER BY at DESC, audit_id DESC LIMIT 1').get() as Record<string, unknown> | undefined;
+    const previous = this.db.prepare('SELECT entry_hash FROM audit_log ORDER BY rowid DESC LIMIT 1').get() as Record<string, unknown> | undefined;
     const at = nowIso(); const previousHash = String(previous?.entry_hash ?? '');
-    const entryHash = createHash('sha256').update([previousHash, at, action, objectType, objectId, reason ?? ''].join('|')).digest('hex');
-    this.db.prepare('INSERT INTO audit_log(audit_id,action,object_type,object_id,reason,at,previous_hash,entry_hash) VALUES(?,?,?,?,?,?,?,?)')
-      .run(randomUUID(), action, objectType, objectId, reason ?? null, at, previousHash || null, entryHash);
+    const identity = officeRequestIdentity.getStore();
+    const parts = [previousHash, at, action, objectType, objectId, reason ?? ''];
+    if (identity) parts.push(identity.actorId, identity.deviceId);
+    const entryHash = createHash('sha256').update(parts.join('|')).digest('hex');
+    this.db.prepare('INSERT INTO audit_log(audit_id,action,object_type,object_id,reason,at,previous_hash,entry_hash,actor_id,device_id) VALUES(?,?,?,?,?,?,?,?,?,?)')
+      .run(randomUUID(), action, objectType, objectId, reason ?? null, at, previousHash || null, entryHash, identity?.actorId ?? null, identity?.deviceId ?? null);
   }
 
   private replay<T>(operation: string, key: string | undefined): T | undefined {
@@ -1825,7 +1834,7 @@ class SqliteLocalVault implements LocalVault {
     const at = nowIso();
     // 검사·스크립트는 Electron 밖에서 이 금고를 여니 app 이 없다. 판번호를 못 읽는다고
     // 금고가 안 열리면 안 되므로 그때는 「개발 중」으로 적는다.
-    const appVersion = typeof app?.getVersion === 'function' ? app.getVersion() : '개발 중';
+    const appVersion = process.env.CHIIYU_APP_VERSION || '0.7.10';
     const owner = this.db.prepare('SELECT user_id FROM app_user WHERE role=? LIMIT 1').get('owner') as Record<string, unknown> | undefined;
     let ownerId = owner ? String(owner.user_id) : '';
     if (!ownerId) {

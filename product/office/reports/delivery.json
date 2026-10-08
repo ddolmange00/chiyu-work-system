@@ -1,0 +1,39 @@
+{
+  "version": "0.8.0-office-preview.1",
+  "createdAt": "2026-10-08T08:02:02.391Z",
+  "baseCommit": "6fcdbc80a50fe0d5fdfc0430023ab48ceae91df8",
+  "branch": "delivery/office-server-client",
+  "assets": [
+    {
+      "name": "치유_서버_설치_0.8.0-office-preview.1.zip",
+      "bytes": 1107203665,
+      "sha256": "ADC91B72E474EB21BBB2554EDDFE2065EF9DBEAF00739C8CB25FB09E8653E6EB"
+    },
+    {
+      "name": "치유_대표직원용_설치_0.8.0-office-preview.1.exe",
+      "bytes": 106468018,
+      "sha256": "B03C6CE0257146B7AD2BFDF23F8F086C09C8776AF23152B1E63B747CC9A9D67B"
+    }
+  ],
+  "tests": {
+    "httpsIntegration": 21,
+    "packagedElectronUI": 9,
+    "serverProcessLifecycle": 3,
+    "totalPassed": 33
+  },
+  "storage": "server-local SQLite via pinned HTTPS; clients do not open database files",
+  "clientCodeSigned": false,
+  "validatedServerZipCRC": true,
+  "serverInstallPreflightPassed": true,
+  "unverified": [
+    "physical two-PC LAN",
+    "Windows LocalService startup after logout/reboot",
+    "long-running office workload",
+    "full personal-vault migration"
+  ],
+  "notIncluded": [
+    "marketing background collection",
+    "AI/Claude workflows",
+    "address autocomplete"
+  ]
+}

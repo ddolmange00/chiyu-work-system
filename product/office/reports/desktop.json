@@ -1,0 +1,46 @@
+{
+  "finishedAt": "2026-10-08T07:45:41.132Z",
+  "version": "0.8.0-office-preview.1",
+  "executable": "C:\\Users\\ddolm\\orca\\workspaces\\chiyu-office-delivery\\product\\office\\.build\\installer-extracted\\치유 사무소 공유판.exe",
+  "passed": 9,
+  "failed": 0,
+  "tests": [
+    {
+      "name": "Packaged owner client enrolls through the real first-run UI and opens latest desktop",
+      "passed": true
+    },
+    {
+      "name": "Second packaged desktop waits for approval and cannot see owner management",
+      "passed": true
+    },
+    {
+      "name": "Inquiry created using staff form is immediately queryable from representative desktop",
+      "passed": true
+    },
+    {
+      "name": "Settings labels and account management reflect server storage, not obsolete local mode",
+      "passed": true
+    },
+    {
+      "name": "Personal memo is saved centrally without localStorage business text",
+      "passed": true
+    },
+    {
+      "name": "Staff keeps working after representative desktop is completely closed",
+      "passed": true
+    },
+    {
+      "name": "Neither desktop creates a local customer database",
+      "passed": true
+    },
+    {
+      "name": "Server outage blocks work without falling back to local database",
+      "passed": true
+    },
+    {
+      "name": "No renderer runtime exceptions during exercised screens",
+      "passed": true
+    }
+  ],
+  "scope": "two isolated packaged Electron profiles on the same physical Windows PC; not LAN or boot verification"
+}

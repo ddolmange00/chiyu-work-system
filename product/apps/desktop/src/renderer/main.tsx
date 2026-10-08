@@ -1,3 +1,4 @@
+import { OfficeRoot, officeBridge } from './OfficeConnection.js';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
@@ -18,4 +19,4 @@ if (import.meta.env.VITE_CHIYU_PREVIEW) {
 
 const root=document.getElementById('root');
 if(!root) throw new Error('ROOT_ELEMENT_MISSING');
-createRoot(root).render(<StrictMode><App/></StrictMode>);
+createRoot(root).render(<StrictMode>{officeBridge ? <OfficeRoot><App/></OfficeRoot> : <App/>}</StrictMode>);

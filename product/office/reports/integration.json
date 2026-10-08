@@ -1,0 +1,93 @@
+{
+  "finishedAt": "2026-10-08T07:45:24.400Z",
+  "version": "0.8.0-office-preview.1",
+  "tests": [
+    {
+      "name": "TLS fingerprint mismatch rejected before enrollment",
+      "passed": true
+    },
+    {
+      "name": "Anonymous business API denied",
+      "passed": true
+    },
+    {
+      "name": "First owner bootstrap is single-use",
+      "passed": true
+    },
+    {
+      "name": "Pending device cannot read until owner approval",
+      "passed": true
+    },
+    {
+      "name": "Staff cannot approve devices or read administration",
+      "passed": true
+    },
+    {
+      "name": "Reviewer mutation denied server-side",
+      "passed": true
+    },
+    {
+      "name": "Two concurrent client writes are visible to every approved client",
+      "passed": true
+    },
+    {
+      "name": "Repeated mutation request is committed once",
+      "passed": true
+    },
+    {
+      "name": "Stale editing client cannot silently overwrite another client",
+      "passed": true
+    },
+    {
+      "name": "Latest case conversion and payment features use shared data",
+      "passed": true
+    },
+    {
+      "name": "Shared calendar creates and reads across clients",
+      "passed": true
+    },
+    {
+      "name": "Protected information opens only for owner",
+      "passed": true
+    },
+    {
+      "name": "Public archive searched on server, not copied to each client",
+      "passed": true
+    },
+    {
+      "name": "Business audit records authenticated actor and device; server has no fake local owner",
+      "passed": true
+    },
+    {
+      "name": "Last owner device cannot accidentally lock the office out",
+      "passed": true
+    },
+    {
+      "name": "Revocation blocks the next request immediately",
+      "passed": true
+    },
+    {
+      "name": "Customer name and full phone absent from raw business database",
+      "passed": true
+    },
+    {
+      "name": "Data and approved account survive server restart",
+      "passed": true
+    },
+    {
+      "name": "Portable backup encrypts data and rejects incorrect recovery code",
+      "passed": true
+    },
+    {
+      "name": "Restore refuses to overwrite existing data",
+      "passed": true
+    },
+    {
+      "name": "Restored server decrypts saved cases and payments; old device tokens stay revoked",
+      "passed": true
+    }
+  ],
+  "passed": 21,
+  "failed": 0,
+  "scope": "isolated HTTPS server on loopback with separate client credentials; not a two-physical-PC or boot test"
+}
