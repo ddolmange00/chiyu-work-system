@@ -48,11 +48,11 @@ type Limits = {
 type History = { items: Array<Record<string, unknown>>; current: Limits };
 
 describe('마케팅 기준값', () => {
-  it('기본값은 실측에서 온다 — 하루진입가 · 40만원', async () => {
+  it('기본값은 1페이지 가격에서 온다 — 막차가 · 40만원', async () => {
     const { vault } = await openVault();
     const limits = await vault.request('marketingLimits', {}) as Limits;
-    // 한 달 기준 진입가는 하루 기준보다 비쌌다(모바일 1.41배·PC 2.64배). 그래서 기본은 하루 기준이다.
-    expect(limits.bidBasis).toBe('하루진입가');
+    // 사무소가 찾는 것은 1페이지 마지막 자리(막차가)다. 하루진입가는 「노출이 시작되는」 값이라 기본이 아니다.
+    expect(limits.bidBasis).toBe('막차가');
     // 현수막에 나가던 40만원을 그대로 옮긴다. 새 돈이 아니다.
     expect(limits.monthlyBudget).toBe(400_000);
     expect(limits.fixedMarketingCost).toBe(400_000);

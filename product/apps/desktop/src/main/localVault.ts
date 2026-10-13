@@ -166,7 +166,7 @@ type AnalysisAssumptions = { avgRetainer: number | null; avgContingency: number 
 // 마케팅 기준값. 코드에 박지 않는다 — 사무소 사정은 달마다 바뀌고, 박아 두면 설치본을 다시 구워야 한다.
 // 입찰 기준(bidBasis)은 엔진 adresolve 가 이미 받는 세 가지다. 무엇을 걸지는 사무소가 고른다.
 // 2026-09-12 실측: 사무소 계정 90일 집행 10,129원 · 실제 클릭 단가 99원 · 한 달 기준 진입가는 하루 기준보다
-// 모바일 1.41배 · PC 2.64배 비쌌다. 그래서 기본을 「하루진입가」로 둔다.
+// 모바일 1.41배 · PC 2.64배 비쌌다. 2026-10-13 기본을 「막차가」(1페이지 마지막 자리)로 바꾼다 — 사무소가 찾는 값이다.
 type MarketingLimits = {
   monthlyBudget: number; maxBid: number; maxMonthCost: number;
   // 광고그룹 하루 예산의 상한(2026-09-28). 네이버는 그룹 하루 예산에서 광고를 멈추므로 실제로 돈을 막는 자리다.
@@ -186,7 +186,7 @@ type MarketingLimits = {
 const defaultAssumptions: AnalysisAssumptions = { avgRetainer: null, avgContingency: null, targetAcquisitionShare: 0.15, clickToInquiry: null, engagePriorMean: 0.3, engagePriorStrength: 10 };
 // 40만원은 지금 현수막에 나가는 돈이다. 새 돈이 아니라 옮기는 돈이라 0단계 기본값으로 둔다.
 const defaultLimits: MarketingLimits = {
-  monthlyBudget: 400_000, maxBid: 3_000, maxMonthCost: 400_000, bidBasis: '하루진입가',
+  monthlyBudget: 400_000, maxBid: 3_000, maxMonthCost: 400_000, bidBasis: '막차가',
   // 엔진이 코드에 박아 두던 10,000원을 그대로 기본값으로 옮긴다(하루 1만 × 30.4일 = 월 30.4만 ≤ 월 최대비용 40만).
   maxDailyBudget: 10_000, adLimitsConfirmedAt: null, adPeriodDays: 14, adPeriodStart: null, adPeriodBudget: null,
   exploreShare: 0.35, concentration: 1.5, moveRate: 0.3, minShare: 0.05,
