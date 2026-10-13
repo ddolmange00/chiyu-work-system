@@ -58,6 +58,19 @@ let pairingKey = '';
     await rejects(()=>owner.rpc('office.approveDevice',{deviceId:staff2Pair.deviceId,role:'reviewer'}),'INVALID_ROLE'); pass('Reviewer role no longer exists: only owner and staff');
     await owner.rpc('office.approveDevice',{deviceId:staff2Pair.deviceId,role:'staff'});
     assert.equal((await staff2.rpc('session')).actor.role,'staff');
+    {
+      // 직원 초대 링크: 운영자만 만들고, 브라우저 페이지·연결 파일을 내준다. 연결 파일에는 등록 코드가 없고 횟수를 넘기면 막힌다.
+      const get = route => new Promise((resolve, reject) => { require('node:https').get({ host:'127.0.0.1', port:service.port, path:route, ca:trust.certPem, checkServerIdentity:()=>undefined }, response => { const parts=[]; response.on('data',part=>parts.push(part)); response.on('end',()=>resolve({ status:response.statusCode, headers:response.headers, body:Buffer.concat(parts).toString('utf8') })); }).on('error',reject); });
+      await rejects(()=>staff.rpc('office.createInvite',{}),'OWNER_REQUIRED');
+      const made = await owner.rpc('office.createInvite',{hours:1,maxUses:1});
+      const route = new URL(made.url).pathname; assert.match(route,/^\/i\/[A-Za-z0-9_-]{43}$/);
+      const page = await get(route); assert.equal(page.status,200); assert.match(page.headers['content-security-policy'],/default-src 'none'/); assert.ok(page.body.includes('치유 공유판 자동검증 사무소')); assert.ok(page.body.includes(`href="${route}/connection.json"`));
+      const file = await get(route+'/connection.json'); assert.equal(file.status,200); const invited = JSON.parse(file.body);
+      assert.equal(invited.pairingKey,pairingKey); assert.equal(invited.fingerprint,prepared.fingerprint); assert.equal(file.body.includes(ownerCode),false);
+      assert.equal((await get(route+'/connection.json')).status,404); assert.equal((await get(route)).status,404);
+      assert.equal((await get('/i/'+'A'.repeat(43))).status,404);
+      pass('Invite link serves the page and connection file once, owner-only, no bootstrap code');
+    }
 
     const [a,b] = await Promise.all([
       staff.rpc('createInquiry',{idempotencyKey:'staff-create',body:{displayName:'공유검증고객-A',phone:'010-2468-1357',source:'온라인',consultationNote:'직원이 입력한 상담'}}),

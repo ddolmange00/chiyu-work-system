@@ -10,6 +10,7 @@ const { hash, token, encrypt, decrypt, saveKey, loadKey, wrapKey, certificate } 
 const { createBackup, businessPath } = require('./backup.cjs');
 const { MarketingService } = require('./marketing.cjs');
 const { FailureLimiter } = require('./lockout.cjs');
+const invite = require('./invite.cjs');
 const VERSION = '0.8.0-office-preview.2';
 
 const READ = new Set('dashboard aiStatus inquiries cases caseDetail calendar documentSettings deadlines archive archiveAnalytics aiBriefing marketingOverview formTemplates consultationInsight caseWorkbookOptions salesAnalytics marketingAnalytics managementAnalytics archiveStats analysisSnapshot payments channelCosts marketingLimits marketingLimitHistory budgetPlan budgetPacing channelModel simulateAllocation marketingTracking placeWeekly channelResults limitAdvice analysisAssumptions'.split(' '));
@@ -17,7 +18,8 @@ const WRITE = new Set('createInquiry updateInquiry deleteInquiry setInquiryStatu
 // 운영자와 직원의 차이는 계정 관리(등록·승인·차단)뿐이다(2026-10-13). 업무 연산에는 운영자 전용이 없다.
 const OWNER_ONLY = new Set();
 // 운영자만 하는 일은 계정 관리(등록·승인·차단)뿐이다. 주민번호 같은 보호정보 열람·저장, 서류 작성, 설정, 마케팅은 직원도 한다.
-const ACCOUNT_ADMIN = new Set(['accessOverview', 'saveUser', 'removeUser', 'setDeviceStatus', 'removeDevice', 'office.approveDevice', 'office.revokeDevice']);
+// 직원 초대 링크 만들기·무효화도 계정 등록의 일부라 운영자만 한다.
+const ACCOUNT_ADMIN = new Set(['accessOverview', 'saveUser', 'removeUser', 'setDeviceStatus', 'removeDevice', 'office.approveDevice', 'office.revokeDevice', 'office.createInvite', 'office.revokeInvites']);
 const requiresOwner = operation => ACCOUNT_ADMIN.has(operation) || OWNER_ONLY.has(operation);
 const EXPORT = new Set(['exportData', 'exportCaseWorkbook', 'previewCaseWorkbook']);
 const TARGETS = {
@@ -36,6 +38,10 @@ function rotatePairingKey(auth, key) { const plain = token(); auth.setPairingKey
 function writePairingToConnectionFile(root, plain) {
   const file = path.join(root, 'handover', '사무소연결.chiyuoffice.json');
   try { const value = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); value.pairingKey = plain; fs.writeFileSync(file, JSON.stringify(value, null, 2)); return true; } catch { return false; }
+}
+/** 서버가 직원에게 알려 줄 자기 주소·지문. 설치 스크립트가 고쳐 쓴 handover 연결 파일이 기준이다. */
+function handoverConnection(root) {
+  try { return JSON.parse(fs.readFileSync(path.join(root, 'handover', '사무소연결.chiyuoffice.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { return {}; }
 }
 function validateJson(value, depth = 0) {
   if (depth > 30) fail('INVALID_INPUT', '요청의 중첩이 너무 깊습니다.');
@@ -86,6 +92,8 @@ async function start(root, options = {}) {
   auth.db.exec('CREATE TABLE IF NOT EXISTS record_versions(entity TEXT PRIMARY KEY,version INTEGER NOT NULL);');
   const revision = entity => auth.db.prepare('SELECT version FROM record_versions WHERE entity=?').get(entity)?.version || 0;
   const bump = entity => { auth.db.prepare('INSERT INTO record_versions(entity,version) VALUES(?,1) ON CONFLICT(entity) DO UPDATE SET version=version+1').run(entity); return revision(entity); };
+  // 서버 설치 폴더(runtime 의 상위). 초대 링크로 내줄 대표·직원용 설치 파일은 그 안의 client\ 에 둔다.
+  const installRoot = path.dirname(config.runtimeRoot);
   const certPem = await fsp.readFile(path.join(root, 'server-cert.pem'), 'utf8');
   const cert = new X509Certificate(certPem);
   const tlsKey = decrypt(key, JSON.parse(await fsp.readFile(path.join(root, 'server-tls.enc'), 'utf8')), 'chiyu-office-tls/v1');
@@ -131,6 +139,12 @@ async function start(root, options = {}) {
       if (!['blocked','revoked'].includes(payload.status)) fail('EXPLICIT_APPROVAL_REQUIRED', '사무소 연결 관리에서 승인 대기 기기를 선택해 주세요.');
       return { data: auth.revoke(identity, payload) };
     }
+    if (operation === 'office.createInvite') {
+      const created = auth.createInvite(identity, { hours: payload.hours ?? 72, maxUses: payload.maxUses ?? 3 });
+      const base = String(handoverConnection(root).serverUrl || '').replace(/\/+$/, '');
+      return { data: { url: `${base}/i/${created.token}`, expiresAt: created.expiresAt, maxUses: created.maxUses, hasInstaller: Boolean(invite.clientInstaller(installRoot)) } };
+    }
+    if (operation === 'office.revokeInvites') return { data: auth.revokeInvites(identity) };
     if (operation === 'saveUser') return { data: auth.saveUser(identity, payload) };
     if (operation === 'removeUser') return { data: auth.removeUser(identity, payload) };
     if (operation === 'localVaultStatus') { const status = vault.status(); return { data: { ...status, databasePath: '24시간 사무소 서버', publicArchivePath: '24시간 사무소 서버', lastBackupAt: auth.get('last_backup') } }; }
@@ -170,7 +184,7 @@ async function start(root, options = {}) {
     return result;
   }
   // 인증 실패가 쌓이면 그 IP를 잠깐 막는다(연결 비밀·등록 코드·기기 인증 추측 방지). 설명은 lockout.cjs.
-  const failures = new FailureLimiter(), COUNTED = new Set(['AUTH_REQUIRED', 'BOOTSTRAP_INVALID', 'PAIRING_KEY_INVALID']);
+  const failures = new FailureLimiter(), COUNTED = new Set(['AUTH_REQUIRED', 'BOOTSTRAP_INVALID', 'PAIRING_KEY_INVALID', 'INVITE_INVALID']);
   function noteFailure(ip, code) {
     const result = failures.note(ip);
     if (result.audit) { try { auth.event(null, 'auth.failed', null, `${ip} ${code} x${result.count}`); } catch { /* 기록 실패가 응답을 막지 않는다 */ } }
@@ -192,6 +206,8 @@ async function start(root, options = {}) {
     let parsed; try { parsed = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { fail('INVALID_JSON', '잘못된 요청입니다.'); }
     validateJson(parsed); return parsed;
   }
+  // 브라우저로 여는 초대 링크. 잘못된 링크도 같은 실패 잠금에 걸린다.
+  const serveInvite = invite.createInviteHandler({ auth, installRoot, pairingKey: () => readPairingKey(auth, key), connection: () => { const handover = handoverConnection(root); return { serverUrl: handover.serverUrl, fingerprint: handover.fingerprint || hash(cert.raw).toUpperCase() }; }, onFailure: (ip, code) => { if (COUNTED.has(code)) noteFailure(ip, code); } });
   const server = https.createServer({ key: tlsKey, cert: certPem, minVersion: 'TLSv1.2', maxHeaderSize: 8192 }, async (request, response) => {
     const requestId = randomUUID();
     const send = (status, value) => { if (response.writableEnded) return; response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Request-ID': requestId }); response.end(JSON.stringify(value)); };
@@ -199,8 +215,10 @@ async function start(root, options = {}) {
     try {
       if (failures.isLocked(ip)) fail('TOO_MANY_FAILURES', '잘못된 인증 시도가 많아 잠시 차단했습니다. 15분 뒤에 다시 시도하세요.', 429);
       // 접속 대역은 서버 PC의 Windows 방화벽 규칙이 막는다(설치 스크립트가 등록). 앱은 대역을 따로 검사하지 않는다.
-      if (request.headers.origin) fail('NATIVE_CLIENT_REQUIRED', '치유 설치 프로그램에서 접속해 주세요.', 403);
       const route = request.url;
+      const invited = request.method === 'GET' && typeof route === 'string' ? invite.INVITE_ROUTE.exec(route) : null;
+      if (invited) { throttle(ip, '/i'); await serveInvite(response, invited[1], invited[2] || '', ip); return; }
+      if (request.headers.origin) fail('NATIVE_CLIENT_REQUIRED', '치유 설치 프로그램에서 접속해 주세요.', 403);
       throttle(ip, route);
       if (route === '/health/ready' && request.method === 'GET') { send(200, { ok: true, service: 'chiyu-office', version: VERSION }); return; }
       if (request.method !== 'POST') fail('NOT_FOUND', '지원하지 않는 요청입니다.', 404);

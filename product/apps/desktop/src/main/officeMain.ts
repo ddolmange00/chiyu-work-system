@@ -51,7 +51,7 @@ app.whenReady().then(async () => {
     catch (error) { return { ok: false, error: (error as Error).message, code: (error as OfficeConnectionError).code }; }
   });
   ipcMain.handle('office:manage', async (_event, operation: string, payload = {}) => {
-    if (!['accessOverview','office.approveDevice','office.revokeDevice','office.serverStatus','office.backup','saveUser','removeUser'].includes(operation)) throw new Error('허용하지 않는 관리 작업입니다.');
+    if (!['accessOverview','office.approveDevice','office.revokeDevice','office.serverStatus','office.backup','office.createInvite','office.revokeInvites','saveUser','removeUser'].includes(operation)) throw new Error('허용하지 않는 관리 작업입니다.');
     return connection.request(operation, payload);
   });
   ipcMain.handle('office:refresh', () => { connection.resetReadVersions(); mainWindow?.reload(); });

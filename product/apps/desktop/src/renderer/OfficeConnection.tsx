@@ -31,6 +31,7 @@ export function OfficeRoot({ children }: { children: ReactNode }) {
   const [overview, setOverview] = useState<any>(null);
   const [server, setServer] = useState<any>(null);
   const [choices, setChoices] = useState<Record<string,string>>({});
+  const [invite, setInvite] = useState<{url:string;expiresAt:string;maxUses:number;hasInstaller:boolean}|null>(null);
   async function check() {
     const next = await api.status(); setStatus(next);
     if (next.status === 'active') setConnected(true);
@@ -89,6 +90,10 @@ export function OfficeRoot({ children }: { children: ReactNode }) {
       {message && <div className="office-message" role="status">{message}</div>}
       {server && <div className="office-server-summary"><div><small>마지막 서버 백업</small><strong>{server.lastBackupAt ? new Date(server.lastBackupAt).toLocaleString('ko-KR') : '아직 없음'}</strong></div><div><small>공공 아카이브</small><strong>{Number(server.archiveCount).toLocaleString()}건</strong></div><button disabled={busy} onClick={()=>void action('office.backup',{})}>지금 백업</button></div>}
       {server?.backupError && <div className="office-alert">백업 경고: {server.backupError}</div>}
+      <h3>직원 초대 링크</h3>
+      <p className="office-muted">링크를 받은 직원은 브라우저로 열어 설치 파일과 연결 파일을 받고, 등록을 요청합니다. 요청은 아래 «승인 대기»에서 승인해야 쓸 수 있습니다. 링크는 72시간·연결 파일 3번까지 쓸 수 있습니다. 사무실 네트워크(또는 VPN) 안에서만 열립니다.</p>
+      <div className="office-input-row"><button disabled={busy} onClick={async()=>{setBusy(true);setMessage('');try{const made=await api.manage('office.createInvite',{hours:72,maxUses:3});setInvite(made);try{await navigator.clipboard.writeText(made.url);setMessage('초대 링크를 만들고 복사했습니다. 메신저로 직원에게 보내세요.');}catch{setMessage('초대 링크를 만들었습니다. 아래 칸에서 복사하세요.');}}catch(error){setMessage((error as Error).message);}finally{setBusy(false);}}}>직원 초대 링크 만들기</button><button className="office-secondary" disabled={busy} onClick={()=>{if(window.confirm('지금까지 만든 초대 링크를 모두 쓸 수 없게 할까요? 이미 등록된 컴퓨터는 그대로입니다.'))void action('office.revokeInvites',{}).then(()=>setInvite(null));}}>초대 링크 모두 무효화</button></div>
+      {invite && <label>초대 링크<input aria-label="초대 링크" readOnly value={invite.url} onFocus={e=>e.currentTarget.select()}/><small>{new Date(invite.expiresAt).toLocaleString('ko-KR')}까지 · 연결 파일 {invite.maxUses}번{invite.hasInstaller?'':' · 이 서버에는 설치 파일이 없어 직원이 설치 파일을 따로 받아야 합니다'}</small></label>}
       <h3>승인 대기</h3>
       {!overview?.devices?.some((device:any)=>device.status==='pending') && <p className="office-muted">승인 대기 중인 기기가 없습니다.</p>}
       {overview?.devices?.filter((device:any)=>device.status==='pending').map((device:any)=><div className="office-device-row" key={device.deviceId}><div><b>{device.requestedName}</b><small>{device.name} · {device.lastIp}</small></div><select aria-label={`${device.name} 승인 권한`} value={choices[device.deviceId]||'staff'} onChange={e=>setChoices({...choices,[device.deviceId]:e.target.value})}><option value="staff">새 직원 계정</option>{overview.users.filter((user:any)=>user.active).map((user:any)=><option value={'user:'+user.userId} key={user.userId}>{user.displayName}의 추가 PC · {roleName(user.role)}</option>)}</select><button disabled={busy} onClick={()=>{const choice=choices[device.deviceId]||'staff'; if(choice.startsWith('user:')&&!window.confirm('선택한 기존 계정의 권한을 이 컴퓨터에 부여합니다. 실제 소유자를 확인했나요?'))return;void action('office.approveDevice',{deviceId:device.deviceId,displayName:device.requestedName,...(choice.startsWith('user:')?{userId:choice.slice(5)}:{role:choice})});}}>승인</button><button className="office-secondary" disabled={busy} onClick={()=>void action('office.revokeDevice',{deviceId:device.deviceId})}>거절</button></div>)}

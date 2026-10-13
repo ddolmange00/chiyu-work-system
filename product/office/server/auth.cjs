@@ -1,6 +1,6 @@
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, randomBytes } = require('node:crypto');
 const { hash, equalHash } = require('./crypto.cjs');
 
 class OfficeError extends Error {
@@ -23,7 +23,8 @@ class OfficeAuth {
       CREATE TABLE IF NOT EXISTS actors(id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN('owner','staff')),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,actor_id TEXT REFERENCES actors(id),name TEXT NOT NULL,requested_name TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN('pending','active','revoked')),token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen TEXT,ip TEXT);
       CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,actor_id TEXT,device_id TEXT,action TEXT NOT NULL,object_id TEXT,detail TEXT,previous_hash TEXT,entry_hash TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS rpc_replay(device_id TEXT NOT NULL,request_id TEXT NOT NULL,request_hash TEXT NOT NULL,response_enc TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(device_id,request_id));`);
+      CREATE TABLE IF NOT EXISTS rpc_replay(device_id TEXT NOT NULL,request_id TEXT NOT NULL,request_hash TEXT NOT NULL,response_enc TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(device_id,request_id));
+      CREATE TABLE IF NOT EXISTS invites(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,created_by TEXT,created_at TEXT NOT NULL,expires_at INTEGER NOT NULL,uses INTEGER NOT NULL DEFAULT 0,max_uses INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0);`);
     // 역할은 운영자와 직원 둘뿐이다(2026-10-13). 예전 미리보기판의 「검토자」는 직원으로 읽는다.
     this.db.exec("UPDATE actors SET role='staff' WHERE role='reviewer'");
   }
@@ -57,6 +58,46 @@ class OfficeAuth {
     const stored = this.get('pairing_hash');
     if (!stored) fail('PAIRING_KEY_NOT_SET', '서버에 연결 비밀이 아직 없습니다. 서버를 다시 시작하거나 운영자에게 새 연결 파일을 요청하세요.', 409);
     if (typeof candidate !== 'string' || candidate.length < 20 || candidate.length > 200 || !equalHash(hash(candidate), stored)) fail('PAIRING_KEY_INVALID', '연결 파일의 연결 비밀이 맞지 않습니다. 운영자에게 받은 최신 연결 파일을 불러오세요.', 403);
+  }
+  /**
+   * 직원 초대 링크. 운영자만 만든다. 링크를 연 사람은 설치 파일과 연결 파일을 받고,
+   * 그 연결 파일로 등록을 «요청»할 수 있을 뿐이다 — 쓰려면 여전히 운영자 승인이 필요하다.
+   * 링크는 기한(기본 72시간)과 횟수(기본 3번) 제한이 있고 언제든 모두 무효로 할 수 있다.
+   */
+  createInvite(identity, { hours = 72, maxUses = 3 } = {}) {
+    this.owner(identity);
+    const h = Number(hours), n = Number(maxUses);
+    if (!Number.isInteger(h) || h < 1 || h > 24 * 14) fail('INVALID_INPUT', '초대 링크 기한은 1시간~14일 사이로 정해 주세요.');
+    if (!Number.isInteger(n) || n < 1 || n > 50) fail('INVALID_INPUT', '초대 링크 사용 횟수는 1~50번 사이로 정해 주세요.');
+    const raw = randomBytes(32).toString('base64url'), id = randomUUID(), expiresAt = Date.now() + h * 3600000;
+    this.transaction(() => {
+      this.db.prepare('INSERT INTO invites(id,token_hash,created_by,created_at,expires_at,max_uses) VALUES(?,?,?,?,?,?)').run(id, hash(raw), identity.actorId ?? null, new Date().toISOString(), expiresAt, n);
+      this.event(identity, 'invite.created', id, `${h}h/${n}`);
+    });
+    return { inviteId: id, token: raw, expiresAt: new Date(expiresAt).toISOString(), maxUses: n };
+  }
+  checkInvite(raw) {
+    if (typeof raw !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(raw)) fail('INVITE_INVALID', '초대 링크가 맞지 않습니다.', 404);
+    const row = this.db.prepare('SELECT id,expires_at,uses,max_uses,revoked FROM invites WHERE token_hash=?').get(hash(raw));
+    if (!row || row.revoked || row.expires_at < Date.now() || row.uses >= row.max_uses) fail('INVITE_INVALID', '초대 링크가 없거나 기한·횟수가 다 되었습니다. 운영자에게 새 링크를 받으세요.', 404);
+    return { inviteId: row.id, expiresAt: new Date(row.expires_at).toISOString(), remaining: row.max_uses - row.uses };
+  }
+  /** 연결 파일을 내줄 때만 한 번 쓴 것으로 센다(페이지를 열어 보거나 설치 파일만 받는 것은 세지 않는다). */
+  consumeInvite(raw, ip = '') {
+    return this.transaction(() => {
+      const invite = this.checkInvite(raw);
+      this.db.prepare('UPDATE invites SET uses=uses+1 WHERE id=?').run(invite.inviteId);
+      this.event(null, 'invite.used', invite.inviteId, ip || null);
+      return { ...invite, remaining: invite.remaining - 1 };
+    });
+  }
+  revokeInvites(identity) {
+    this.owner(identity);
+    return this.transaction(() => {
+      const changed = this.db.prepare('UPDATE invites SET revoked=1 WHERE revoked=0').run().changes;
+      this.event(identity, 'invite.revoked_all', null, String(changed));
+      return { ok: true, revoked: Number(changed) };
+    });
   }
   /** 승인되지 않은 채 오래 쌓인 등록 요청은 지운다. 요청 목록이 스팸으로 채워지는 것을 막는다. */
   purgeStalePending(maxAgeMs = 3 * 86400000) {

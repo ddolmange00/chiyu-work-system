@@ -9,11 +9,13 @@ const { randomBytes } = require('node:crypto');
 const { OfficeAuth } = require('../server/auth.cjs');
 const { READ, WRITE, OWNER_ONLY, ACCOUNT_ADMIN, requiresOwner, ensurePairingKey, rotatePairingKey, readPairingKey, writePairingToConnectionFile } = require('../server/server.cjs');
 const { FailureLimiter } = require('../server/lockout.cjs');
+const invite = require('../server/invite.cjs');
 
 const rejects = (work, code) => assert.throws(work, error => error.code === code, `${code} 가 나와야 합니다`);
 const token = () => randomBytes(32).toString('base64url');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chiyu-auth-roles-'));
 const auth = new OfficeAuth(path.join(dir, 'control.sqlite3'));
+(async () => {
 try {
   auth.provision('bootstrap-code', '시험 사무소');
   const pairing = token();
@@ -60,6 +62,66 @@ try {
   auth.db.prepare("UPDATE devices SET created_at='2020-01-01T00:00:00.000Z' WHERE status='pending'").run();
   assert.equal(auth.purgeStalePending(), 5);
   assert.equal(auth.db.prepare("SELECT count(*) n FROM devices WHERE status='active'").get().n, 2);
+
+  // 직원 초대 링크: 운영자만 만들고, 기한·횟수가 지나거나 무효화하면 못 쓴다. 페이지 열기는 횟수를 쓰지 않는다.
+  {
+    rejects(() => auth.createInvite(staff), 'OWNER_REQUIRED');
+    rejects(() => auth.revokeInvites(staff), 'OWNER_REQUIRED');
+    rejects(() => auth.createInvite(owner, { hours: 0 }), 'INVALID_INPUT');
+    rejects(() => auth.createInvite(owner, { maxUses: 51 }), 'INVALID_INPUT');
+    const made = auth.createInvite(owner, { hours: 1, maxUses: 2 });
+    assert.match(made.token, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(auth.db.prepare('SELECT count(*) n FROM invites WHERE token_hash=?').get(made.token).n, 0, '토큰 원문은 저장하지 않는다');
+    assert.ok(invite.INVITE_ROUTE.test(`/i/${made.token}`) && invite.INVITE_ROUTE.test(`/i/${made.token}/connection.json`) && invite.INVITE_ROUTE.test(`/i/${made.token}/setup.exe`));
+    assert.equal(invite.INVITE_ROUTE.test(`/i/${made.token}/../x`), false);
+    assert.equal(auth.checkInvite(made.token).remaining, 2);
+    assert.equal(auth.checkInvite(made.token).remaining, 2);
+    assert.equal(auth.consumeInvite(made.token, '10.0.0.3').remaining, 1);
+    assert.equal(auth.consumeInvite(made.token).remaining, 0);
+    rejects(() => auth.checkInvite(made.token), 'INVITE_INVALID');
+    rejects(() => auth.consumeInvite(made.token), 'INVITE_INVALID');
+    rejects(() => auth.checkInvite(token()), 'INVITE_INVALID');
+    rejects(() => auth.checkInvite('../../etc'), 'INVITE_INVALID');
+    const late = auth.createInvite(owner);
+    auth.db.prepare('UPDATE invites SET expires_at=1 WHERE id=?').run(late.inviteId);
+    rejects(() => auth.checkInvite(late.token), 'INVITE_INVALID');
+    const fresh = auth.createInvite(owner);
+    assert.equal(auth.revokeInvites(owner).revoked >= 1, true);
+    rejects(() => auth.checkInvite(fresh.token), 'INVITE_INVALID');
+    // 페이지는 사무소 이름 등을 그대로 HTML 에 넣지 않는다. 연결 파일에는 등록 코드·복구 코드가 없다.
+    const html = invite.invitePage({ token: made.token, officeName: '<script>alert(1)</script>', fingerprint: 'ab'.repeat(32), expiresAt: new Date().toISOString(), remaining: 3, hasInstaller: true, installerName: '"x".exe' });
+    assert.equal(html.includes('<script>'), false); assert.ok(html.includes('&lt;script&gt;')); assert.ok(html.includes('ABAB ABAB'));
+    assert.ok(html.includes(`href="/i/${made.token}/connection.json"`) && html.includes(`href="/i/${made.token}/setup.exe"`));
+    assert.deepEqual(Object.keys(invite.inviteConnection({ serverUrl: 'https://a:1', fingerprint: 'F', pairingKey: 'k', bootstrap: 'x' })).sort(), ['fingerprint', 'format', 'pairingKey', 'serverUrl', 'version']);
+    assert.ok(invite.PAGE_HEADERS['Content-Security-Policy'].includes("default-src 'none'"));
+    const installRoot = path.join(dir, 'install'); fs.mkdirSync(path.join(installRoot, 'client'), { recursive: true });
+    assert.equal(invite.clientInstaller(installRoot), null);
+    fs.writeFileSync(path.join(installRoot, 'client', '치유_대표직원용_설치_0.8.0.exe'), 'MZ');
+    assert.equal(invite.clientInstaller(installRoot).size, 2);
+  }
+
+  // 초대 처리기를 실제 HTTP 로: 페이지 → 설치 파일 → 연결 파일(한 번) → 끝나면 404, 실패는 잠금에 알린다.
+  await (async () => {
+    const installRoot = path.join(dir, 'install');
+    const failuresSeen = [];
+    const handler = invite.createInviteHandler({ auth, installRoot, pairingKey: () => pairing, connection: () => ({ serverUrl: 'https://192.168.0.5:43120', fingerprint: 'C'.repeat(64) }), onFailure: (ip, code) => failuresSeen.push(code) });
+    const http = require('node:http');
+    const server = http.createServer((request, response) => { const hit = invite.INVITE_ROUTE.exec(request.url); if (!hit) { response.writeHead(404); response.end(); return; } void handler(response, hit[1], hit[2] || '', '10.0.0.4'); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const get = route => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port: server.address().port, path: route }, response => { const parts = []; response.on('data', part => parts.push(part)); response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(parts) })); }).on('error', reject));
+    try {
+      const made = auth.createInvite(owner, { hours: 1, maxUses: 1 }), route = `/i/${made.token}`;
+      const page = await get(route); assert.equal(page.status, 200); assert.match(page.headers['content-security-policy'], /default-src 'none'/); assert.ok(page.body.toString().includes('시험 사무소'));
+      const exe = await get(route + '/setup.exe'); assert.equal(exe.status, 200); assert.equal(exe.body.toString(), 'MZ'); assert.match(exe.headers['content-disposition'], /^attachment;/);
+      const file = await get(route + '/connection.json'); assert.equal(file.status, 200);
+      const connection = JSON.parse(file.body.toString()); assert.equal(connection.pairingKey, pairing); assert.equal(connection.serverUrl, 'https://192.168.0.5:43120'); assert.equal(connection.format, 'chiyu-office-connection');
+      auth.checkPairingKey(connection.pairingKey);   // 받은 연결 파일로 등록 요청을 할 수 있다(승인은 따로)
+      assert.equal((await get(route + '/connection.json')).status, 404);
+      assert.equal((await get(route)).status, 404);
+      assert.equal((await get(route + '/setup.exe')).status, 404);
+      assert.ok(failuresSeen.length >= 3 && failuresSeen.every(code => code === 'INVITE_INVALID'));
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  })();
 
   // 마지막 운영자 기기는 막을 수 없다.
   rejects(() => auth.revoke(owner, { deviceId: ownerDevice.deviceId }), 'LAST_OWNER_DEVICE');
@@ -113,12 +175,13 @@ try {
     'saveDocumentSettings', 'saveFormTemplate', 'saveMarketingLimits', 'office.backup', 'office.serverStatus', 'marketing.settings-save']) {
     assert.equal(requiresOwner(open), false, `${open} 은 직원도 할 수 있어야 합니다`);
   }
-  assert.deepEqual([...ACCOUNT_ADMIN].sort(), ['accessOverview', 'office.approveDevice', 'office.revokeDevice', 'removeDevice', 'removeUser', 'saveUser', 'setDeviceStatus']);
+  assert.deepEqual([...ACCOUNT_ADMIN].sort(), ['accessOverview', 'office.approveDevice', 'office.createInvite', 'office.revokeDevice', 'office.revokeInvites', 'removeDevice', 'removeUser', 'saveUser', 'setDeviceStatus']);
   for (const gone of ['ga4Config', 'ga4Report', 'saveGa4Config', 'clearGa4Config']) {
     assert.equal(READ.has(gone) || WRITE.has(gone), false, `${gone} 은 없어졌습니다`);
   }
-  console.log('PASS auth-roles: 운영자·직원 2역할, 계정 관리만 운영자 전용, 연결 비밀·실패 잠금·대기 한도·오래된 요청 정리, 검토자 정리, GA 연산 제거');
+  console.log('PASS auth-roles: 운영자·직원 2역할, 계정 관리만 운영자 전용, 연결 비밀·초대 링크·실패 잠금·대기 한도·오래된 요청 정리, 검토자 정리, GA 연산 제거');
 } finally {
   try { auth.close(); } catch { /* 이미 닫음 */ }
   fs.rmSync(dir, { recursive: true, force: true });
 }
+})().catch(error => { console.error(error); process.exitCode = 1; });
