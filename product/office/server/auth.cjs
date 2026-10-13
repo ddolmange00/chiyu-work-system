@@ -48,6 +48,24 @@ class OfficeAuth {
       this.event(null, recovery ? 'owner.recovery_code_issued' : 'server.initialized');
     });
   }
+  /** 연결 파일에 든 «연결 비밀». 이것을 아는 사람만 기기 등록을 요청할 수 있다(설치한 사람 = 연결 파일을 받은 사람). */
+  setPairingKey(plain, envelope) {
+    this.transaction(() => { this.set('pairing_hash', hash(plain)); this.set('pairing_enc', JSON.stringify(envelope)); this.event(null, 'pairing_key.set'); });
+  }
+  hasPairingKey() { return Boolean(this.get('pairing_hash')); }
+  checkPairingKey(candidate) {
+    const stored = this.get('pairing_hash');
+    if (!stored) fail('PAIRING_KEY_NOT_SET', '서버에 연결 비밀이 아직 없습니다. 서버를 다시 시작하거나 운영자에게 새 연결 파일을 요청하세요.', 409);
+    if (typeof candidate !== 'string' || candidate.length < 20 || candidate.length > 200 || !equalHash(hash(candidate), stored)) fail('PAIRING_KEY_INVALID', '연결 파일의 연결 비밀이 맞지 않습니다. 운영자에게 받은 최신 연결 파일을 불러오세요.', 403);
+  }
+  /** 승인되지 않은 채 오래 쌓인 등록 요청은 지운다. 요청 목록이 스팸으로 채워지는 것을 막는다. */
+  purgeStalePending(maxAgeMs = 3 * 86400000) {
+    const cutoff = new Date(Date.now() - maxAgeMs).toISOString();
+    const stale = this.db.prepare("SELECT id FROM devices WHERE status='pending' AND actor_id IS NULL AND created_at<?").all(cutoff);
+    if (!stale.length) return 0;
+    this.transaction(() => { for (const row of stale) { this.db.prepare('DELETE FROM devices WHERE id=?').run(row.id); } this.event(null, 'device.pair_expired', null, String(stale.length)); });
+    return stale.length;
+  }
   enroll(input, ip, bootstrap = false) {
     const credential = deviceToken(input.deviceToken);
     const name = text(input.deviceName, '컴퓨터 이름'), person = text(input.displayName, '사용자 이름');
@@ -61,8 +79,10 @@ class OfficeAuth {
         if (!this.get('bootstrap_actor')) this.db.prepare("INSERT INTO actors(id,name,role,created_at) VALUES(?,?,'owner',?)").run(actorId, person, new Date().toISOString());
         this.db.prepare("DELETE FROM meta WHERE key IN('bootstrap_hash','bootstrap_expires','bootstrap_actor')").run();
       } else {
+        this.checkPairingKey(input.pairingKey);
         if (!this.db.prepare("SELECT id FROM actors WHERE role='owner' AND active=1 LIMIT 1").get()) fail('OWNER_NOT_REGISTERED', '먼저 대표 PC에서 최초 운영자를 등록해 주세요.', 409);
         if (this.db.prepare("SELECT count(*) AS n FROM devices WHERE status='pending'").get().n >= 100) fail('PAIRING_QUEUE_FULL', '승인 대기 기기가 너무 많습니다. 운영자가 목록을 정리해 주세요.', 429);
+        if (ip && this.db.prepare("SELECT count(*) AS n FROM devices WHERE status='pending' AND ip=?").get(ip).n >= 5) fail('PAIRING_QUEUE_FULL', '이 컴퓨터에서 승인 대기 중인 요청이 너무 많습니다. 운영자가 처리한 뒤 다시 요청하세요.', 429);
       }
       const id = randomUUID(), status = bootstrap ? 'active' : 'pending';
       this.db.prepare('INSERT INTO devices(id,actor_id,name,requested_name,status,token_hash,created_at,last_seen,ip) VALUES(?,?,?,?,?,?,?,?,?)').run(id, actorId, name, person, status, hash(credential), new Date().toISOString(), new Date().toISOString(), ip);

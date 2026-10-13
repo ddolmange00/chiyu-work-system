@@ -42,7 +42,9 @@ app.whenReady().then(async () => {
     const source = await readFile(chosen.filePaths[0], 'utf8'); if (source.length > 16384) throw new Error('연결 파일이 너무 큽니다.');
     const value = JSON.parse(source.replace(/^\uFEFF/, ''));
     if (value.format !== 'chiyu-office-connection' || value.version !== 1) throw new Error('치유 사무소 연결 파일이 아닙니다.');
-    return { serverUrl: serverAddress(value.serverUrl).origin, fingerprint: fingerprint(value.fingerprint) };
+    // 연결 비밀(pairingKey)은 이 파일을 받은 사람만 등록을 요청할 수 있게 하는 값이다. 화면에는 보이지 않게 넘긴다.
+    const pairingKey = typeof value.pairingKey === 'string' && /^[A-Za-z0-9_-]{20,200}$/.test(value.pairingKey) ? value.pairingKey : undefined;
+    return { serverUrl: serverAddress(value.serverUrl).origin, fingerprint: fingerprint(value.fingerprint), ...(pairingKey ? { pairingKey } : {}) };
   });
   ipcMain.handle('office:enroll', async (_event, input) => {
     try { const result = await connection.enroll(input); profileError = null; return { ok: true, ...result }; }
@@ -60,7 +62,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('app:info', async () => {
     const state = await connection.status();
     let vault: unknown; if (state.status === 'active') { try { vault = await connection.request('localVaultStatus'); } catch { /* explicit vaultError below */ } }
-    return { version: app.getVersion(), environment: 'office-preview', storageMode: 'office-server', operatorKey: { kid: 'office-server', ready: state.role === 'owner', createdAt: '' }, ...(vault ? { vault } : { vaultError: state.error || '사무소 서버 연결을 확인해 주세요.' }) };
+    return { version: app.getVersion(), environment: 'office-preview', storageMode: 'office-server', operatorKey: { kid: 'office-server', ready: state.status === 'active', createdAt: '' }, ...(vault ? { vault } : { vaultError: state.error || '사무소 서버 연결을 확인해 주세요.' }) };
   });
   ipcMain.handle('local-vault:status', () => connection.request('localVaultStatus'));
   ipcMain.handle('local-vault:retry', () => connection.request('localVaultStatus'));

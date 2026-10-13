@@ -9,18 +9,34 @@ const { OfficeAuth, OfficeError, fail } = require('./auth.cjs');
 const { hash, token, encrypt, decrypt, saveKey, loadKey, wrapKey, certificate } = require('./crypto.cjs');
 const { createBackup, businessPath } = require('./backup.cjs');
 const { MarketingService } = require('./marketing.cjs');
+const { FailureLimiter } = require('./lockout.cjs');
 const VERSION = '0.8.0-office-preview.2';
 
 const READ = new Set('dashboard aiStatus inquiries cases caseDetail calendar documentSettings deadlines archive archiveAnalytics aiBriefing marketingOverview formTemplates consultationInsight caseWorkbookOptions salesAnalytics marketingAnalytics managementAnalytics archiveStats analysisSnapshot payments channelCosts marketingLimits marketingLimitHistory budgetPlan budgetPacing channelModel simulateAllocation marketingTracking placeWeekly channelResults limitAdvice analysisAssumptions'.split(' '));
 const WRITE = new Set('createInquiry updateInquiry deleteInquiry setInquiryStatus convertInquiry updateCase deleteCase saveFormSubmission createCalendarEvent cancelCalendarEvent updateCalendarEvent saveDocumentSettings createArchiveCard reviewArchiveItem saveFormTemplate resetFormTemplate importCaseWorkbook savePayment deletePayment saveChannelCost saveMarketingLimits saveMarketingTracking savePlaceWeekly deletePlaceWeekly saveChannelResult deleteChannelResult saveLimitAdvice decideLimitAdvice saveAnalysisAssumptions saveVaultRecord'.split(' '));
 // 운영자와 직원의 차이는 계정 관리(등록·승인·차단)뿐이다(2026-10-13). 업무 연산에는 운영자 전용이 없다.
 const OWNER_ONLY = new Set();
+// 운영자만 하는 일은 계정 관리(등록·승인·차단)뿐이다. 주민번호 같은 보호정보 열람·저장, 서류 작성, 설정, 마케팅은 직원도 한다.
+const ACCOUNT_ADMIN = new Set(['accessOverview', 'saveUser', 'removeUser', 'setDeviceStatus', 'removeDevice', 'office.approveDevice', 'office.revokeDevice']);
+const requiresOwner = operation => ACCOUNT_ADMIN.has(operation) || OWNER_ONLY.has(operation);
 const EXPORT = new Set(['exportData', 'exportCaseWorkbook', 'previewCaseWorkbook']);
 const TARGETS = {
   updateInquiry: ['inquiry', 'id'], deleteInquiry: ['inquiry', 'id'], setInquiryStatus: ['inquiry', 'id'], convertInquiry: ['inquiry', 'id'],
   updateCase: ['case', 'id'], deleteCase: ['case', 'id'], saveFormSubmission: ['case', 'id'], savePayment: ['case', 'caseId'],
   updateCalendarEvent: ['calendar', 'id'], cancelCalendarEvent: ['calendar', 'id']
 };
+const PAIRING_AAD = 'office-pairing/v1';
+function readPairingKey(auth, key) { const raw = auth.get('pairing_enc'); return raw ? decrypt(key, JSON.parse(raw), PAIRING_AAD) : null; }
+/** 연결 비밀이 없으면(예전 미리보기 서버) 만들어 둔다. 새로 만들었으면 평문을 돌려 연결 파일에 넣게 한다. */
+function ensurePairingKey(auth, key) {
+  if (auth.hasPairingKey() && readPairingKey(auth, key)) return { created: false };
+  const plain = token(); auth.setPairingKey(plain, encrypt(key, plain, PAIRING_AAD)); return { created: true, plain };
+}
+function rotatePairingKey(auth, key) { const plain = token(); auth.setPairingKey(plain, encrypt(key, plain, PAIRING_AAD)); return plain; }
+function writePairingToConnectionFile(root, plain) {
+  const file = path.join(root, 'handover', '사무소연결.chiyuoffice.json');
+  try { const value = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); value.pairingKey = plain; fs.writeFileSync(file, JSON.stringify(value, null, 2)); return true; } catch { return false; }
+}
 function validateJson(value, depth = 0) {
   if (depth > 30) fail('INVALID_INPUT', '요청의 중첩이 너무 깊습니다.');
   if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) {
@@ -37,7 +53,7 @@ async function initialize(root, options) {
   root = path.resolve(root); await fsp.mkdir(root, { recursive: true });
   if (fs.existsSync(path.join(root, 'master-key.dpapi')) || fs.existsSync(path.join(root, 'office-control.sqlite3'))) throw new Error('SERVER_ALREADY_EXISTS_NO_DATA_WAS_CHANGED');
   if (!fs.existsSync(options.publicArchive)) throw new Error('PUBLIC_ARCHIVE_MISSING');
-  const key = randomBytes(32), cert = certificate(), bootstrap = token(), recovery = token();
+  const key = randomBytes(32), cert = certificate(), bootstrap = token(), recovery = token(), pairing = token();
   try {
     saveKey(path.join(root, 'master-key.dpapi'), key);
     await fsp.writeFile(path.join(root, 'server-cert.pem'), cert.cert, { flag: 'wx' });
@@ -46,8 +62,8 @@ async function initialize(root, options) {
     const config = { version: 1, port: options.port ?? 43120, host: options.host ?? '0.0.0.0', runtimeRoot: path.resolve(options.runtimeRoot), publicArchive: path.resolve(options.publicArchive), secondaryBackup: '', marketingEnabled: true };
     await fsp.writeFile(path.join(root, 'server-config.json'), JSON.stringify(config, null, 2), { flag: 'wx' });
     const auth = new OfficeAuth(path.join(root, 'office-control.sqlite3'));
-    try { auth.provision(bootstrap, options.officeName || '치유 노무사사무소'); auth.set('key_canary', JSON.stringify(encrypt(key, 'chiyu-office', 'key-canary'))); } finally { auth.close(); }
-    const connection = { format: 'chiyu-office-connection', version: 1, serverUrl: `https://${options.address || 'localhost'}:${config.port}`, fingerprint: cert.fingerprint };
+    try { auth.provision(bootstrap, options.officeName || '치유 노무사사무소'); auth.set('key_canary', JSON.stringify(encrypt(key, 'chiyu-office', 'key-canary'))); auth.setPairingKey(pairing, encrypt(key, pairing, PAIRING_AAD)); } finally { auth.close(); }
+    const connection = { format: 'chiyu-office-connection', version: 1, serverUrl: `https://${options.address || 'localhost'}:${config.port}`, fingerprint: cert.fingerprint, pairingKey: pairing };
     await fsp.mkdir(path.join(root, 'handover'), { recursive: true });
     await fsp.writeFile(path.join(root, 'handover', '사무소연결.chiyuoffice.json'), JSON.stringify(connection, null, 2));
     await fsp.writeFile(path.join(root, 'handover', '대표최초등록.txt'), `대표 PC에서만 사용하세요. 직원에게 전달하지 마세요.\r\n최초 운영자 등록 코드: ${bootstrap}\r\n유효기간: 발급 후 7일, 등록 성공 시 즉시 폐기됩니다.\r\n서버 PC의 Windows 계정은 치유 운영자 계정이 아닙니다.\r\n`, 'utf8');
@@ -59,6 +75,7 @@ async function start(root, options = {}) {
   root = path.resolve(root); const config = parseConfig(root), key = loadKey(path.join(root, 'master-key.dpapi'));
   const auth = new OfficeAuth(path.join(root, 'office-control.sqlite3'));
   if (decrypt(key, JSON.parse(auth.get('key_canary')), 'key-canary') !== 'chiyu-office') throw new Error('MASTER_KEY_MISMATCH');
+  { const ensured = ensurePairingKey(auth, key); if (ensured.created) writePairingToConnectionFile(root, ensured.plain); }
   process.env.CHIIYU_OFFICE_SERVER = '1'; process.env.CHIIYU_APP_VERSION = VERSION;
   // 예전 미리보기판이 저장한 GA 서비스 계정 키(개인키)는 더 쓰지 않으므로 서버 시작 때 지운다.
   await fsp.rm(path.join(root, 'ga4.enc'), { force: true });
@@ -94,8 +111,7 @@ async function start(root, options = {}) {
     if (typeof operation !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload) || !/^[a-f0-9-]{36}$/i.test(requestId || '')) fail('INVALID_REQUEST', '요청 형식을 확인해 주세요.');
     const who = { actorId: identity.actorId, deviceId: identity.deviceId };
     if(operation.startsWith('marketing.')) return {data:await marketing.dispatch(identity,input)};
-    const ownerOps = new Set(['accessOverview','saveUser','removeUser','setDeviceStatus','removeDevice','office.approveDevice','office.revokeDevice']);
-    if (ownerOps.has(operation) || OWNER_ONLY.has(operation)) auth.owner(identity);
+    if (requiresOwner(operation)) auth.owner(identity);
     if (operation === 'office.noteGet' || operation === 'office.noteSave') {
       auth.db.exec('CREATE TABLE IF NOT EXISTS private_notes(actor_id TEXT PRIMARY KEY,version INTEGER NOT NULL,text_enc TEXT NOT NULL);');
       const previous = auth.db.prepare('SELECT version,text_enc FROM private_notes WHERE actor_id=?').get(identity.actorId);
@@ -153,6 +169,12 @@ async function start(root, options = {}) {
     }
     return result;
   }
+  // 인증 실패가 쌓이면 그 IP를 잠깐 막는다(연결 비밀·등록 코드·기기 인증 추측 방지). 설명은 lockout.cjs.
+  const failures = new FailureLimiter(), COUNTED = new Set(['AUTH_REQUIRED', 'BOOTSTRAP_INVALID', 'PAIRING_KEY_INVALID']);
+  function noteFailure(ip, code) {
+    const result = failures.note(ip);
+    if (result.audit) { try { auth.event(null, 'auth.failed', null, `${ip} ${code} x${result.count}`); } catch { /* 기록 실패가 응답을 막지 않는다 */ } }
+  }
   const buckets = new Map();
   function throttle(ip, pathName) {
     if (buckets.size > 2000) buckets.clear();
@@ -173,8 +195,9 @@ async function start(root, options = {}) {
   const server = https.createServer({ key: tlsKey, cert: certPem, minVersion: 'TLSv1.2', maxHeaderSize: 8192 }, async (request, response) => {
     const requestId = randomUUID();
     const send = (status, value) => { if (response.writableEnded) return; response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Request-ID': requestId }); response.end(JSON.stringify(value)); };
+    const ip = request.socket.remoteAddress || '';
     try {
-      const ip = request.socket.remoteAddress || '';
+      if (failures.isLocked(ip)) fail('TOO_MANY_FAILURES', '잘못된 인증 시도가 많아 잠시 차단했습니다. 15분 뒤에 다시 시도하세요.', 429);
       // 접속 대역은 서버 PC의 Windows 방화벽 규칙이 막는다(설치 스크립트가 등록). 앱은 대역을 따로 검사하지 않는다.
       if (request.headers.origin) fail('NATIVE_CLIENT_REQUIRED', '치유 설치 프로그램에서 접속해 주세요.', 403);
       const route = request.url;
@@ -197,6 +220,7 @@ async function start(root, options = {}) {
       send(200, { ok: true, ...result });
     } catch (error) {
       const known = error instanceof OfficeError || typeof error.code === 'string';
+      if (COUNTED.has(error.code)) noteFailure(ip, error.code);
       send(error.status || (known ? 400 : 500), { ok: false, error: { code: known ? error.code : 'INTERNAL_ERROR', message: known ? error.message : '서버 처리 중 오류가 발생했습니다. 운영자에게 요청 번호를 전달해 주세요.', requestId } });
       if (!known) process.stderr.write(`SERVER_ERROR ${requestId} ${error.name || 'Error'}\n`);
     }
@@ -205,6 +229,7 @@ async function start(root, options = {}) {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(config.port, config.host, resolve); });
   if(options.autoMarketing!==false && process.env.CHIIYU_OFFICE_AUTORUN!=='0') marketing.start();
   const timer = setInterval(() => {
+    try { auth.purgeStalePending(); } catch { /* 다음 주기에 다시 */ }
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(part => [part.type, part.value]));
     const today = `${parts.year}-${parts.month}-${parts.day}`;
     if (`${parts.hour}:${parts.minute}` >= '03:30' && auth.get('backup_attempt_day') !== today) {
@@ -219,4 +244,4 @@ async function start(root, options = {}) {
   }
   return { server, close, root, port: server.address().port, fingerprint: hash(cert.raw).toUpperCase(), serial, auth, vault, marketing };
 }
-module.exports = { VERSION, initialize, start, READ, WRITE, OWNER_ONLY, TARGETS };
+module.exports = { VERSION, initialize, start, ensurePairingKey, rotatePairingKey, writePairingToConnectionFile, readPairingKey, READ, WRITE, OWNER_ONLY, ACCOUNT_ADMIN, requiresOwner, TARGETS };

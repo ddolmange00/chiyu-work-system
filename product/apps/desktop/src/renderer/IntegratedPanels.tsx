@@ -309,7 +309,7 @@ function CaseEditPanel({data,onCancel,onSaved}:{data:any;onCancel:()=>void;onSav
 
 // 재해자 보호정보(주민번호·주소)와 대리인 정보는 둘 다 A층 봉인 자료다. 화면에 띄우는 순간
 
-// 평문이 되므로 운영자 계정에서만 연다. 만드는 것은 파일이 아니라 「복사해 옮겨 적을 글」이다.
+// 평문이 되므로 열람은 서버 감사 기록에 남는다(운영자·직원 모두 연다). 만드는 것은 파일이 아니라 「복사해 옮겨 적을 글」이다.
 
 const EMPTY_AGENT:AgentInput={name:'',phone:'',rrn:'',address:'',officeName:'',officePhone:'',officeFax:''};
 

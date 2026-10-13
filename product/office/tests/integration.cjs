@@ -27,19 +27,23 @@ function makeClient(trust) {
       for(const [key,value] of Object.entries(result.versions || {})) if(result.committed || this.versions[key] === undefined) this.versions[key] = value;
       return result.data;
     },
-    async enroll(name, code) { const result = await officeHttp(this.trust, code ? '/v1/bootstrap' : '/v1/pair', {deviceToken:this.deviceToken,deviceName:name+'-PC',displayName:name,...(code?{code}:{})}); return result.data; },
+    async enroll(name, code) { const result = await officeHttp(this.trust, code ? '/v1/bootstrap' : '/v1/pair', {deviceToken:this.deviceToken,deviceName:name+'-PC',displayName:name,...(code?{code}:{pairingKey})}); return result.data; },
     async refresh(operation, payload = {}) { this.versions = {}; return this.rpc(operation,payload); }
   };
 }
+let pairingKey = '';
 (async () => {
   try {
     const prepared = await initialize(dataRoot, { runtimeRoot: path.join(stage,'runtime'), publicArchive: path.join(product,'.runtime/local/public-archive.sqlite3'), port:0,host:'127.0.0.1',officeName:'치유 공유판 자동검증 사무소' });
     const ownerCode = fs.readFileSync(path.join(dataRoot,'handover/대표최초등록.txt'),'utf8').match(/등록 코드: ([A-Za-z0-9_-]+)/)[1];
     const recoveryCode = fs.readFileSync(path.join(dataRoot,'handover/복구코드_별도보관.txt'),'utf8').match(/복구 코드: ([A-Za-z0-9_-]+)/)[1];
+    pairingKey = JSON.parse(fs.readFileSync(path.join(dataRoot,'handover/사무소연결.chiyuoffice.json'),'utf8')).pairingKey;
     service = await start(dataRoot);
     let url = `https://127.0.0.1:${service.port}`;
     await rejects(()=>establishTrust(url,'0'.repeat(64)),'CERTIFICATE_MISMATCH'); pass('TLS fingerprint mismatch rejected before enrollment');
     const trust = await establishTrust(url,prepared.fingerprint);
+    const rogue = () => ({deviceToken:randomBytes(32).toString('base64url'),deviceName:'낯선-PC',displayName:'낯선사람'});
+    await rejects(()=>officeHttp(trust,'/v1/pair',rogue()),'PAIRING_KEY_INVALID'); await rejects(()=>officeHttp(trust,'/v1/pair',{...rogue(),pairingKey:'x'.repeat(43)}),'PAIRING_KEY_INVALID'); pass('Pairing request without the connection-file secret is refused');
     const owner = makeClient(trust), staff = makeClient(trust), staff2 = makeClient(trust);
     await rejects(()=>officeHttp(trust,'/v1/rpc',{operation:'dashboard',payload:{},requestId:randomUUID()}),'AUTH_REQUIRED'); pass('Anonymous business API denied');
     await owner.enroll('검증대표',ownerCode); const ownerSession = await owner.rpc('session'); assert.equal(ownerSession.actor.role,'owner');

@@ -5,7 +5,7 @@ type State = { status: string; role?: string; displayName?: string; serverUrl?: 
 type Bridge = {
   defaults(): Promise<{deviceName:string;profile?:{serverUrl:string;fingerprint:string;displayName:string}|null;version:string}>;
   status(): Promise<State>;
-  importConnection(): Promise<{serverUrl:string;fingerprint:string}|null>;
+  importConnection(): Promise<{serverUrl:string;fingerprint:string;pairingKey?:string}|null>;
   enroll(input:Record<string,unknown>): Promise<{ok:boolean;error?:string}>;
   manage(operation:string,payload?:Record<string,unknown>): Promise<any>;
   refresh(): Promise<void>;
@@ -20,6 +20,7 @@ export function OfficeRoot({ children }: { children: ReactNode }) {
   const [connected, setConnected] = useState(false);
   const [serverUrl, setServerUrl] = useState('https://');
   const [fingerprint, setFingerprint] = useState('');
+  const [pairingKey, setPairingKey] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [firstOwner, setFirstOwner] = useState(false);
@@ -44,7 +45,7 @@ export function OfficeRoot({ children }: { children: ReactNode }) {
   }, []);
   async function enroll(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setMessage('');
-    try { const result = await api.enroll({serverUrl,fingerprint,displayName,deviceName,...(firstOwner ? {code} : {})}); if (!result.ok) throw new Error(result.error); setCode(''); await check(); }
+    try { const result = await api.enroll({serverUrl,fingerprint,displayName,deviceName,...(firstOwner ? {code} : {pairingKey})}); if (!result.ok) throw new Error(result.error); setCode(''); setPairingKey(''); await check(); }
     catch(error) { setMessage((error as Error).message); } finally { setBusy(false); }
   }
   async function loadManagement() {
@@ -64,10 +65,11 @@ export function OfficeRoot({ children }: { children: ReactNode }) {
       {revoked && <div className="office-alert">이 기기의 접속 권한이 해제되었습니다. 대표에게 재등록 승인을 요청하세요. 서버 자료는 이 PC에 저장하지 않습니다.</div>}
       {status.status === 'profile_error' && <div className="office-alert">기기 인증정보를 읽지 못했습니다. 기존 연결 초기화 후 다시 등록하세요.</div>}
       <form onSubmit={enroll}>
-        <button type="button" className="office-secondary" onClick={async () => { try { const file = await api.importConnection(); if(file){setServerUrl(file.serverUrl);setFingerprint(file.fingerprint);setMessage('연결 정보를 불러왔습니다.');} } catch(error){setMessage((error as Error).message);} }}>사무소 연결 파일 불러오기</button>
+        <button type="button" className="office-secondary" onClick={async () => { try { const file = await api.importConnection(); if(file){setServerUrl(file.serverUrl);setFingerprint(file.fingerprint);setPairingKey(file.pairingKey||'');setMessage(file.pairingKey?'연결 정보를 불러왔습니다.':'연결 파일에 연결 비밀이 없습니다. 운영자에게 최신 연결 파일을 받으세요(직원 등록 요청에 필요합니다).');} } catch(error){setMessage((error as Error).message);} }}>사무소 연결 파일 불러오기</button>
         <label>서버 주소<input aria-label="서버 주소" value={serverUrl} onChange={e=>setServerUrl(e.target.value)} placeholder="https://192.168.0.50:43120" required/></label>
         <label>서버 인증서 지문<input aria-label="서버 인증서 지문" className="office-fingerprint" value={fingerprint} onChange={e=>setFingerprint(e.target.value)} placeholder="서버 설치 때 발급한 64자리 지문" required/></label>
         <div className="office-input-row"><label>사용자 이름<input aria-label="사용자 이름" value={displayName} onChange={e=>setDisplayName(e.target.value)} maxLength={80} required/></label><label>컴퓨터 이름<input aria-label="컴퓨터 이름" value={deviceName} onChange={e=>setDeviceName(e.target.value)} maxLength={80} required/></label></div>
+        {!firstOwner && <label>연결 비밀<input aria-label="연결 비밀" type="password" value={pairingKey} onChange={e=>setPairingKey(e.target.value)} autoComplete="off" required/><small>연결 파일을 불러오면 자동으로 채워집니다. 이 값을 아는 사람만 등록을 요청할 수 있으니 연결 파일을 사무소 밖에 올리지 마세요.</small></label>}
         <label className="office-checkbox"><input type="checkbox" checked={firstOwner} onChange={e=>setFirstOwner(e.target.checked)}/> 대표 PC의 최초 운영자 등록</label>
         {firstOwner && <label>일회용 운영자 등록 코드<input aria-label="운영자 등록 코드" type="password" value={code} onChange={e=>setCode(e.target.value)} autoComplete="off" required/><small>서버 설치 폴더의 ‘대표최초등록.txt’. 직원에게 전달하지 마세요.</small></label>}
         <button type="submit" disabled={busy || revoked || status.status === 'profile_error'}>{busy ? '서버 확인 중…' : firstOwner ? '운영자로 등록' : '직원 기기 등록 요청'}</button>

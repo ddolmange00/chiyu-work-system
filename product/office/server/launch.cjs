@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { X509Certificate } = require('node:crypto');
-const { initialize, start, VERSION } = require('./server.cjs');
+const { initialize, start, VERSION, readPairingKey, rotatePairingKey, writePairingToConnectionFile } = require('./server.cjs');
 const { OfficeAuth } = require('./auth.cjs');
 const { token, hash, loadKey } = require('./crypto.cjs');
 const { createBackup, restoreBackup } = require('./backup.cjs');
@@ -57,7 +57,18 @@ async function acquireLock() {
     try { recoveryNotice(auth,token(),auth.get('office_name')||opt.officeName); } finally { auth.close(); }
     const cert=new X509Certificate(fs.readFileSync(path.join(root,'server-cert.pem')));
     fs.writeFileSync(path.join(root,'handover','사무소연결.chiyuoffice.json'),JSON.stringify({format:'chiyu-office-connection',version:1,serverUrl:`https://${opt.address}:${opt.port}`,fingerprint:hash(cert.raw).toUpperCase()},null,2));
+    { // 복구한 서버의 연결 파일에도 연결 비밀을 넣는다(예전 백업에 없으면 새로 만든다)
+      const restoredKey=loadKey(path.join(root,'master-key.dpapi')),pairAuth=new OfficeAuth(path.join(root,'office-control.sqlite3'));
+      try { writePairingToConnectionFile(root,readPairingKey(pairAuth,restoredKey)||rotatePairingKey(pairAuth,restoredKey)); } finally { pairAuth.close(); restoredKey.fill(0); }
+    }
     console.log(JSON.stringify(result,null,2)); return;
+  }
+  if(command==='rotate-pairing') {
+    // 연결 파일이 새어 나갔을 때: 새 연결 비밀을 만든다. 이미 승인된 PC는 그대로 쓰고, 옛 연결 파일로는 새 등록 요청을 못 한다.
+    if(fs.existsSync(path.join(root,'server.lock'))) throw new Error('실행 중인 서버에서는 쓸 수 없습니다. 서버를 멈춘 뒤 다시 실행하세요.');
+    const key=loadKey(path.join(root,'master-key.dpapi')),auth=new OfficeAuth(path.join(root,'office-control.sqlite3'));
+    try { const plain=rotatePairingKey(auth,key); console.log(writePairingToConnectionFile(root,plain)?'새 연결 비밀을 handover\\사무소연결.chiyuoffice.json 에 저장했습니다. 이 파일을 새로 받은 PC만 등록 요청을 할 수 있습니다.':'handover 의 연결 파일을 찾지 못했습니다. 비밀은 바뀌었으니 연결 파일을 다시 만드세요.'); } finally { auth.close(); key.fill(0); }
+    return;
   }
   if(command==='backup') {
     if(fs.existsSync(path.join(root,'server.lock'))) throw new Error('실행 중인 서버는 대표 앱의 지금 백업을 사용하세요.');
@@ -70,7 +81,7 @@ async function acquireLock() {
     const key=loadKey(path.join(root,'master-key.dpapi'));key.fill(0);
     console.log(JSON.stringify({version:VERSION,dataRoot:root,port:config.port,publicArchiveExists:fs.existsSync(config.publicArchive),runtimeExists:fs.existsSync(path.join(config.runtimeRoot,'localVault.js')),marketingWorkerExists:fs.existsSync(path.join(config.runtimeRoot,'../marketing/engine/office_host.py')),marketingPythonExists:fs.existsSync(path.join(config.runtimeRoot,'../marketing/runtime/python.exe')),certificateExpiresAt:cert.validTo,fingerprint:hash(cert.raw).toUpperCase(),keyAccessible:true},null,2));return;
   }
-  if(command!=='start')throw new Error('지원 명령: init, start, doctor, backup, restore, recover-owner');
+  if(command!=='start')throw new Error('지원 명령: init, start, doctor, backup, restore, recover-owner, rotate-pairing');
   fs.mkdirSync(path.join(root,'logs'),{recursive:true});
   const logfile=path.join(root,'logs','server.log');
   if(fs.existsSync(logfile)&&fs.statSync(logfile).size>10*1024*1024) { try {fs.renameSync(logfile,logfile+'.previous');}catch{} }

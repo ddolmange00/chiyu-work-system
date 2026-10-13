@@ -11,12 +11,14 @@ const root=path.join(office,'.test','marketing-'+randomUUID()),data=path.join(ro
 const passed=[];let service;
 const pass=name=>{passed.push(name);console.log('PASS '+name);};
 const denied=(fn,code)=>assert.rejects(fn,e=>e.code===code);
-function client(trust){return {trust,token:randomBytes(32).toString('base64url'),async enroll(name,code){return (await officeHttp(this.trust,code?'/v1/bootstrap':'/v1/pair',{displayName:name,deviceName:name+'-PC',deviceToken:this.token,...(code?{code}:{})})).data;},async rpc(operation,payload={},id=randomUUID()){return (await officeHttp(this.trust,'/v1/rpc',{operation,payload,requestId:id},this.token)).data;}};}
+let pairingKey='';
+function client(trust){return {trust,token:randomBytes(32).toString('base64url'),async enroll(name,code){return (await officeHttp(this.trust,code?'/v1/bootstrap':'/v1/pair',{displayName:name,deviceName:name+'-PC',deviceToken:this.token,...(code?{code}:{pairingKey})})).data;},async rpc(operation,payload={},id=randomUUID()){return (await officeHttp(this.trust,'/v1/rpc',{operation,payload,requestId:id},this.token)).data;}};}
 (async()=>{
  try{
   const init=await initialize(data,{runtimeRoot:path.join(stage,'runtime'),publicArchive:path.join(product,'.runtime/local/public-archive.sqlite3'),host:'127.0.0.1',port:0});
   const code=fs.readFileSync(path.join(data,'handover/대표최초등록.txt'),'utf8').match(/등록 코드: ([A-Za-z0-9_-]+)/)[1];
   const recovery=fs.readFileSync(path.join(data,'handover/복구코드_별도보관.txt'),'utf8').match(/복구 코드: ([A-Za-z0-9_-]+)/)[1];
+  pairingKey=JSON.parse(fs.readFileSync(path.join(data,'handover/사무소연결.chiyuoffice.json'),'utf8')).pairingKey;
   service=await start(data,{autoMarketing:false,marketingOffline:true});
   const trust=await establishTrust(`https://127.0.0.1:${service.port}`,init.fingerprint);
   const owner=client(trust),staff=client(trust);

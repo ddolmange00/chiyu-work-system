@@ -47,7 +47,7 @@ foreach ($cidr in $OfficeSubnets) {
   $parsedIp = $null
   if (-not [Net.IPAddress]::TryParse($network,[ref]$parsedIp) -or [int]$bits -lt 8 -or [int]$bits -gt 32) { throw "너무 넓거나 유효하지 않은 접속 대역입니다: $cidr" }
 }
-foreach ($relative in @('node.exe','server\launch.cjs','server\server.cjs','runtime\localVault.js','runtime\officeRequestContext.js','archive\public-archive.sqlite3','node_modules\@chiyu\archive-query\dist\index.js','node_modules\xlsx\xlsx.js','server\marketing.cjs','server\marketingBackup.cjs','marketing\engine\office_host.py','marketing\runtime\python.exe','runtime\marketingRoutes.js')) {
+foreach ($relative in @('node.exe','server\launch.cjs','server\server.cjs','runtime\localVault.js','runtime\officeRequestContext.js','archive\public-archive.sqlite3','node_modules\@chiyu\archive-query\dist\index.js','node_modules\xlsx\xlsx.js','server\marketing.cjs','server\marketingBackup.cjs','server\lockout.cjs','marketing\engine\office_host.py','marketing\runtime\python.exe','runtime\marketingRoutes.js')) {
   if (-not (Test-Path -LiteralPath (Join-Path $Source $relative) -PathType Leaf)) { throw "배포 파일이 빠졌습니다. ZIP을 완전히 풀어 주세요: $relative" }
 }
 foreach ($name in @('Register-ScheduledTask','New-NetFirewallRule','Get-NetTCPConnection','New-ScheduledTaskPrincipal')) {
@@ -122,7 +122,7 @@ if (-not $ready) { throw "서버가 시작되지 않았습니다. 작업 스케�
 Checked $node @((Join-Path $InstallRoot 'server\probe.cjs'),$DataRoot)
 Write-Host "`n서버 설치 완료: https://${address}:$Port" -ForegroundColor Green
 Write-Host "대표에게 전달할 등록 코드와 별도 보관할 복구 코드: $DataRoot\handover"
-Write-Host '직원에게는 사무소연결.chiyuoffice.json 만 전달하세요. 대표최초등록.txt 와 복구코드는 전달하지 마세요.'
+Write-Host '직원에게는 사무소연결.chiyuoffice.json 만 전달하세요(안의 연결 비밀을 아는 사람만 등록을 요청할 수 있으니 공개 장소에 올리지 마세요). 대표최초등록.txt 와 복구코드는 전달하지 마세요.'
 Write-Host "업무자료: $DataRoot\business   자동백업: $DataRoot\backups (한국시간 03:30, 최근 30개)"
 Write-Host '서버 PC의 절전·최대절전 해제, 유선 LAN, 공유기 DHCP 주소 예약, 정전 후 자동부팅을 현장에서 설정하세요.'
 Write-Host '공유기 포트포워딩은 하지 마세요. 외부 접속은 별도 VPN을 구성해야 합니다.'

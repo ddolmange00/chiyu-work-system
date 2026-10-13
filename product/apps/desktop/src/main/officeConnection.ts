@@ -92,7 +92,9 @@ export class OfficeConnection {
     await writeFile(this.filename + '.tmp', this.secure.encryptString(JSON.stringify(this.profile)), { mode: 0o600 });
     await rename(this.filename + '.tmp', this.filename);
   }
-  async enroll(input: { serverUrl: string; fingerprint: string; displayName: string; deviceName: string; code?: string }) {
+  async enroll(input: { serverUrl: string; fingerprint: string; displayName: string; deviceName: string; code?: string; pairingKey?: string }) {
+    // 직원 PC의 등록 요청은 연결 파일에 든 연결 비밀이 있어야 한다(연결 파일을 받은 사람만 요청할 수 있다).
+    if (!input.code?.trim() && !/^[A-Za-z0-9_-]{20,200}$/.test(String(input.pairingKey || ''))) throw new OfficeConnectionError('PAIRING_KEY_REQUIRED', '연결 파일의 연결 비밀이 필요합니다. 운영자에게 받은 사무소 연결 파일을 불러오세요.');
     const trust = await establishTrust(input.serverUrl, input.fingerprint);
     const previous = this.profile;
     const same = previous?.serverUrl === trust.serverUrl && previous?.fingerprint === trust.fingerprint;
@@ -100,7 +102,7 @@ export class OfficeConnection {
     if (!this.profile.displayName || !this.profile.deviceName) throw new OfficeConnectionError('NAME_REQUIRED', '사용자 이름과 컴퓨터 이름이 필요합니다.');
     // Persist before the one-time bootstrap so a lost reply does not lose the only owner credential.
     await this.persist();
-    const result = await officeHttp(this.profile, input.code?.trim() ? '/v1/bootstrap' : '/v1/pair', { deviceToken: this.profile.deviceToken, deviceName: this.profile.deviceName, displayName: this.profile.displayName, ...(input.code?.trim() ? { code: input.code.trim() } : {}) });
+    const result = await officeHttp(this.profile, input.code?.trim() ? '/v1/bootstrap' : '/v1/pair', { deviceToken: this.profile.deviceToken, deviceName: this.profile.deviceName, displayName: this.profile.displayName, ...(input.code?.trim() ? { code: input.code.trim() } : { pairingKey: String(input.pairingKey) }) });
     return result.data;
   }
   async status(): Promise<any> {

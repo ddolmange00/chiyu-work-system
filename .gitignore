@@ -52,3 +52,10 @@ __pycache__/
 
 # 엔진이 돌면서 만든 키워드 산출물 사본. 원본은 산출물 폴더에 쌓인다(engine/build_html.py:53)
 product/apps/desktop/marketing/engine/dataset/
+
+# 비밀값 — 키는 앱의 API 설정 화면에서 입력한다(저장소에 두지 않는다). 검사: node product/scripts/check-secrets.mjs
+*.enc
+**/marketing-credentials*
+**/.env.local
+**/.env.production
+**/server.env

@@ -21,11 +21,12 @@ async function launch(name){
   await expect(page.getByRole('heading',{name:'사무소 서버에 연결',exact:true})).toBeVisible({timeout:20000});
   return{app,page,name};
 }
-async function fill(client,address,fingerprint,name,code){
+async function fill(client,address,fingerprint,name,code,pairingKey){
   await client.page.getByLabel('서버 주소',{exact:true}).fill(address);
   await client.page.getByLabel('서버 인증서 지문',{exact:true}).fill(fingerprint);
   await client.page.getByLabel('사용자 이름',{exact:true}).fill(name);
   await client.page.getByLabel('컴퓨터 이름',{exact:true}).fill(name+'-PC');
+  if(!code)await client.page.getByLabel('연결 비밀',{exact:true}).fill(pairingKey);
   if(code){await client.page.getByRole('checkbox',{name:'대표 PC의 최초 운영자 등록'}).check();await client.page.getByLabel('운영자 등록 코드',{exact:true}).fill(code);}
   await client.page.getByRole('button',{name:code?'운영자로 등록':'직원 기기 등록 요청',exact:true}).click();
 }
@@ -43,7 +44,7 @@ async function fill(client,address,fingerprint,name,code){
     await expect(owner.page.getByText('사무소 서버에 저장',{exact:true})).toBeVisible();
     await expect(owner.page.getByText('이 컴퓨터에 저장',{exact:true})).toHaveCount(0);
     pass('Packaged owner client enrolls through the real first-run UI and opens latest desktop');
-    const staff=await launch('staff');await fill(staff,address,info.fingerprint,'화면검증직원');
+    const staff=await launch('staff');await fill(staff,address,info.fingerprint,'화면검증직원',undefined,JSON.parse(fs.readFileSync(path.join(dataRoot,'handover/사무소연결.chiyuoffice.json'),'utf8')).pairingKey);
     await expect(staff.page.getByRole('heading',{name:'대표의 승인을 기다리고 있습니다.',exact:true})).toBeVisible();
     await owner.page.getByRole('button',{name:'서버·직원 관리',exact:true}).click();
     const pending=owner.page.locator('.office-device-row').filter({hasText:'화면검증직원-PC'});
