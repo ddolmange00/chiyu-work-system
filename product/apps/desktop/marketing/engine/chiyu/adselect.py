@@ -111,6 +111,9 @@ GATES = [
     {"id": "demand", "name": "찾는 사람이 있다",
      "rule": "월 검색량이 공개된 말(10회 이상)이거나, 검색량이 가려졌어도 광고주가 1곳 이상 붙은 말만 남깁니다. "
              "둘 다 아니면 찾는 사람이 있다는 근거가 없습니다."},
+    {"id": "price", "name": "값을 안다",
+     "rule": "네이버가 이 말의 입찰가를 알려 주지 않으면(70원만 줌) 후보에 올리지 않습니다. "
+             "70원은 가격이 아니라 「모름」이라서 그 값으로 등록하지 않습니다. 이 계정 실측으로 확인된 값은 그대로 둡니다."},
     {"id": "fresh", "name": "아직 광고에 없다",
      "rule": "이 계정에 이미 등록된 검색어는 다시 넣지 않고 「이미 광고 중」으로 따로 보여 드립니다."},
 ]
@@ -376,6 +379,13 @@ def select(df: pd.DataFrame, device_file: dict[str, Any] | None, rule: BidRule, 
             counts["fresh"] += 1
             already.append(out)
             continue
+        # 🔴 값을 모르는 말(네이버가 70원만 줌)은 후보에 올리지 않는다 (2026-10-13, 대표님 지시).
+        #    70원은 가격이 아니라 「모름」이다. 이 계정 실측으로 70원이 확인된 말은 `source` 가 달라서 남는다.
+        if out["source"] == "모름":
+            counts["price"] += 1
+            excluded.append({"keyword": kw, "gate": "price",
+                             "why": "네이버가 값을 모릅니다(70원은 가격이 아니라 「모름」) — 값이 생기면 다시 후보에 나옵니다"})
+            continue
         rows.append(out)
 
     def order(r: dict[str, Any]) -> tuple:
@@ -417,7 +427,7 @@ def _pack(rows, excluded, already, counts, rule: BidRule, device_file, total,
                      if evidence and evidence.get("usable") else
                      f"입찰가는 {rule.device} {rule.basis}(네이버 추정)를 겁니다. 그 값이 한도 "
                      f"{rule.cap:,}원을 넘으면 한도까지만 걸고, 값을 모르면(네이버가 {MIN_BID_FLOOR}원만 주는 경우 포함) "
-                     f"최저가 {MIN_BID_FLOOR}원으로 «시험»합니다 — {MIN_BID_FLOOR}원은 가격이 아니라 «모른다»는 표시입니다. "
+                     f"후보에서 뺍니다 — {MIN_BID_FLOOR}원은 가격이 아니라 «모른다»는 표시입니다. "
                      f"한도는 「클릭 한 번 최대」 {rule.max_bid:,}원과 하루 예산의 절반 "
                      f"{int(rule.daily_budget * DAILY_BID_RATIO):,}원 중 작은 값입니다."),
         },

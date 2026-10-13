@@ -763,7 +763,7 @@ function PickRules({ picks }: { picks: Picks | null }) {
   return <details className="ads-explain ads-rules" open>
     <summary><strong>이렇게 골랐습니다</strong> — 수집한 검색어 {count(picks.total)}개 → 후보 {count(picks.rows.length)}개</summary>
     <ol className="ads-gates">{picks.gates.map((gate, index) => <li key={gate.id}>
-      <b>{['①', '②', '③', '④'][index]} {gate.name}</b><span>{gate.rule}</span><em>{gate.dropped ? `${count(gate.dropped)}개 뺌` : '뺀 것 없음'}</em></li>)}</ol>
+      <b>{['①', '②', '③', '④', '⑤'][index]} {gate.name}</b><span>{gate.rule}</span><em>{gate.dropped ? `${count(gate.dropped)}개 뺌` : '뺀 것 없음'}</em></li>)}</ol>
     <p><b>순위</b> — 남은 말을 누가 치는 말인가로 네 줄로 나눕니다. 1~3순위에는 「추천」을 붙이고, 4순위(범위가 넓은 말)에는 붙이지 않습니다. 순위로 빼지는 않고, 미리 체크하지도 않습니다 — 넣을 것은 직접 고릅니다.</p>
     <p><b>후보에 오른 근거는 가격이 아닙니다.</b> 위 관문 ①~③(산재 관련 · 상담으로 이어지는 말 · 찾는 사람이 있음 — 월 검색량이나 돈을 건 광고주)을 넘었다는 것이 근거이고, 줄마다 적혀 있습니다. 가격은 따로 아래 근거로 정합니다.</p>
     {picks.evidence?.usable && <div className="ads-evidence">
@@ -779,8 +779,8 @@ function PickRules({ picks }: { picks: Picks | null }) {
         ⚠️ 입찰가는 지금 걸린 값이라 {picks.evidence.days}일 동안 바뀌었을 수 있고, 평균 순위에는 확장검색 노출이 섞여 있습니다. 표본이 작습니다 — 2주 실측이 쌓이면 다시 계산됩니다.</small>
     </div>}
     {picks.evidence && !picks.evidence.usable && <p className="ads-warn-soft">{picks.evidence.why}</p>}
-    <p><b>입찰가</b> — {picks.bid_rule.text}{picks.bid_rule.mode === '실측' ? '' : <>{picks.bid_rule.prices_collected ? ` (네이버 추정 ${picks.bid_rule.prices_collected} 수집)` : ''} · 한도까지만 거는 말 {count(picks.bid_rule.capped)}개 · 값을 몰라 최저가로 시험하는 말 {count(picks.bid_rule.unknown)}개(그중 경쟁 신호가 있는 말 {count(picks.bid_rule.unknown_hard ?? 0)}개)</>}</p>
-    {picks.bid_rule.mode !== '실측' && <p><b>70원은 가격이 아닙니다.</b> 네이버가 값을 모를 때도 70원(시스템 최저가)을 줍니다. 경쟁이 적은 말은 70원으로도 1페이지에 뜨지만(이 계정 실측: 「회전근개파열산재」·「난청노무사」 90일 평균 2위대),
+    <p><b>입찰가</b> — {picks.bid_rule.text}{picks.bid_rule.mode === '실측' ? '' : <>{picks.bid_rule.prices_collected ? ` (네이버 추정 ${picks.bid_rule.prices_collected} 수집)` : ''} · 한도까지만 거는 말 {count(picks.bid_rule.capped)}개 · 값을 몰라 뺀 말 {count(picks.gates.find((gate) => gate.id === 'price')?.dropped ?? 0)}개</>}</p>
+    {picks.bid_rule.mode !== '실측' && <p><b>70원은 가격이 아닙니다.</b> 네이버가 값을 모를 때도 70원(시스템 최저가)을 줍니다. 그래서 70원만 받은 말은 후보에서 뺍니다. 이 계정 실측으로 70원이 확인된 말만 남습니다(「회전근개파열산재」·「난청노무사」 90일 평균 2위대),
       밀리는 말도 있습니다(「산업재해」 70원 → 평균 14.6위). 광고주 수나 네이버 추정으로는 어느 쪽일지 미리 가를 수 없습니다 — 「회전근개파열산재」는 광고주 10곳에 한 달 진입가 13,130원인데도 70원에 평균 2.2위였습니다.
       그래서 넣고 2주 실측을 본 뒤, 노출이 0 인 말만 올리는 편이 돈을 아낍니다(평균 순위에는 확장검색 노출도 섞여 있습니다).</p>}
   </details>;

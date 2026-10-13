@@ -405,16 +405,19 @@ def _check_ad_bulk(adaccount, adpush, adselect, pd) -> bool:
     got = adselect.select(df, dev, rule, registered={"산재노무사"})
     by = {r["keyword"]: r for r in got["rows"]}
     gate = {r["keyword"]: r["gate"] for r in got["excluded"]}
-    want_rows = {"산재불승인": (1, 70, False), "산재신청": (2, 1250, True), "구로노무사": (1, 70, False),
-                 "요양보호사허리디스크산재": (3, 70, False), "산재보험": (4, 1250, True)}
+    want_rows = {"산재신청": (2, 1250, True), "산재보험": (4, 1250, True)}
     for kw, (tier, bid, capped) in want_rows.items():
         r = by.get(kw)
         if not r or (r["tier"], r["bid"], r["capped"]) != (tier, bid, capped):
             fails.append(f"선별 {kw}: 기대 (순위{tier}·{bid}원·한도깎임 {capped}) 실제 {r and (r['tier'], r['bid'], r['capped'])}")
+    # 🔴 2026-10-13 — 네이버가 값을 모르는 말(70원만 줌)은 후보에 오르지 않고 「값을 안다」 관문에서 빠진다.
+    for kw in ("산재불승인", "구로노무사", "요양보호사허리디스크산재"):
+        if kw in by or gate.get(kw) != "price":
+            fails.append(f"값 관문 {kw}: 70원(모름)이라 후보에서 빠져야 합니다 — 실제 gate={gate.get(kw)} 후보={kw in by}")
     # 반자동 — 아무것도 미리 체크하지 않는다. 추천은 1~3순위에만 붙는다.
     if any(r["checked"] for r in got["rows"]):
         fails.append("선별 — 미리 체크된 줄이 있습니다(사람이 보고 골라야 합니다)")
-    if by.get("산재보험", {}).get("recommended") is not False or by.get("산재불승인", {}).get("recommended") is not True:
+    if by.get("산재보험", {}).get("recommended") is not False or by.get("산재신청", {}).get("recommended") is not True:
         fails.append("선별 — 추천은 1~3순위에만 붙어야 합니다")
     for kw, g in {"산재소송": "consult", "근로복지공단서식": "consult", "전주산재": "consult",
                   "폐암산재불승인후기": "demand"}.items():
@@ -424,7 +427,7 @@ def _check_ad_bulk(adaccount, adpush, adselect, pd) -> bool:
         fails.append("관문 — 동네 말이라도 산재 밖 노무 업무(임금체불)는 빠져야 합니다")
     if "직장내괴롭힘노무사" in by or [r for r in got["already"] if r["keyword"] == "산재노무사"] == []:
         fails.append("관문 — 산재 밖 노무 업무가 남았거나 이미 광고 중인 말이 「already」에 없습니다")
-    if [r["keyword"] for r in got["rows"]][:1] != ["산재불승인"]:
+    if [r["keyword"] for r in got["rows"]][:1] != ["산재신청"]:
         fails.append(f"순서 — 1순위가 맨 앞이어야 합니다: {[r['keyword'] for r in got['rows']]}")
 
     # ①-2 실측 근거 입찰가 — 시작가·올릴 값·한도 깎기 (2026-09-28)
