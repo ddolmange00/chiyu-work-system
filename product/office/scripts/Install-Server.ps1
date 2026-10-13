@@ -87,14 +87,13 @@ if (-not $address) { throw '사무실 LAN 주소를 찾지 못했습니다. 유�
 $node = Join-Path $InstallRoot 'node.exe'
 $launcher = Join-Path $InstallRoot 'server\launch.cjs'
 if (-not $AdoptRestoredData) {
-  Checked $node @($launcher,'init','--data-root',$DataRoot,'--runtime-root',(Join-Path $InstallRoot 'runtime'),'--archive',(Join-Path $InstallRoot 'archive\public-archive.sqlite3'),'--port',"$Port",'--address',$address,'--office-name',$OfficeName,'--allowed-cidrs',($OfficeSubnets -join ','))
+  Checked $node @($launcher,'init','--data-root',$DataRoot,'--runtime-root',(Join-Path $InstallRoot 'runtime'),'--archive',(Join-Path $InstallRoot 'archive\public-archive.sqlite3'),'--port',"$Port",'--address',$address,'--office-name',$OfficeName)
 }
 $configFile = Join-Path $DataRoot 'server-config.json'
 $config = Get-Content -LiteralPath $configFile -Raw -Encoding UTF8 | ConvertFrom-Json
 $config.runtimeRoot = Join-Path $InstallRoot 'runtime'
 $config.publicArchive = Join-Path $InstallRoot 'archive\public-archive.sqlite3'
 $config.port = $Port
-$config.allowedCidrs = @('127.0.0.0/8') + $OfficeSubnets
 $config.secondaryBackup = $SecondaryBackup
 [IO.File]::WriteAllText($configFile,($config | ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
 $connectionFile = Join-Path $DataRoot 'handover\사무소연결.chiyuoffice.json'

@@ -5,7 +5,7 @@ const {randomBytes,randomUUID}=require('node:crypto');
 const {encrypt,decrypt,hash}=require('./crypto.cjs');
 const {fail}=require('./auth.cjs');
 const TASKS=new Set('kin3 kin_queue support device estimate blogcount perf keywords_daily keywords html'.split(' '));
-const DEFAULT={enabled:true,time:'06:00',tasks:['kin3','kin_queue','support','device','perf','keywords_daily','html'],collector:'server',server_host:os.hostname(),drafts:10,aiEnabled:false,auto:{enabled:true,daily:['kin3','kin_queue','support','device','perf','keywords_daily'],keywords_days:30,v:4}};
+const DEFAULT={enabled:true,time:'06:00',tasks:['kin3','kin_queue','support','device','perf','keywords_daily','html'],collector:'server',server_host:os.hostname(),drafts:10,aiEnabled:true,auto:{enabled:true,daily:['kin3','kin_queue','support','device','perf','keywords_daily'],keywords_days:30,v:4}};
 function koreanClock(now=new Date()) { const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(x=>[x.type,x.value]));return {day:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}`}; }
 async function atomic(filename,value){await fsp.mkdir(path.dirname(filename),{recursive:true});const tmp=filename+'.'+randomUUID()+'.tmp';try{await fsp.writeFile(tmp,typeof value==='string'?value:JSON.stringify(value,null,2),{mode:0o600});await fsp.rename(tmp,filename);}finally{await fsp.rm(tmp,{force:true});}}
 function normalizeSchedule(patch,current=DEFAULT){
@@ -124,9 +124,6 @@ class MarketingService {
   async files(){const items=[];for(const entry of await fsp.readdir(this.archive,{withFileTypes:true})){if(entry.isFile()&&/\.(json|xlsx|md|html|txt)$/i.test(entry.name)){const stat=await fsp.stat(path.join(this.archive,entry.name));items.push({name:entry.name,bytes:stat.size,updatedAt:stat.mtime.toISOString()});}}return {path:'24시간 서버 / marketing',items};}
   async dispatch(identity,input){
     const action=input.operation.slice('marketing.'.length),p=input.payload||{},who={actorId:identity.actorId,deviceId:identity.deviceId};
-    const admin=new Set(['settings-save','settings-clear','settings-test','console-write','openrouter-key-save','drafts-run','agent-ask','kin-cloud-draft']);
-    if(admin.has(action)&&!(action==='console-write'&&(p.name==='kin-queue/done'||(p.name==='auto-refresh'&&!p.body?.force))))this.auth.owner(identity);
-    if(identity.role==='reviewer'&&['knowledge-merge','draft-save','console-write'].includes(action))fail('READ_ONLY_ROLE','검토자는 읽기만 가능합니다.',403);
     if(action==='status'){void this.ensure().catch(()=>{});return this.publicState();}
     if(action==='archive-path')return {path:'24시간 사무소 서버 / marketing',isDefault:true,source:'server'};
     if(action==='archive-list')return this.files();
@@ -143,7 +140,6 @@ class MarketingService {
     if(action==='settings-test')return {ok:true,status:this.settings(),connections:await this.testConnections()};
     if(action==='openrouter-setup')return this.offline?{configured:!!this.credentialValues.OPENROUTER_API_KEY,connected:false,models:[],defaultModel:'',error:'검증 중 외부 AI 연결 금지'}:this.cloud.cloudSetup({apiKey:async()=>this.credentialValues.OPENROUTER_API_KEY});
     if(action==='agent-context'){
-      this.auth.owner(identity);
       return {playbook:this.playbook,snapshot:await this.runVault('analysisSnapshot'),summary:(await this.read('summary')).data||null};
     }
     if(action==='console')return this.read(String(p.name||''),p.query||{});

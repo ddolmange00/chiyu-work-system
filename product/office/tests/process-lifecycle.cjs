@@ -17,7 +17,7 @@ function ready(child){return new Promise((resolve,reject)=>{let output='';const 
 async function stop(child){if(child.exitCode!==null||child.signalCode!==null)return;const ended=once(child,'exit');child.kill('SIGKILL');await ended;}
 (async()=>{
   try{
-    const info=await initialize(root,{runtimeRoot:path.join(app,'runtime'),publicArchive:path.join(app,'archive/public-archive.sqlite3'),port:0,host:'127.0.0.1',allowedCidrs:['127.0.0.0/8'],officeName:'서버 강제종료 검증'});
+    const info=await initialize(root,{runtimeRoot:path.join(app,'runtime'),publicArchive:path.join(app,'archive/public-archive.sqlite3'),port:0,host:'127.0.0.1',officeName:'서버 강제종료 검증'});
     const code=fs.readFileSync(path.join(root,'handover/대표최초등록.txt'),'utf8').match(/등록 코드: ([A-Za-z0-9_-]+)/)[1];
     const first=launch();let port=await ready(first);
     let trust=await establishTrust(`https://127.0.0.1:${port}`,info.fingerprint);

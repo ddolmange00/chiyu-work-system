@@ -20,10 +20,12 @@ class OfficeAuth {
     this.db = new DatabaseSync(filename);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS actors(id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN('owner','staff','reviewer')),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS actors(id TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN('owner','staff')),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,actor_id TEXT REFERENCES actors(id),name TEXT NOT NULL,requested_name TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN('pending','active','revoked')),token_hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,last_seen TEXT,ip TEXT);
       CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,actor_id TEXT,device_id TEXT,action TEXT NOT NULL,object_id TEXT,detail TEXT,previous_hash TEXT,entry_hash TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS rpc_replay(device_id TEXT NOT NULL,request_id TEXT NOT NULL,request_hash TEXT NOT NULL,response_enc TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(device_id,request_id));`);
+    // 역할은 운영자와 직원 둘뿐이다(2026-10-13). 예전 미리보기판의 「검토자」는 직원으로 읽는다.
+    this.db.exec("UPDATE actors SET role='staff' WHERE role='reviewer'");
   }
   transaction(work) { this.db.exec('BEGIN IMMEDIATE'); try { const result = work(); this.db.exec('COMMIT'); return result; } catch (e) { this.db.exec('ROLLBACK'); throw e; } }
   get(key) { return this.db.prepare('SELECT value FROM meta WHERE key=?').get(key)?.value ?? null; }
@@ -98,8 +100,8 @@ class OfficeAuth {
       if (actorId) {
         if (!this.db.prepare('SELECT id FROM actors WHERE id=? AND active=1').get(actorId)) fail('USER_NOT_FOUND', '활성 사용자 계정을 찾지 못했습니다.');
       } else {
-        const role = input.role;
-        if (!['staff', 'reviewer'].includes(role)) fail('INVALID_ROLE', '직원 또는 검토자 권한을 선택해 주세요.');
+        const role = input.role ?? 'staff';
+        if (role !== 'staff') fail('INVALID_ROLE', '직원 권한으로만 승인할 수 있습니다.');
         actorId = randomUUID();
         this.db.prepare('INSERT INTO actors(id,name,role,created_at) VALUES(?,?,?,?)').run(actorId, text(input.displayName || pending.requested_name, '사용자 이름'), role, new Date().toISOString());
       }
@@ -120,12 +122,12 @@ class OfficeAuth {
   }
   saveUser(identity, input) {
     this.owner(identity); const name = text(input.displayName, '사용자 이름');
-    if (!['staff','reviewer'].includes(input.role)) fail('INVALID_ROLE', '직원 또는 검토자 권한만 변경할 수 있습니다.');
+    if ((input.role ?? 'staff') !== 'staff') fail('INVALID_ROLE', '직원 권한만 지정할 수 있습니다.');
     const id = input.userId || randomUUID();
     const existing = this.db.prepare('SELECT role FROM actors WHERE id=?').get(id);
     if (existing?.role === 'owner') fail('OWNER_PROTECTED', '운영자 권한은 직원 편집에서 변경할 수 없습니다.');
     this.transaction(() => {
-      this.db.prepare('INSERT INTO actors(id,name,role,created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,role=excluded.role').run(id,name,input.role,new Date().toISOString());
+      this.db.prepare('INSERT INTO actors(id,name,role,created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,role=excluded.role').run(id,name,'staff',new Date().toISOString());
       this.event(identity,'user.saved',id);
     });
     return { userId: id, ok: true };

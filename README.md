@@ -36,7 +36,7 @@
 21. [마케팅 화면 구현 명세 (코드 검증)](docs/30_마케팅화면_구현명세_코드검증.md) — 2026-09-10. 지금 코드에서 실제로 깨지는 것과 고치는 법. 페이로드 계약 변경, 뺄 것 36건, 만들지 않을 것
 22. [치유 대시보드 화면 구현 명세 묶음](치유대시보드/README.md) — 2026-09-10. **화면 13개를 폴더별로** 나눠 구획·탭·위젯·문구·데이터 통로·모션·빈 상태까지 적었다. 기준은 실물 `0.7.9-local` 코드이며, 기능명세서(`docs/26`, 0.7.3)와 어긋난 자리 12건과 화면에 닿지 않는 컴포넌트 10건을 함께 표로 냈다
 
-새 PostgreSQL Vault 기반 제품 시제품은 [product/README.md](product/README.md)를 시작점으로 사용합니다. 공모전 실행 계획 `flow/aim/plan.md`와 기존 `운영/` 검증판은 그대로 보존합니다.
+현행 제품(데스크톱 앱 + 사무소 서버)은 [product/README.md](product/README.md)와 [product/office/README.md](product/office/README.md)를 시작점으로 사용합니다. 서버 정본은 SQLite 사무소 서버이고 PostgreSQL API는 동결([LEGACY.md](product/services/api/LEGACY.md))입니다. 공모전 실행 계획 `flow/aim/plan.md`와 기존 `운영/` 검증판은 그대로 보존합니다.
 
 ## 폴더 구조
 
@@ -47,7 +47,7 @@
 ├─ data/                 데이터 보관 원칙과 향후 비식별 데이터
 ├─ deliverables/         제출 산출물 작성·검수 규칙
 ├─ sources/              외부 원본 링크와 반입 원칙
-├─ product/              PostgreSQL Vault·기기 인증 기반 새 제품 시제품
+├─ product/              현행 제품 — 데스크톱 앱(`apps/desktop`), 사무소 서버(`office`, SQLite). PostgreSQL API(`services/api`)는 동결
 ├─ 치유대시보드/          화면별 구현 명세 (페이지 폴더 13 + 공통규격)
 └─ 운영/                 사무소에 넘기는 대시보드 앱
    ├─ app/               Electron 본체 (main.js·preload.js)

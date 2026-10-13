@@ -5,7 +5,7 @@ const root = path.resolve(__dirname, '../..');
 const stage = path.join(root, 'office/.build/server-app');
 fs.mkdirSync(path.join(stage, 'runtime'), { recursive: true });
 function copy(source, destination) { fs.mkdirSync(path.dirname(destination), { recursive: true }); fs.cpSync(source, destination, { recursive: true, dereference: true }); }
-for (const name of ['localVault','localCrypto','analytics','ga4','archiveStatsWorker','officeRequestContext','officeConnection','marketingCredentials','marketingRoutes','marketingRuntime','nightlyDrafts','kinCloudDraft','claudeCliRuntime','marketingPlaybook']) copy(path.join(root, 'apps/desktop/dist-main/main',name+'.js'),path.join(stage,'runtime',name+'.js'));
+for (const name of ['localVault','localCrypto','analytics','archiveStatsWorker','officeRequestContext','officeConnection','marketingCredentials','marketingRoutes','marketingRuntime','nightlyDrafts','kinCloudDraft','claudeCliRuntime','marketingPlaybook']) copy(path.join(root, 'apps/desktop/dist-main/main',name+'.js'),path.join(stage,'runtime',name+'.js'));
 for (const name of ['archive-query','case-forms','case-workbook']) {
   const source = path.join(root, 'packages', name), target = path.join(stage, 'node_modules/@chiyu', name);
   copy(path.join(source,'package.json'),path.join(target,'package.json'));

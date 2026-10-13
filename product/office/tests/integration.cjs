@@ -33,14 +33,14 @@ function makeClient(trust) {
 }
 (async () => {
   try {
-    const prepared = await initialize(dataRoot, { runtimeRoot: path.join(stage,'runtime'), publicArchive: path.join(product,'.runtime/local/public-archive.sqlite3'), port:0,host:'127.0.0.1',allowedCidrs:['127.0.0.0/8'],officeName:'치유 공유판 자동검증 사무소' });
+    const prepared = await initialize(dataRoot, { runtimeRoot: path.join(stage,'runtime'), publicArchive: path.join(product,'.runtime/local/public-archive.sqlite3'), port:0,host:'127.0.0.1',officeName:'치유 공유판 자동검증 사무소' });
     const ownerCode = fs.readFileSync(path.join(dataRoot,'handover/대표최초등록.txt'),'utf8').match(/등록 코드: ([A-Za-z0-9_-]+)/)[1];
     const recoveryCode = fs.readFileSync(path.join(dataRoot,'handover/복구코드_별도보관.txt'),'utf8').match(/복구 코드: ([A-Za-z0-9_-]+)/)[1];
     service = await start(dataRoot);
     let url = `https://127.0.0.1:${service.port}`;
     await rejects(()=>establishTrust(url,'0'.repeat(64)),'CERTIFICATE_MISMATCH'); pass('TLS fingerprint mismatch rejected before enrollment');
     const trust = await establishTrust(url,prepared.fingerprint);
-    const owner = makeClient(trust), staff = makeClient(trust), reviewer = makeClient(trust);
+    const owner = makeClient(trust), staff = makeClient(trust), staff2 = makeClient(trust);
     await rejects(()=>officeHttp(trust,'/v1/rpc',{operation:'dashboard',payload:{},requestId:randomUUID()}),'AUTH_REQUIRED'); pass('Anonymous business API denied');
     await owner.enroll('검증대표',ownerCode); const ownerSession = await owner.rpc('session'); assert.equal(ownerSession.actor.role,'owner');
     const duplicateOwner = makeClient(trust); await rejects(()=>duplicateOwner.enroll('잘못된대표',ownerCode),'BOOTSTRAP_INVALID'); pass('First owner bootstrap is single-use');
@@ -50,16 +50,17 @@ function makeClient(trust) {
     assert.equal((await staff.rpc('session')).actor.role,'staff'); pass('Pending device cannot read until owner approval');
     await rejects(()=>staff.rpc('accessOverview'),'OWNER_REQUIRED');
     await rejects(()=>staff.rpc('office.approveDevice',{deviceId:staffPair.deviceId,role:'owner'}),'OWNER_REQUIRED'); pass('Staff cannot approve devices or read administration');
-    const reviewPair = await reviewer.enroll('검증검토자');
-    await owner.rpc('office.approveDevice',{deviceId:reviewPair.deviceId,role:'reviewer'});
-    await rejects(()=>reviewer.rpc('createInquiry',{body:{displayName:'차단테스트',phone:'010-2468-1357',source:'온라인'}}),'READ_ONLY_ROLE'); pass('Reviewer mutation denied server-side');
+    const staff2Pair = await staff2.enroll('검증직원2');
+    await rejects(()=>owner.rpc('office.approveDevice',{deviceId:staff2Pair.deviceId,role:'reviewer'}),'INVALID_ROLE'); pass('Reviewer role no longer exists: only owner and staff');
+    await owner.rpc('office.approveDevice',{deviceId:staff2Pair.deviceId,role:'staff'});
+    assert.equal((await staff2.rpc('session')).actor.role,'staff');
 
     const [a,b] = await Promise.all([
       staff.rpc('createInquiry',{idempotencyKey:'staff-create',body:{displayName:'공유검증고객-A',phone:'010-2468-1357',source:'온라인',consultationNote:'직원이 입력한 상담'}}),
       owner.rpc('createInquiry',{idempotencyKey:'owner-create',body:{displayName:'공유검증고객-B',phone:'010-2468-1358',source:'온라인'}})
     ]);
     const listed = await owner.rpc('inquiries'); assert.equal(listed.items.length,2); await staff.rpc('inquiries');
-    assert.equal((await reviewer.rpc('inquiries')).items.length,2); pass('Two concurrent client writes are visible to every approved client');
+    assert.equal((await staff2.rpc('inquiries')).items.length,2); pass('Two concurrent client writes are visible to every approved client');
     const replayId = randomUUID(), replayBody = {idempotencyKey:'replay-1',body:{displayName:'중복방지검증',phone:'010-2468-1359',source:'온라인'}};
     const replayA = await staff.rpc('createInquiry',replayBody,{requestId:replayId});
     const replayB = await staff.rpc('createInquiry',replayBody,{requestId:replayId}); assert.equal(replayA.inquiryId,replayB.inquiryId);
@@ -76,14 +77,15 @@ function makeClient(trust) {
     assert.ok(calendar.items.some(row=>row.event_id===event.eventId)); pass('Shared calendar creates and reads across clients');
     const sealed = await owner.rpc('sealSensitive',{value:{testSensitive:'대표 전용 테스트'}});
     assert.equal((await owner.rpc('openSensitive',{envelope:sealed})).testSensitive,'대표 전용 테스트');
-    await rejects(()=>staff.rpc('openSensitive',{envelope:sealed}),'OWNER_REQUIRED'); pass('Protected information opens only for owner');
+    assert.equal((await staff.rpc('openSensitive',{envelope:sealed})).testSensitive,'대표 전용 테스트'); pass('Staff works the same as owner except account administration (protected info opens, and is audited)');
+    const audit = (await owner.rpc('accessOverview')).audit; assert.ok(audit.some(row=>row.action==='sensitive.opened')); pass('Opening protected information is written to the server audit log');
     const archive = await staff.rpc('archive',{dataset:'public',q:'어깨',limit:3}); assert.ok(archive.total>0 && archive.items.length>0); pass('Public archive searched on server, not copied to each client');
     const auditDb = new DatabaseSync(businessPath(dataRoot),{readOnly:true});
     try { assert.ok(auditDb.prepare('SELECT count(*) n FROM audit_log WHERE actor_id IS NOT NULL AND device_id IS NOT NULL').get().n>0); assert.equal(auditDb.prepare('SELECT count(*) n FROM app_user').get().n,0); } finally { auditDb.close(); }
     pass('Business audit records authenticated actor and device; server has no fake local owner');
     await rejects(()=>owner.rpc('office.revokeDevice',{deviceId:ownerSession.device.id}),'LAST_OWNER_DEVICE'); pass('Last owner device cannot accidentally lock the office out');
-    await owner.rpc('office.revokeDevice',{deviceId:reviewPair.deviceId});
-    await rejects(()=>reviewer.rpc('inquiries'),'DEVICE_REVOKED'); pass('Revocation blocks the next request immediately');
+    await owner.rpc('office.revokeDevice',{deviceId:staff2Pair.deviceId});
+    await rejects(()=>staff2.rpc('inquiries'),'DEVICE_REVOKED'); pass('Revocation blocks the next request immediately');
 
     await service.close(); service = null;
     const raw = fs.readFileSync(businessPath(dataRoot)); assert.equal(raw.includes(Buffer.from('공유검증고객-A')),false); assert.equal(raw.includes(Buffer.from('010-2468-1357')),false); pass('Customer name and full phone absent from raw business database');

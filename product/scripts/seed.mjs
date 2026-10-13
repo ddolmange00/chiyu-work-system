@@ -3,6 +3,12 @@ import pg from 'pg';
 import { buildDefaultForms } from './lib/default-forms.mjs';
 import { DEFAULT_NEWS_WATCHES } from './lib/default-news-watches.mjs';
 
+// 이 시드는 공개된 데모 기기 토큰(아래 devices)으로 운영자·직원 기기를 만든다. 운영 DB에 돌면 누구나 아는
+// 값으로 운영자 권한이 열리므로, 데모·시험 환경이 아니면 시작하지 않는다. 운영 초기 데이터는 seed-core.mjs 를 쓴다.
+if (!['demo', 'test'].includes(process.env.APP_ENV ?? 'demo')) {
+  throw new Error('SEED_ONLY_FOR_DEMO: 데모 시드는 APP_ENV=demo 또는 test 에서만 실행합니다. 운영 DB에는 seed-core.mjs 를 쓰세요.');
+}
+
 const ids = {
   office: '10000000-0000-4000-8000-000000000001',
   owner: '20000000-0000-4000-8000-000000000001',

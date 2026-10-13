@@ -33,7 +33,7 @@ async function fill(client,address,fingerprint,name,code){
   try{
     await fsp.mkdir(reportDir,{recursive:true});
     const dataRoot=path.join(testRoot,'server');
-    const info=await initialize(dataRoot,{runtimeRoot:path.join(stage,'runtime'),publicArchive:path.join(product,'.runtime/local/public-archive.sqlite3'),port:0,host:'127.0.0.1',allowedCidrs:['127.0.0.0/8'],officeName:'공유판 화면검증 사무소'});
+    const info=await initialize(dataRoot,{runtimeRoot:path.join(stage,'runtime'),publicArchive:path.join(product,'.runtime/local/public-archive.sqlite3'),port:0,host:'127.0.0.1',officeName:'공유판 화면검증 사무소'});
     const code=fs.readFileSync(path.join(dataRoot,'handover/대표최초등록.txt'),'utf8').match(/등록 코드: ([A-Za-z0-9_-]+)/)[1];
     server=await start(dataRoot);const address=`https://127.0.0.1:${server.port}`;
     const owner=await launch('owner');

@@ -12,7 +12,7 @@ const command = process.argv[2];
 const rootArg = arg('--data-root');
 if (!rootArg || !path.isAbsolute(rootArg)) { console.error('절대경로 --data-root 가 필요합니다.'); process.exit(2); }
 const root = path.resolve(rootArg);
-function options() { return { runtimeRoot: arg('--runtime-root',path.resolve(__dirname,'../runtime')), publicArchive: arg('--archive',path.resolve(__dirname,'../archive/public-archive.sqlite3')), port:Number(arg('--port','43120')), address:arg('--address','localhost'), officeName:arg('--office-name','치유 노무사사무소'), allowedCidrs:String(arg('--allowed-cidrs','127.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12')).split(',') }; }
+function options() { return { runtimeRoot: arg('--runtime-root',path.resolve(__dirname,'../runtime')), publicArchive: arg('--archive',path.resolve(__dirname,'../archive/public-archive.sqlite3')), port:Number(arg('--port','43120')), address:arg('--address','localhost'), officeName:arg('--office-name','치유 노무사사무소') }; }
 function recoveryNotice(auth, code, officeName) {
   auth.provision(code,officeName,true);
   fs.mkdirSync(path.join(root,'handover'),{recursive:true});
@@ -52,7 +52,7 @@ async function acquireLock() {
     if(typeof recoveryCode!=='string')throw new Error('복구 코드가 필요합니다.');
     const result=await restoreBackup(filename,recoveryCode,root);
     const opt=options();
-    fs.writeFileSync(path.join(root,'server-config.json'),JSON.stringify({version:1,port:opt.port,host:'0.0.0.0',runtimeRoot:path.resolve(opt.runtimeRoot),publicArchive:path.resolve(opt.publicArchive),allowedCidrs:opt.allowedCidrs,secondaryBackup:'',marketingEnabled:true},null,2));
+    fs.writeFileSync(path.join(root,'server-config.json'),JSON.stringify({version:1,port:opt.port,host:'0.0.0.0',runtimeRoot:path.resolve(opt.runtimeRoot),publicArchive:path.resolve(opt.publicArchive),secondaryBackup:'',marketingEnabled:true},null,2));
     const auth=new OfficeAuth(path.join(root,'office-control.sqlite3'));
     try { recoveryNotice(auth,token(),auth.get('office_name')||opt.officeName); } finally { auth.close(); }
     const cert=new X509Certificate(fs.readFileSync(path.join(root,'server-cert.pem')));

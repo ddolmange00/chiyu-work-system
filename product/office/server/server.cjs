@@ -1,6 +1,5 @@
 'use strict';
 const https = require('node:https');
-const net = require('node:net');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -12,9 +11,10 @@ const { createBackup, businessPath } = require('./backup.cjs');
 const { MarketingService } = require('./marketing.cjs');
 const VERSION = '0.8.0-office-preview.2';
 
-const READ = new Set('dashboard aiStatus inquiries cases caseDetail calendar documentSettings deadlines archive archiveAnalytics aiBriefing marketingOverview formTemplates consultationInsight caseWorkbookOptions salesAnalytics marketingAnalytics managementAnalytics archiveStats analysisSnapshot payments channelCosts marketingLimits marketingLimitHistory budgetPlan budgetPacing channelModel simulateAllocation marketingTracking placeWeekly channelResults ga4Config ga4Report limitAdvice analysisAssumptions'.split(' '));
-const WRITE = new Set('createInquiry updateInquiry deleteInquiry setInquiryStatus convertInquiry updateCase deleteCase saveFormSubmission createCalendarEvent cancelCalendarEvent updateCalendarEvent saveDocumentSettings createArchiveCard reviewArchiveItem saveFormTemplate resetFormTemplate importCaseWorkbook savePayment deletePayment saveChannelCost saveMarketingLimits saveMarketingTracking savePlaceWeekly deletePlaceWeekly saveChannelResult deleteChannelResult saveGa4Config clearGa4Config saveLimitAdvice decideLimitAdvice saveAnalysisAssumptions saveVaultRecord'.split(' '));
-const OWNER_ONLY = new Set('saveDocumentSettings saveFormTemplate resetFormTemplate saveChannelCost saveMarketingLimits saveMarketingTracking saveGa4Config clearGa4Config saveAnalysisAssumptions vaultRecord saveVaultRecord sealSensitive openSensitive'.split(' '));
+const READ = new Set('dashboard aiStatus inquiries cases caseDetail calendar documentSettings deadlines archive archiveAnalytics aiBriefing marketingOverview formTemplates consultationInsight caseWorkbookOptions salesAnalytics marketingAnalytics managementAnalytics archiveStats analysisSnapshot payments channelCosts marketingLimits marketingLimitHistory budgetPlan budgetPacing channelModel simulateAllocation marketingTracking placeWeekly channelResults limitAdvice analysisAssumptions'.split(' '));
+const WRITE = new Set('createInquiry updateInquiry deleteInquiry setInquiryStatus convertInquiry updateCase deleteCase saveFormSubmission createCalendarEvent cancelCalendarEvent updateCalendarEvent saveDocumentSettings createArchiveCard reviewArchiveItem saveFormTemplate resetFormTemplate importCaseWorkbook savePayment deletePayment saveChannelCost saveMarketingLimits saveMarketingTracking savePlaceWeekly deletePlaceWeekly saveChannelResult deleteChannelResult saveLimitAdvice decideLimitAdvice saveAnalysisAssumptions saveVaultRecord'.split(' '));
+// 운영자와 직원의 차이는 계정 관리(등록·승인·차단)뿐이다(2026-10-13). 업무 연산에는 운영자 전용이 없다.
+const OWNER_ONLY = new Set();
 const EXPORT = new Set(['exportData', 'exportCaseWorkbook', 'previewCaseWorkbook']);
 const TARGETS = {
   updateInquiry: ['inquiry', 'id'], deleteInquiry: ['inquiry', 'id'], setInquiryStatus: ['inquiry', 'id'], convertInquiry: ['inquiry', 'id'],
@@ -43,7 +43,7 @@ async function initialize(root, options) {
     await fsp.writeFile(path.join(root, 'server-cert.pem'), cert.cert, { flag: 'wx' });
     await fsp.writeFile(path.join(root, 'server-tls.enc'), JSON.stringify(encrypt(key, cert.privateKey, 'chiyu-office-tls/v1')), { flag: 'wx' });
     await fsp.writeFile(path.join(root, 'recovery-envelope.json'), JSON.stringify(wrapKey(key, recovery)), { flag: 'wx' });
-    const config = { version: 1, port: options.port ?? 43120, host: options.host ?? '0.0.0.0', runtimeRoot: path.resolve(options.runtimeRoot), publicArchive: path.resolve(options.publicArchive), allowedCidrs: options.allowedCidrs || ['127.0.0.0/8', '192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12'], secondaryBackup: '', marketingEnabled: true };
+    const config = { version: 1, port: options.port ?? 43120, host: options.host ?? '0.0.0.0', runtimeRoot: path.resolve(options.runtimeRoot), publicArchive: path.resolve(options.publicArchive), secondaryBackup: '', marketingEnabled: true };
     await fsp.writeFile(path.join(root, 'server-config.json'), JSON.stringify(config, null, 2), { flag: 'wx' });
     const auth = new OfficeAuth(path.join(root, 'office-control.sqlite3'));
     try { auth.provision(bootstrap, options.officeName || '치유 노무사사무소'); auth.set('key_canary', JSON.stringify(encrypt(key, 'chiyu-office', 'key-canary'))); } finally { auth.close(); }
@@ -60,21 +60,15 @@ async function start(root, options = {}) {
   const auth = new OfficeAuth(path.join(root, 'office-control.sqlite3'));
   if (decrypt(key, JSON.parse(auth.get('key_canary')), 'key-canary') !== 'chiyu-office') throw new Error('MASTER_KEY_MISMATCH');
   process.env.CHIIYU_OFFICE_SERVER = '1'; process.env.CHIIYU_APP_VERSION = VERSION;
+  // 예전 미리보기판이 저장한 GA 서비스 계정 키(개인키)는 더 쓰지 않으므로 서버 시작 때 지운다.
+  await fsp.rm(path.join(root, 'ga4.enc'), { force: true });
   const { openLocalVault } = require(path.join(config.runtimeRoot, 'localVault.js'));
   const { officeRequestIdentity } = require(path.join(config.runtimeRoot, 'officeRequestContext.js'));
-  const ga4Store = {
-    load: async () => fs.existsSync(path.join(root, 'ga4.enc')) ? decrypt(key, JSON.parse(await fsp.readFile(path.join(root, 'ga4.enc'), 'utf8')), 'server-ga4') : null,
-    save: async value => { await fsp.writeFile(path.join(root, 'ga4.enc'), JSON.stringify(encrypt(key, value, 'server-ga4'))); },
-    clear: async () => { await fsp.rm(path.join(root, 'ga4.enc'), { force: true }); }
-  };
-  const vault = await openLocalVault({ userData: path.join(root, 'business'), documents: path.join(root, 'documents'), publicArchive: config.publicArchive, keyProvider: { loadOrCreateKey: async () => Buffer.from(key) }, ga4Store });
+  const vault = await openLocalVault({ userData: path.join(root, 'business'), documents: path.join(root, 'documents'), publicArchive: config.publicArchive, keyProvider: { loadOrCreateKey: async () => Buffer.from(key) } });
   const business = new DatabaseSync(businessPath(root), { readOnly: true });
   auth.db.exec('CREATE TABLE IF NOT EXISTS record_versions(entity TEXT PRIMARY KEY,version INTEGER NOT NULL);');
   const revision = entity => auth.db.prepare('SELECT version FROM record_versions WHERE entity=?').get(entity)?.version || 0;
   const bump = entity => { auth.db.prepare('INSERT INTO record_versions(entity,version) VALUES(?,1) ON CONFLICT(entity) DO UPDATE SET version=version+1').run(entity); return revision(entity); };
-  const allowed = new net.BlockList();
-  for (const cidr of [...(config.allowedCidrs || []), '127.0.0.0/8']) { const [address, bits] = cidr.split('/'); allowed.addSubnet(address, Number(bits), net.isIP(address) === 6 ? 'ipv6' : 'ipv4'); }
-  const isAllowed = ip => ip === '::1' || allowed.check(ip.replace(/^::ffff:/, ''), net.isIP(ip.replace(/^::ffff:/, '')) === 6 ? 'ipv6' : 'ipv4');
   const certPem = await fsp.readFile(path.join(root, 'server-cert.pem'), 'utf8');
   const cert = new X509Certificate(certPem);
   const tlsKey = decrypt(key, JSON.parse(await fsp.readFile(path.join(root, 'server-tls.enc'), 'utf8')), 'chiyu-office-tls/v1');
@@ -100,9 +94,8 @@ async function start(root, options = {}) {
     if (typeof operation !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload) || !/^[a-f0-9-]{36}$/i.test(requestId || '')) fail('INVALID_REQUEST', '요청 형식을 확인해 주세요.');
     const who = { actorId: identity.actorId, deviceId: identity.deviceId };
     if(operation.startsWith('marketing.')) return {data:await marketing.dispatch(identity,input)};
-    const ownerOps = new Set(['accessOverview','saveUser','removeUser','setDeviceStatus','removeDevice','office.approveDevice','office.revokeDevice','office.backup','backupLocalVault','office.serverStatus']);
+    const ownerOps = new Set(['accessOverview','saveUser','removeUser','setDeviceStatus','removeDevice','office.approveDevice','office.revokeDevice']);
     if (ownerOps.has(operation) || OWNER_ONLY.has(operation)) auth.owner(identity);
-    if (identity.role === 'reviewer' && (WRITE.has(operation) || EXPORT.has(operation))) fail('READ_ONLY_ROLE', '검토자는 조회만 할 수 있습니다.', 403);
     if (operation === 'office.noteGet' || operation === 'office.noteSave') {
       auth.db.exec('CREATE TABLE IF NOT EXISTS private_notes(actor_id TEXT PRIMARY KEY,version INTEGER NOT NULL,text_enc TEXT NOT NULL);');
       const previous = auth.db.prepare('SELECT version,text_enc FROM private_notes WHERE actor_id=?').get(identity.actorId);
@@ -129,9 +122,11 @@ async function start(root, options = {}) {
     if (['office.backup','backupLocalVault'].includes(operation)) return { data: await createBackup({ root, auth, key, secondary: config.secondaryBackup }) };
     if (operation === 'sealSensitive') return { data: { kind: 'chiyu-server-sensitive', envelope: encrypt(key, payload.value, 'chiyu-server-sensitive/v1') } };
     if (operation === 'openSensitive') {
+      auth.event(who, 'sensitive.opened', null);
       if (payload.envelope?.kind !== 'chiyu-server-sensitive') fail('OLD_VAULT_NOT_MIGRATED', '기존 개인 PC에 봉인된 보호정보는 자동으로 이관하지 않습니다.');
       return { data: decrypt(key, payload.envelope.envelope, 'chiyu-server-sensitive/v1') };
     }
+    if (operation === 'vaultRecord') auth.event(who, 'sensitive.record_read', payload.subjectId ? String(payload.subjectId) : null);
     if (!(READ.has(operation) || WRITE.has(operation) || EXPORT.has(operation) || operation === 'vaultRecord')) fail('OPERATION_NOT_AVAILABLE', '이 사무소 공유판에서 아직 지원하지 않는 기능입니다.', 400);
     const mutates = WRITE.has(operation), requestHash = hash(JSON.stringify({ operation, payload }));
     if (mutates) {
@@ -180,7 +175,7 @@ async function start(root, options = {}) {
     const send = (status, value) => { if (response.writableEnded) return; response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Request-ID': requestId }); response.end(JSON.stringify(value)); };
     try {
       const ip = request.socket.remoteAddress || '';
-      if (!isAllowed(ip)) fail('NETWORK_NOT_ALLOWED', '허용된 사무실 또는 VPN 네트워크가 아닙니다.', 403);
+      // 접속 대역은 서버 PC의 Windows 방화벽 규칙이 막는다(설치 스크립트가 등록). 앱은 대역을 따로 검사하지 않는다.
       if (request.headers.origin) fail('NATIVE_CLIENT_REQUIRED', '치유 설치 프로그램에서 접속해 주세요.', 403);
       const route = request.url;
       throttle(ip, route);

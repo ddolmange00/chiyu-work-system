@@ -19,10 +19,10 @@ function client(trust){return {trust,token:randomBytes(32).toString('base64url')
   const recovery=fs.readFileSync(path.join(data,'handover/복구코드_별도보관.txt'),'utf8').match(/복구 코드: ([A-Za-z0-9_-]+)/)[1];
   service=await start(data,{autoMarketing:false,marketingOffline:true});
   const trust=await establishTrust(`https://127.0.0.1:${service.port}`,init.fingerprint);
-  const owner=client(trust),staff=client(trust),reviewer=client(trust);
+  const owner=client(trust),staff=client(trust);
   await owner.enroll('마케팅검증대표',code);const sp=await staff.enroll('마케팅검증직원');await owner.rpc('office.approveDevice',{deviceId:sp.deviceId,role:'staff'});
-  const rp=await reviewer.enroll('마케팅검증검토자');await owner.rpc('office.approveDevice',{deviceId:rp.deviceId,role:'reviewer'});
   assert.equal(koreanClock(new Date('2026-10-08T21:00:00Z')).time,'06:00');assert.equal(koreanClock(new Date('2026-10-08T21:00:00Z')).day,'2026-10-09');pass('Schedule uses explicit Korea time, not server OS timezone');
+  assert.equal(service.marketing.schedule().aiEnabled,true);assert.equal(service.marketing.schedule().collector,'server');pass('Nightly collection and AI drafts run on the server by default');
   const defaultStatus=await owner.rpc('marketing.settings-status');assert.equal(defaultStatus.hasAny,false);pass('New office inherits no developer advertising credentials');
   await owner.rpc('marketing.console-write',{name:'schedule',body:{enabled:false,time:'06:15',drafts:0,aiEnabled:false}});
   await service.marketing.ensure();assert.equal(service.marketing.state,'ready');pass('Bundled standalone Python worker starts without Electron or an open desktop');
@@ -31,10 +31,8 @@ function client(trust){return {trust,token:randomBytes(32).toString('base64url')
   const fresh=await staff.rpc('marketing.console',{name:'freshness'});assert.equal(fresh.ok,true);assert.equal(fresh.data.collector.mode,'server');pass('Approved staff reads real central marketing freshness and collector state');
   const today=await owner.rpc('marketing.console',{name:'today'});assert.equal(today.ok,true);assert.equal(today.data.actual_month_spend,null);assert.equal(today.data.spend_missing,true);pass('Estimated bidding budget is never presented as actual advertising expenditure');
   const keywords=await owner.rpc('marketing.console',{name:'keywords'});assert.equal(keywords.ok,true);assert.ok(JSON.stringify(keywords.data).length>100);pass('Packaged keyword dataset is queryable through the real Python engine');
-  await denied(()=>staff.rpc('marketing.settings-save',{patch:{NAVER_API_KEY:'DO_NOT_SAVE'}}),'OWNER_REQUIRED');
-  await denied(()=>staff.rpc('marketing.console-write',{name:'ads/push',body:{confirm:true}}),'OWNER_REQUIRED');pass('Staff cannot change server credentials or execute advertising writes');
+  await denied(()=>staff.rpc('marketing.console-write',{name:'ads/push',body:{confirm:false}}),'CONFIRMATION_REQUIRED');pass('Staff advertising writes need the same explicit confirmation as the owner');
   await denied(()=>owner.rpc('marketing.console-write',{name:'ads/push',body:{confirm:false}}),'CONFIRMATION_REQUIRED');pass('Owner advertising request without confirmation is rejected before worker dispatch');
-  await denied(()=>reviewer.rpc('marketing.console-write',{name:'kin-queue/done',body:{docId:'1'}}),'READ_ONLY_ROLE');pass('Reviewer cannot modify marketing workflow records');
   await denied(()=>owner.rpc('marketing.console',{name:'../../private'}),'MARKETING_ROUTE_DENIED');
   await denied(()=>owner.rpc('marketing.console-write',{name:'schedule',body:{time:'25:80'}}),'INVALID_SCHEDULE');pass('Route traversal and invalid schedule are rejected');
   const noStart=await staff.rpc('marketing.console-write',{name:'auto-refresh',body:{force:false}});assert.deepEqual(noStart.data.started,[]);pass('Opening staff marketing tabs does not start another automatic collector');

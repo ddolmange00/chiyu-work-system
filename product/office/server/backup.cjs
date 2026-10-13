@@ -32,8 +32,7 @@ async function createBackup({ root, auth, key, secondary = '' }) {
       certificate: await fsp.readFile(path.join(root, 'server-cert.pem'), 'utf8'),
       tlsKey: JSON.parse(await fsp.readFile(path.join(root, 'server-tls.enc'), 'utf8')),
       // Server-side credentials are encrypted; no personal Claude sessions are copied.
-      marketingCredentials: fs.existsSync(path.join(root, 'marketing-credentials.enc')) ? JSON.parse(await fsp.readFile(path.join(root, 'marketing-credentials.enc'), 'utf8')) : null,
-      ga4Credentials: fs.existsSync(path.join(root, 'ga4.enc')) ? JSON.parse(await fsp.readFile(path.join(root, 'ga4.enc'), 'utf8')) : null
+      marketingCredentials: fs.existsSync(path.join(root, 'marketing-credentials.enc')) ? JSON.parse(await fsp.readFile(path.join(root, 'marketing-credentials.enc'), 'utf8')) : null
     };
     const createdAt = new Date().toISOString();
     const wrappedKey = JSON.parse(await fsp.readFile(path.join(root, 'recovery-envelope.json'), 'utf8'));
@@ -96,7 +95,6 @@ async function restoreBackup(filename, recoveryCode, destination) {
     await fsp.writeFile(path.join(root, 'recovery-envelope.json'), JSON.stringify(item.wrappedKey));
     if (body.marketingCredentials) await fsp.writeFile(path.join(root, 'marketing-credentials.enc'), JSON.stringify(body.marketingCredentials));
     await restoreMarketing(root, body.marketingFiles);
-    if (body.ga4Credentials) await fsp.writeFile(path.join(root, 'ga4.enc'), JSON.stringify(body.ga4Credentials));
     saveKey(path.join(root, 'master-key.dpapi'), key);
     // A restored old backup must not resurrect a previously revoked device token.
     const db = new DatabaseSync(path.join(root, 'office-control.sqlite3'));
