@@ -64,12 +64,12 @@ describe('마케팅 기준값', () => {
   it('바꾼 칸마다 이력이 남고, 사유도 함께 적힌다', async () => {
     const { vault } = await openVault();
     await vault.request('saveMarketingLimits', { body: {
-      monthlyBudget: 600_000, maxMonthCost: 600_000, bidBasis: '막차가', reason: '유입 기록 30건 확인 후 1단계 승급'
+      monthlyBudget: 600_000, maxMonthCost: 600_000, bidBasis: '하루진입가', reason: '유입 기록 30건 확인 후 1단계 승급'
     } });
 
     const history = await vault.request('marketingLimitHistory', { limit: 50 }) as History;
     expect(history.current.monthlyBudget).toBe(600_000);
-    expect(history.current.bidBasis).toBe('막차가');
+    expect(history.current.bidBasis).toBe('하루진입가');
 
     const fields = history.items.map((row) => String(row.field));
     expect(fields).toContain('monthlyBudget');
