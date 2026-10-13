@@ -24,13 +24,13 @@ import { AnalysisAssumptionsEditor, BidCapsWidget, ChannelCostEditor, KeywordAna
 import {
   ActionsWidget, adSpendFrom, AlertsWidget, BidSimulator, BriefingWidget, BudgetPlanner, ChannelLedger, ChannelPlanTable, DataStatusRow,
   engineSay, FreshnessBar, KeywordCharts, KeywordDetailDialog, KeywordEconomics, KinOpportunities, KpiStrip,
-  LocalChannelsWorkspace, MarketingArchiveFolder, MarketingFreshnessProvider, PlaceWorkspace, RecommendationsWidget,
-  trackedUrl, TrafficTrend, useFreshness, useSharedAnalysis, WebTrafficWorkspace, type Tracking
+  MarketingArchiveFolder, MarketingFreshnessProvider, OtherChannelsWorkspace, PlaceWorkspace, RecommendationsWidget,
+  trackedUrl, TrafficTrend, useFreshness, useSharedAnalysis, type Tracking
 } from './marketingChannels.js';
 
-type MarketingView = 'summary'|'analysis'|'keywords'|'ads'|'knowledge'|'place'|'local'|'web'|'ai'|'report'|'public-data'|'settings';
+type MarketingView = 'summary'|'analysis'|'keywords'|'ads'|'knowledge'|'place'|'etc'|'ai'|'report'|'public-data'|'settings';
 type Page = 'today'|'consultations'|'consultation-detail'|'new-inquiry'|'engagement'|'cases'|'case-detail'|'deadlines'|'archive'|'marketing-overview'|'analytics-leads'|'analytics-revenue'|'imports'|'forms'|'security'|'system';
-type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'|'reviewer'};device:{id:string;name:string;status:string;networkZone:string};vault:{status:string;aLayer:string;bLayer:string}};
+type Session = {actor:{id:string;displayName:string;role:'owner'|'staff'};device:{id:string;name:string;status:string;networkZone:string};vault:{status:string;aLayer:string;bLayer:string}};
 type Inquiry = {inquiry_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;pii_masked?:boolean;consultation_note?:string;source:string;referrer_name?:string;source_detail?:string;disease_detail?:string;received_at?:string;consulted_at?:string;search_keyword?:string|null;campaign_code?:string|null;lost_reason?:string|null;first_response_at?:string|null;occupation_hint?:string;disease_hint?:string;status:string;next_contact_at?:string;created_at:string;owner?:string};
 type CaseRow = {case_id:string;title:string;disease_id:string;stage:string;next_action?:string;due_at?:string;agreement_at:string;intake_at:string;customer_id:string;display_alias:string;display_name?:string;phone_last4:string;phone_display?:string;owner:string};
 
@@ -38,8 +38,8 @@ type CaseRow = {case_id:string;title:string;disease_id:string;stage:string;next_
 // 유입 경로. 「온라인」과 「네이버 검색」, 「광고」와 「현수막」이 겹쳐 무엇을 고를지 애매했다.
 // 사무소가 실제로 부르는 이름으로 맞추고(2026-09-08), 경로마다 더 물을 것을 따로 받는다 —
 // 「홍보」로만 적어 두면 무슨 홍보였는지 나중에 알 수 없다.
-const sourceDetailLabels:Record<string,string>={'지인소개':'소개해 주신 분','영업':'영업사원 이름','홍보':'어떤 홍보였는지','온라인':'어디서 보셨는지','플레이스':'어떤 검색어로 찾으셨는지','당근':'광고였는지 프로필이었는지','밴드':'어느 밴드였는지','지하철':'어느 역·노선','기타':'어떻게 알고 오셨는지'};
-const sourceDetailHints:Record<string,string>={'지인소개':'예: 김철수','영업':'예: 박영업','홍보':'예: 현수막·전단·버스 광고','온라인':'예: 네이버 검색·블로그·유튜브','플레이스':'예: 네이버 지도에서 보고 전화','당근':'예: 당근 광고·비즈프로필','밴드':'예: 밴드 글·광고','지하철':'예: 2호선 신도림역','기타':'예: 병원에서 안내받음'};
+const sourceDetailLabels:Record<string,string>={'지인소개':'소개해 주신 분','영업':'영업사원 이름','홍보':'어떤 홍보였는지','온라인':'어디서 보셨는지','플레이스':'어떤 검색어로 찾으셨는지','지하철':'어느 역·노선','기타':'어떻게 알고 오셨는지'};
+const sourceDetailHints:Record<string,string>={'지인소개':'예: 김철수','영업':'예: 박영업','홍보':'예: 현수막·전단·버스 광고','온라인':'예: 네이버 검색·블로그·유튜브','플레이스':'예: 네이버 지도에서 보고 전화','지하철':'예: 2호선 신도림역','기타':'예: 병원에서 안내받음'};
 /** 오늘 날짜를 date 입력칸이 받는 모양(2026-09-08)으로. 시간대를 건드리지 않는다. */
 function todayInputValue():string{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`}
 function dateInputValue(value?:string|null):string{if(!value)return todayInputValue();const date=new Date(value);if(Number.isNaN(date.valueOf()))return todayInputValue();return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`}
@@ -120,7 +120,7 @@ const navGroups=[
   {label:'지식',items:[['archive','아카이브',Search]]},
   {label:'성장',items:[['marketing-overview','마케팅',Megaphone]]},
   {label:'경영',items:[['analytics-revenue','경영 분석',BarChart3]]},
-  {label:'관리',owner:true,items:[['system','설정',Settings]]}
+  {label:'관리',items:[['system','설정',Settings]]}
 ] as const;
 
 // Ctrl+1~9 가 가리키는 화면. 사이드바에 보이는 순서와 같아야 하므로 여기서 한 번만 정한다.
@@ -183,7 +183,7 @@ export function App(){
   </div>:null;
   return <div className={`app professional-desk${navFolded?' nav-folded':''}`}>
     <aside className={`sidebar ${navOpen?'open':''}`}><div className="brand"><div className="brand-seal" aria-hidden="true"/><div className="brand-logo" role="img" aria-label="노동법률사무소 치유"/><button className="mobile-close" aria-label="메뉴 닫기" onClick={()=>setNavOpen(false)}><X/></button></div><button type="button" className="nav-fold-btn" aria-label={navFolded?'카테고리 펼치기':'카테고리 접기'} aria-pressed={navFolded} onClick={toggleNav}>{navFolded?<PanelLeftOpen/>:<PanelLeftClose/>}</button>
-      <nav aria-label="주요 메뉴">{navGroups.map(group=>('owner' in group&&group.owner)&&role!=='owner'?null:<div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={shortcutPages.indexOf(id as Page)<9?`${label} (Ctrl+${shortcutPages.indexOf(id as Page)+1})`:label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
+      <nav aria-label="주요 메뉴">{navGroups.map(group=><div className="nav-group" key={group.label}><span>{group.label}</span>{group.items.map(([id,label,Icon])=>{const active=page===id;return <button key={id} className={active?'active':''} aria-current={active?'page':undefined} title={shortcutPages.indexOf(id as Page)<9?`${label} (Ctrl+${shortcutPages.indexOf(id as Page)+1})`:label} onClick={()=>navigate(id as Page)}><Icon/><b>{label}</b>{active&&<i aria-hidden="true"/>}</button>})}</div>)}</nav>
       <div className="vault-state"><span className="signal"/><div><strong>{officeMode?'사무소 서버에 저장':'이 컴퓨터에 저장'}</strong><small>{session.data!.device.name} · {officeMode?'HTTPS 암호화 연결':'외부 서버 없음'}</small></div></div>
     </aside>
     <main className={`workspace${page==='marketing-overview'?' workspace-marketing':''}`}>
@@ -191,7 +191,7 @@ export function App(){
         <button className="menu-button" aria-label="메뉴 열기" onClick={()=>setNavOpen(true)}><Menu/></button>
         <div className="connection"><Database/><b>암호화 정상</b></div>
         <div className="top-spacer"/>
-        <div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?(officeMode?'사무소 운영자':'개인 컴퓨터 운영자'):role==='staff'?'일반 사용자':'검수자'}</small></div></div>
+        <div className="profile"><span>{session.data!.actor.displayName[0]}</span><div><b>{session.data!.actor.displayName}</b><small>{role==='owner'?(officeMode?'사무소 운영자':'개인 컴퓨터 운영자'):'직원'}</small></div></div>
       </header>
       <div className={`content${page==='marketing-overview'?` marketing-content marketing-content-${marketingView}`:''}`}>
         {page==='today'&&<Today onOpenCase={openCase} onNew={()=>navigate('new-inquiry')} onDeadlines={()=>navigate('deadlines')} onConsultations={()=>navigate('consultations')} actorId={session.data!.actor.id}/>}
@@ -205,12 +205,12 @@ export function App(){
         {page==='archive'&&<IntegratedArchive role={role} onOpenCase={openCase}/>}
         {page==='analytics-revenue'&&<BusinessAnalytics/>}
         {page==='marketing-overview'&&<>{officeMode&&<OfficeMarketingPanel role={role}/>}<MarketingConsole view={marketingView} onViewChange={setMarketingView} actor={session.data!.actor.displayName}/></>}
-        {page==='system'&&<LocalDataManagement/>} 
+        {page==='system'&&<LocalDataManagement role={role}/>} 
       </div>
       {<footer className="version-bar"><span>{officeMode?'치유 0.8.0-office-preview.2':'치유 0.7.10-local'}</span><span>{officeMode?'업무자료는 사무소 서버에 저장':'외부 업무 서버 없음'}</span><span>{officeMode?'사무소 공유판 검증본':'개인 컴퓨터용'}</span><b>{session.data!.vault.status==='connected'?(officeMode?'서버 연결 정상':'개인금고 정상'):'연결 확인 필요'}</b></footer>}
     </main>
     {/* navigate 가 마케팅으로 갈 때 보기를 console 로 되돌리므로 그 뒤에 ai 로 덮는다. */}
-    {(!officeMode||role==='owner')&&<AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>}
+    {<AiDock onExpand={()=>{navigate('marketing-overview');setMarketingView('ai')}}/>}
     {shortcutSheet}
   </div>;
 }
@@ -366,7 +366,7 @@ type AccessUser={userId:string;displayName:string;role:string;memo?:string;statu
 type AccessDevice={deviceId:string;deviceName:string;userName:string;status:string;networkZone:string;appVersion?:string;firstSeenAt:string;lastSeenAt:string;decidedAt?:string;decidedReason?:string;isThisComputer:boolean};
 type AccessOverview={users:AccessUser[];devices:AccessDevice[];pendingCount:number;remoteAccess:{enabled:boolean;reason:string}};
 
-const accessRoleLabels:Record<string,string>={owner:'운영자',staff:'직원',reviewer:'검수자'};
+const accessRoleLabels:Record<string,string>={owner:'운영자',staff:'직원'};
 const accessDeviceStatus:Record<string,string>={allowed:'허용',pending:'승인 대기',blocked:'차단'};
 
 // 이 프로그램을 누가 어느 컴퓨터에서 쓰는지. 운영자가 허용·차단·삭제한다.
@@ -404,7 +404,7 @@ function AccessControl(){
       </div>
       {adding&&<form className="access-add-form" onSubmit={addUser}>
         <label><span>이름</span><input name="displayName" required maxLength={80} placeholder="예: 김노무"/></label>
-        <label><span>역할</span><select name="role" defaultValue="staff"><option value="staff">직원 — 사건과 문의를 처리합니다</option><option value="reviewer">검수자 — 자체 아카이브를 확인합니다</option></select></label>
+        <label><span>역할</span><select name="role" defaultValue="staff"><option value="staff">직원 — 운영자와 같은 업무를 처리합니다</option></select></label>
         <label><span>메모</span><input name="memo" maxLength={300} placeholder="담당 업무 등"/></label>
         <Button type="submit" disabled={busy}>등록</Button>
       </form>}
@@ -452,9 +452,11 @@ const settingsSections:ReadonlyArray<readonly[SettingsSection,string]>=[
   ['vault','저장·백업'],['case-form','사건 양식'],['document','서류 서식'],['limits','분석 기준값'],['access','계정·기기']
 ];
 
-function LocalDataManagement(){
+// 운영자와 직원이 다른 곳은 계정 관리(등록·승인)뿐이다. 「계정·기기」 절은 운영자에게만 보인다.
+function LocalDataManagement({role}:{role:'owner'|'staff'}){
+  const sections=settingsSections.filter(([id])=>id!=='access'||role==='owner');
   const[status,setStatus]=useState<LocalVaultStatus|null>(null);const[busy,setBusy]=useState(false);const[message,setMessage]=useState('');
-  const[section,setSection]=useState<SettingsSection>(()=>{try{const saved=localStorage.getItem('chiyu.settings.section');return settingsSections.some(([id])=>id===saved)?saved as SettingsSection:'vault'}catch{return 'vault'}});
+  const[section,setSection]=useState<SettingsSection>(()=>{try{const saved=localStorage.getItem('chiyu.settings.section');return sections.some(([id])=>id===saved)?saved as SettingsSection:'vault'}catch{return 'vault'}});
   const choose=(next:SettingsSection)=>{setSection(next);try{localStorage.setItem('chiyu.settings.section',next)}catch{/* 저장 못 해도 화면은 바뀐다 */}};
   // 금고 상태 읽기가 실패하면 「확인 중」에 영원히 머물렀다. 실패는 그대로 보인다.
   const[loadError,setLoadError]=useState('');
@@ -465,7 +467,7 @@ function LocalDataManagement(){
   return <>
     <PageTitle title="설정" description="자료 저장과 백업, 양식과 서식, 분석 기준값, 계정을 절마다 나눠 관리합니다."/>
     <div className="tabs settings-tabs" role="tablist" aria-label="설정 절">
-      {settingsSections.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={section===id} className={section===id?'active':''} onClick={()=>choose(id)}>{label}</button>)}
+      {sections.map(([id,label])=><button key={id} type="button" role="tab" aria-selected={section===id} className={section===id?'active':''} onClick={()=>choose(id)}>{label}</button>)}
     </div>
 
     {section==='vault'&&<>
@@ -508,7 +510,7 @@ function LocalDataManagement(){
     {section==='case-form'&&<FormTemplateEditor/>}
     {section==='document'&&<DocumentFormEditor/>}
     {section==='limits'&&<><MarketingLimitsEditor/><AnalysisAssumptionsEditor/></>}
-    {section==='access'&&(officeMode?<Notice tone="info" title="상단의 서버·직원 관리에서 관리하세요">운영자는 직원과 검토자 승인, 추가 PC 연결, 권한 변경, 분실·퇴사 기기 차단을 할 수 있습니다. 서버 PC의 Windows 로그인과 사무소 운영자 권한은 별개입니다.</Notice>:<AccessControl/>)}
+    {section==='access'&&(officeMode?<Notice tone="info" title="상단의 서버·직원 관리에서 관리하세요">운영자만 직원 계정 등록·승인, 추가 PC 연결, 분실·퇴사 기기 차단을 할 수 있습니다. 서버 PC의 Windows 로그인과 사무소 운영자 권한은 별개입니다.</Notice>:<AccessControl/>)}
   </>;
 }
 
@@ -1084,15 +1086,14 @@ const marketingPrimaryViews=[
   {id:'ads' as const,label:'검색광고',title:'검색광고',description:'광고에 넣어 둔 검색어와 비용을 보고 켜고 끕니다.',icon:Megaphone},
   {id:'knowledge' as const,label:'지식iN',title:'지식iN',description:'어느 질문에 답해야 하는지 고르고 답변 작업으로 잇습니다.',icon:Newspaper},
   {id:'place' as const,label:'플레이스',title:'플레이스',description:'플레이스가 전화와 길찾기를 얼마나 만들고 있는지 봅니다.',icon:MapPin},
-  {id:'local' as const,label:'당근·밴드',title:'당근·밴드',description:'지역 매체에 쓴 돈이 문의를 만들었는지 봅니다.',icon:UsersRound},
-  {id:'web' as const,label:'웹 유입',title:'웹 유입',description:'사이트에 누가 와서 무엇을 했는지 봅니다.',icon:Activity},
+  {id:'etc' as const,label:'기타',title:'기타',description:'배분 계산에 넣지 않는 매체의 집행 결과를 직접 적고 매체 이름별로 합쳐 봅니다.',icon:UsersRound},
   {id:'ai' as const,label:'에이전트',title:AI_AGENT_NAME,description:'왜 그런지 묻고, 블로그·답변 초안을 맡깁니다.',icon:Sparkles}
 ];
 
 const marketingUtilityViews=[
   {id:'report' as const,label:'분석 리포트',description:'엔진이 만든 리포트 한 장 — 요금표·지식iN·기기별 보기·성과 추세.',icon:Newspaper},
   {id:'public-data' as const,label:'공공 데이터',description:'공개 판정자료로 사무소 밖의 판정 분포를 봅니다.',icon:Database},
-  {id:'settings' as const,label:'API 설정',description:'네이버·GA4 연결값과 랜딩 URL, 새벽 자동수집을 여기서 정합니다.',icon:KeyRound}
+  {id:'settings' as const,label:'API 설정',description:'네이버 연결값과 랜딩 URL, 새벽 자동수집을 여기서 정합니다.',icon:KeyRound}
 ];
 
 type MarketingKnowledgeCategory='overlap'|'internal'|'few'|'total';
@@ -1587,8 +1588,7 @@ function MarketingConsole({view,onViewChange,actor}:{view:MarketingView;onViewCh
     {view==='keywords'&&<MarketingKeywords onOpenSettings={openSettings}/>}
     {view==='ads'&&<AdsPage onOpenSettings={openSettings}/>}
     {view==='place'&&<PlaceWorkspace/>}
-    {view==='local'&&<LocalChannelsWorkspace/>}
-    {view==='web'&&<WebTrafficWorkspace/>}
+    {view==='etc'&&<OtherChannelsWorkspace/>}
     {view==='public-data'&&<PublicDataAnalysis/>}
     {view==='knowledge'&&<div>
       <KinOpportunities actor={actor}/>
@@ -1633,7 +1633,7 @@ const QUICK_ASKS=[
   {label:'초안 파일로 만들기',prompt:'우선순위가 높은 글감 세 개를 골라 각각 블로그 초안을 쓰고, 작업 폴더에 「초안_(검색어).md」 파일로 저장해 주세요. 다 만든 뒤 무엇을 어디에 만들었는지 목록으로 알려 주세요.'},
   {label:'블로그 글 쓰기(파워블로그 형식)',prompt:'블로그 글 초안을 하나 써 주십시오. 먼저 keyword_detail 또는 keyword_summary 로 이번에 쓸 키워드를 고르고, 왜 그 키워드인지(의도·점수 구성·경쟁) 한 줄로 밝혀 주십시오. 그다음 마케팅_플레이북.md §12 의 글 구조를 그대로 따릅니다 — 질문형 제목 → 첫 3문장 안의 답 → 근거 블록(고시·법조·판례 번호) → 비식별 사례 1건 → 절차 체크리스트 → 다음 행동 하나 → 면책·출처. §12 의 8규칙(1차 출처 인용·템플릿 문장 금지·키워드 밀도 목표 없음)과 §13 「쓰지 않는 표현」을 지키고, 글자 수·이미지 수 권장치는 제시하지 마십시오. 완성한 초안은 작업 폴더에 파일로 남기고 파일명을 알려 주십시오.'},
   {label:'이번 주 지식iN 답변 3개 초안',prompt:'kin_opportunities 로 이번 주 답할 질문을 고르고 3개를 골라 답변 초안을 써 주십시오. 고른 이유를 점수 구성(답변 적음·48시간 이내·미채택·본문 길이·도메인어)으로 각각 한 줄씩 밝혀 주십시오. Exa 가 설정되지 않아 자료가 얇으면 그렇다고 먼저 말하고 있는 것만으로 세우십시오. 답변 본문은 §11 지식iN 항목대로 정보만 쓰고 사무소 소개는 서명란에만 둡니다. 세 답변에 같은 문장을 재사용하지 마십시오(반복 게시 금지). 마지막에, 이 세 질문과 같은 키워드로 이번 주에 발행할 블로그 글 제목 하나를 제안해 주십시오.'},
-  {label:'매체 배분 검토',prompt:'지금 매체 배분이 맞는지 검토해 주십시오. 사무소_지표.json 의 limits·pacing·channelResults·place·ga4 와 ad_registry 를 읽고, 매체별로 지출·리드·문의당 비용·착수당 비용을 표로 세우되 비율에는 n 과 95% 구간을 붙이십시오. 표본이 얇은 매체는 순위를 매기지 말고 「판단 보류 — 약 몇 건 더 필요」로 두십시오. 플레이북 §11 의 매체별 최소 단위(당근 일 500원·밴드 지역 CPM 1,000원·플레이스광고 CPC 50~5,000원)와 §14 의 60:40(철칙 아닌 범위 50~70)을 근거로 다음 달 배분안을 하나만 제시하고, §9 의 여덟 칸(대상값·지금값·권고값·근거자료·계산·확신도·반대근거·재검토)을 모두 채우십시오. 한 칸이라도 못 채우면 권고하지 말고 무엇을 더 재야 하는지 말해 주십시오.'}
+  {label:'매체 배분 검토',prompt:'지금 매체 배분이 맞는지 검토해 주십시오. 사무소_지표.json 의 limits·pacing·channelResults·place 와 ad_registry 를 읽고, 매체별로 지출·리드·문의당 비용·착수당 비용을 표로 세우되 비율에는 n 과 95% 구간을 붙이십시오. 표본이 얇은 매체는 순위를 매기지 말고 「판단 보류 — 약 몇 건 더 필요」로 두십시오. 배분 대상은 온라인(파워링크)과 플레이스뿐이며 channelResults 에서 modeled 가 아닌 줄(「기타」 탭 기록)은 참고용이라 배분에 넣지 마십시오. 플레이북 §11 의 매체별 최소 단위(플레이스광고 CPC 50~5,000원)와 §14 의 60:40(철칙 아닌 범위 50~70)을 근거로 다음 달 배분안을 하나만 제시하고, §9 의 여덟 칸(대상값·지금값·권고값·근거자료·계산·확신도·반대근거·재검토)을 모두 채우십시오. 한 칸이라도 못 채우면 권고하지 말고 무엇을 더 재야 하는지 말해 주십시오.'}
 ];
 
 /**

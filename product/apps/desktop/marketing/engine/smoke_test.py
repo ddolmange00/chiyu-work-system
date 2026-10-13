@@ -671,7 +671,7 @@ def _check_ad_bulk(adaccount, adpush, adselect, pd) -> bool:
     if not (g_on.get("검증됨") and cf.groups[main_gid].get("userLock") is False
             and rbd.get("검증됨") and cf.campaign.get("deliveryMethod") == "STANDARD" and cf.campaign.get("dailyBudget") == 5000):
         fails.append(f"사무소 그룹 켜기·캠페인 예산+소진 방식 — {g_on.get('요약')} / {rbd.get('요약')}")
-    # 홈페이지 비즈채널 — 블로그 말고 GA4 가 있는 홈페이지로. 주소는 도메인까지만, 같은 사이트·네이버 주소는 거부.
+    # 홈페이지 비즈채널 — 블로그 말고 검색어별 주소(UTM)를 붙일 수 있는 홈페이지로. 주소는 도메인까지만, 같은 사이트·네이버 주소는 거부.
     for bad_site in ("blog.naver.com/chiyu82", "https://www.chiyu.example.com/x"):
         try:
             adaccount.create_site_channel(cf, site=bad_site, name="홈", confirm=True, diag=ok_diag)

@@ -80,7 +80,7 @@ const hostOf = (url: string | null | undefined) => {
 };
 /**
  * 광고를 누르면 가는 곳이 무엇인가. 네이버는 블로그도 「웹사이트」 비즈채널로 등록받지만,
- * 블로그에는 GA4 같은 분석 스크립트를 넣을 수 없어 UTM 으로 무엇을 보느냐가 달라진다.
+ * 블로그에는 방문 분석 스크립트를 넣을 수 없어 UTM 으로 무엇을 보느냐가 달라진다.
  */
 const siteKind = (url: string | null | undefined) => {
   const host = hostOf(url);
@@ -692,8 +692,8 @@ function NewGroupForm({ campaigns, groups, channels, limits, tracking, urlPatter
     <div className="ads-site-box">
       <strong>이 그룹의 광고를 누르면</strong>
       <p><b>{site?.site ?? '사이트를 고르세요'}</b> — {kind}</p>
-      {kind === '네이버 블로그' && <p className="ads-warn-soft">네이버에는 「웹사이트」 채널로 등록돼 있지만 실제로는 <b>네이버 블로그</b>입니다. 블로그에는 GA4 같은 분석 도구를 넣을 수 없어서,
-        UTM 을 붙여도 «어느 검색어로 와서 무엇을 했나»를 GA4 로 볼 수 없습니다. 검색어별 클릭·비용은 네이버 광고 성과로, 문의는 받을 때 「어떤 검색어로 보셨어요」로 봅니다.
+      {kind === '네이버 블로그' && <p className="ads-warn-soft">네이버에는 「웹사이트」 채널로 등록돼 있지만 실제로는 <b>네이버 블로그</b>입니다. 블로그에는 방문 분석 도구를 넣을 수 없어서,
+        UTM 을 붙여도 «어느 검색어로 와서 무엇을 했나»를 따로 볼 방법이 없습니다. 검색어별 클릭·비용은 네이버 광고 성과로, 문의는 받을 때 「어떤 검색어로 보셨어요」로 봅니다.
         홈페이지로 보내려면 위 「＋ 홈페이지(웹사이트) 등록」으로 등록하고, 검수를 통과하면 여기서 고르세요.</p>}
       <p>검색어마다 붙는 주소(UTM): {urlPattern ? <code className="mkc-url">{urlPattern}</code>
         : <em>랜딩 URL 이 없어 검색어별 주소 없이 사이트 주소로만 연결됩니다{onOpenSettings && <> · <button type="button" className="mk-w-link" onClick={onOpenSettings}>API 설정 → 랜딩 URL 과 UTM</button></>}</em>}</p>
@@ -1368,7 +1368,7 @@ function CampaignTable({ campaigns, byGroup, onChanged }: { campaigns: Campaign[
   </div>;
 }
 
-/** 홈페이지(웹사이트) 비즈채널 등록 — 광고를 누르면 블로그가 아니라 GA4 가 있는 홈페이지로. */
+/** 홈페이지(웹사이트) 비즈채널 등록 — 광고를 누르면 블로그가 아니라 검색어별 주소(UTM)를 붙일 수 있는 홈페이지로. */
 function SiteChannelForm({ channels, landing, confirmed, busy, onSubmit }: { channels: SiteChannel[]; landing: string; confirmed: boolean; busy: boolean; onSubmit: (site: string, name: string, siteName: string) => void }) {
   const suggested = landing && siteKind(landing) !== '네이버 블로그' ? landing : '';
   const [site, setSite] = useState(suggested);
@@ -1387,7 +1387,7 @@ function SiteChannelForm({ channels, landing, confirmed, busy, onSubmit }: { cha
               : [...siteName.trim()].length < 1 || [...siteName.trim()].length > 10 ? `광고에 보일 사이트 이름은 1~10자입니다(지금 ${[...siteName.trim()].length}자)` : '';
   return <div className="ads-site-channel">
     <p className="ads-structure">광고를 누르면 가는 곳은 네이버에 <b>비즈채널</b>로 등록된 사이트만 고를 수 있습니다. 지금 계정에는 아래 {count(channels.length)}개가 있습니다.
-      홈페이지를 등록하면 네이버가 검수하고, 통과하면 「새 광고그룹 만들기」에서 고를 수 있습니다. 홈페이지에는 GA4 가 있어서 검색어별 주소(UTM)로 <b>어느 검색어로 와서 무엇을 했는지</b>를 GA4 에서 볼 수 있습니다.</p>
+      홈페이지를 등록하면 네이버가 검수하고, 통과하면 「새 광고그룹 만들기」에서 고를 수 있습니다. 홈페이지로 보내면 검색어별 주소(UTM)로 <b>어느 검색어로 들어왔는지</b>를 주소에 남길 수 있습니다.</p>
     <ul className="ads-channel-list">{channels.map((item) => <li key={item.id}><b>{item.site ?? item.name}</b> — {siteKind(item.site)} · {item.name} · <span className={channelOk(item) ? 'ads-ok' : 'ads-warn'}>{channelState(item)}</span></li>)}</ul>
     <form onSubmit={(event) => { event.preventDefault(); if (!problem) onSubmit(site.trim(), name.trim(), siteName.trim()); }}>
       <label><span>홈페이지 주소</span><input value={site} placeholder="https://chiyusanjae.com" onChange={(event) => setSite(event.target.value)} />

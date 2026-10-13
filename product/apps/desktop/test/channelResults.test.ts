@@ -1,4 +1,4 @@
-// 당근·밴드 집행 결과 — 광고 API 가 없어 결과를 기간 단위로 받아 읽는다.
+// 매체 집행 결과(플레이스광고 · 기타 탭) — 광고 API 가 없어 결과를 기간 단위로 받아 읽는다.
 // 🔴 분모가 0 이면 비율을 만들지 않는다. 0클릭을 「0원짜리 클릭」으로 적지 않는다.
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -41,7 +41,7 @@ type Interval = { k: number; n: number; rate: number | null; low: number | null;
 type ResultRow = { id: string; channel: string; spend: number; impressions: number; clicks: number; leads: number; ctr: Interval; cpc: number | null; cpl: number | null };
 type ChannelResults = {
   items: ResultRow[];
-  byChannel: Array<{ channel: string; spend: number; clicks: number; leads: number; ctr: Interval; cpl: number | null; minUnit: number; rule: string }>;
+  byChannel: Array<{ channel: string; spend: number; clicks: number; leads: number; ctr: Interval; cpl: number | null; modeled: boolean; rule: string }>;
   rules: Record<string, Record<string, unknown>>;
 };
 type Pacing = {
@@ -51,10 +51,10 @@ type Pacing = {
 };
 
 const entry = (body: Record<string, unknown>) => ({
-  body: { channel: '당근', period_start: '2026-09-01', period_end: '2026-09-07', spend: 30_000, impressions: 1_000, clicks: 50, leads: 2, ...body }
+  body: { channel: '플레이스광고', period_start: '2026-09-01', period_end: '2026-09-07', spend: 30_000, impressions: 1_000, clicks: 50, leads: 2, ...body }
 });
 
-describe('지역·소셜 매체 결과', () => {
+describe('매체 집행 결과', () => {
   it('CTR 은 구간으로, CPC·CPL 은 분모가 있을 때만 낸다', async () => {
     const vault = await openVault();
     await vault.request('saveChannelResult', entry({}));
@@ -66,39 +66,56 @@ describe('지역·소셜 매체 결과', () => {
     expect(row.cpl).toBe(15_000);
 
     // 리드가 0이면 「건당 얼마」가 없다 — 0원이 아니라 없음이다.
-    await vault.request('saveChannelResult', entry({ channel: '밴드', leads: 0, clicks: 0, impressions: 0, spend: 10_000 }));
+    await vault.request('saveChannelResult', entry({ channel: '현수막', leads: 0, clicks: 0, impressions: 0, spend: 10_000 }));
     const both = await vault.request('channelResults', {}) as ChannelResults;
-    const band = both.items.find((item) => item.channel === '밴드')!;
-    expect(band.cpl).toBeNull();
-    expect(band.cpc).toBeNull();
-    expect(band.ctr.rate).toBeNull();
+    const banner = both.items.find((item) => item.channel === '현수막')!;
+    expect(banner.cpl).toBeNull();
+    expect(banner.cpc).toBeNull();
+    expect(banner.ctr.rate).toBeNull();
   });
 
-  it('매체별로 합치고 매체가 정한 최소 단위·규칙을 함께 준다', async () => {
+  it('매체 이름별로 합치고, 플레이스광고만 배분에 쓰이는 줄로 표시한다', async () => {
     const vault = await openVault();
     await vault.request('saveChannelResult', entry({}));
     await vault.request('saveChannelResult', entry({ period_start: '2026-09-08', period_end: '2026-09-14', spend: 20_000, clicks: 30, impressions: 500, leads: 1 }));
-    await vault.request('saveChannelResult', entry({ channel: '밴드', spend: 5_000 }));
+    await vault.request('saveChannelResult', entry({ channel: '기타', spend: 5_000 }));
 
     const all = await vault.request('channelResults', {}) as ChannelResults;
-    const carrot = all.byChannel.find((item) => item.channel === '당근')!;
-    expect(carrot.spend).toBe(50_000);
-    expect(carrot.clicks).toBe(80);
-    expect(carrot.cpl).toBe(Math.round(50_000 / 3));
-    expect(carrot.minUnit).toBe(500);
-    expect(carrot.rule).toContain('일 500원');
-    expect(all.rules.밴드).toMatchObject({ minCpm: 1_000, unit: 'CPM' });
+    const place = all.byChannel.find((item) => item.channel === '플레이스광고')!;
+    expect(place.spend).toBe(50_000);
+    expect(place.clicks).toBe(80);
+    expect(place.cpl).toBe(Math.round(50_000 / 3));
+    expect(place.modeled).toBe(true);
+    expect(place.rule).toContain('50~5,000원');
+    const etc = all.byChannel.find((item) => item.channel === '기타')!;
+    expect(etc.modeled).toBe(false);
+    expect(etc.rule).toBe('');
     expect(all.rules.플레이스광고).toMatchObject({ minBid: 50, maxBid: 5_000, dailyCap: 100_000 });
+    // 옛 당근·밴드 최소 단위 규칙은 없어졌다.
+    expect(all.rules).not.toHaveProperty('당근');
+    expect(all.rules).not.toHaveProperty('밴드');
 
     // 매체 하나만 뽑아 볼 수 있다.
-    const onlyBand = await vault.request('channelResults', { channel: '밴드' }) as ChannelResults;
-    expect(onlyBand.items).toHaveLength(1);
-    expect(onlyBand.byChannel).toHaveLength(1);
+    const onlyEtc = await vault.request('channelResults', { channel: '기타' }) as ChannelResults;
+    expect(onlyEtc.items).toHaveLength(1);
+    expect(onlyEtc.byChannel).toHaveLength(1);
   });
 
-  it('모르는 매체·뒤집힌 기간·노출보다 많은 클릭은 받지 않는다', async () => {
+  it('매체 이름은 자유롭게 적되 비우면 「기타」, 앞뒤 공백은 걷고, 길거나 배분이 아는 이름은 받지 않는다', async () => {
     const vault = await openVault();
-    await expect(vault.request('saveChannelResult', entry({ channel: '인스타' }))).rejects.toThrow(/매체는/);
+    const free = await vault.request('saveChannelResult', entry({ channel: '  전단 지 ' })) as ResultRow;
+    expect(free.channel).toBe('전단 지');
+    const blank = await vault.request('saveChannelResult', entry({ channel: '   ' })) as ResultRow;
+    expect(blank.channel).toBe('기타');
+    const edge = await vault.request('saveChannelResult', entry({ channel: '가'.repeat(20) })) as ResultRow;
+    expect(edge.channel).toHaveLength(20);
+    await expect(vault.request('saveChannelResult', entry({ channel: '가'.repeat(21) }))).rejects.toThrow(/20자/);
+    await expect(vault.request('saveChannelResult', entry({ channel: '온라인' }))).rejects.toThrow(/쓸 수 없습니다/);
+    await expect(vault.request('saveChannelResult', entry({ channel: '플레이스' }))).rejects.toThrow(/쓸 수 없습니다/);
+  });
+
+  it('뒤집힌 기간·노출보다 많은 클릭은 받지 않는다', async () => {
+    const vault = await openVault();
     await expect(vault.request('saveChannelResult', entry({ period_end: '2026-08-01' }))).rejects.toThrow(/종료일/);
     await expect(vault.request('saveChannelResult', entry({ clicks: 2_000 }))).rejects.toThrow(/클릭이 노출보다/);
   });
@@ -123,11 +140,11 @@ describe('예산 페이스', () => {
 
   it('이번 달 매체 지출과 광고비를 합쳐 이상선과 견준다', async () => {
     const vault = await openVault();
-    await vault.request('saveChannelResult', { body: { channel: '당근', period_start: thisMonth(1), period_end: thisMonth(7), spend: 30_000, impressions: 100, clicks: 5, leads: 1 } });
+    await vault.request('saveChannelResult', { body: { channel: '기타', period_start: thisMonth(1), period_end: thisMonth(7), spend: 30_000, impressions: 100, clicks: 5, leads: 1 } });
     const pacing = await vault.request('budgetPacing', { adSpend: 10_000 }) as Pacing;
     expect(pacing.budget).toBe(400_000);
     expect(pacing.spent).toBe(40_000);
-    expect(pacing.byChannel.map((row) => row.channel).sort()).toEqual(['검색광고', '당근']);
+    expect(pacing.byChannel.map((row) => row.channel).sort()).toEqual(['검색광고', '기타']);
     expect(pacing.idealToDate).toBe(Math.round((400_000 * pacing.daysElapsed) / pacing.daysInMonth));
     expect(pacing.projected).toBe(Math.round((40_000 / pacing.daysElapsed) * pacing.daysInMonth));
     expect(pacing.demoExcluded).toBe(false);

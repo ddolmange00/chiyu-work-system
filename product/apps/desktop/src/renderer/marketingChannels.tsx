@@ -1,13 +1,12 @@
-// 마케팅 매체 화면 — 플레이스·당근/밴드·웹 유입·검색광고·키워드 상세(2026-09-13).
+// 마케팅 매체 화면 — 플레이스·기타 매체 기록·검색광고·키워드 상세(2026-09-13, 2026-10 당근/밴드/웹 유입 정리).
 //
 // 경계 — 이 파일은 계산하지 않는다. 금고(localVault)와 엔진(console_server)이 낸 값을 그대로 편다.
-//   금고  placeWeekly · channelResults · budgetPacing · ga4Report · budgetPlan · marketingLimits
+//   금고  placeWeekly · channelResults · budgetPacing · budgetPlan · marketingLimits
 //   엔진  keywords · keyword-detail · kin-opportunities · ad-registry · ads/*
 // 빈 화면은 「왜 없는지 + 무엇을 하면 채워지는지」를 함께 적는다. 0 과 모름을 섞지 않는다.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, RefreshCw, X } from 'lucide-react';
 import { requestApi } from './api.js';
-import { useAnalysis } from './analysisPages.js';
 import {
   buildUtmUrl, channelById, cleanTag, normalizeBase, tagProblems, UTM_CHANNELS, valuesFor,
   type UtmChannel, type UtmValues
@@ -872,7 +871,7 @@ export function MarketingFreshnessProvider({ tab, actor, onRefreshed, children }
 
 /**
  * 헤더 아래 얇은 상태줄. 열린 탭의 자료가 언제 것인지 한 줄로 적고, 오른쪽에 「지금 최신화」를 둔다.
- * 수집 대상이 아닌 탭(플레이스·당근밴드·웹 유입)은 그 사실을 그대로 적는다 — 빈 줄을 남기지 않는다.
+ * 수집 대상이 아닌 탭(플레이스·기타)은 그 사실을 그대로 적는다 — 빈 줄을 남기지 않는다.
  */
 export function FreshnessBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const state = useFreshness();
@@ -938,7 +937,7 @@ export function MarketingArchiveFolder() {
       <Btn kind="quiet" disabled={busy || current?.isDefault === true} onClick={() => void act(() => window.chiyu!.resetMarketingArchivePath())}>기본값으로</Btn>
     </div>
     {message && <Note title="아카이브 폴더">{message}</Note>}
-    <p className="mkc-foot">이 컴퓨터에만 저장되는 것: 플레이스 주간 기록 · 당근/밴드 결과 · GA4 캐시(서버판 이관 전까지). 이 셋은 폴더를 옮겨도 따라가지 않습니다.</p>
+    <p className="mkc-foot">이 컴퓨터에만 저장되는 것: 플레이스 주간 기록 · 기타 매체 집행 결과(서버판 이관 전까지). 이 둘은 폴더를 옮겨도 따라가지 않습니다.</p>
   </section>;
 }
 
@@ -1365,17 +1364,8 @@ type PlaceWeekly = {
 };
 type ChannelResults = {
   items: Array<{ id: string; channel: string; period_start: string; period_end: string; spend: number; impressions: number; clicks: number; leads: number; note?: string | null; ctr: Interval; cpc: number | null; cpl: number | null }>;
-  byChannel: Array<{ channel: string; spend: number; impressions: number; clicks: number; leads: number; ctr: Interval; cpl: number | null; minUnit: number; rule: string }>;
-  rules: Record<string, { minDaily?: number; minCpm?: number; minBid?: number; maxBid?: number; dailyCap?: number; unit: string; note?: string }>;
-};
-type Ga4Report = {
-  configured: boolean; fetchedAt?: string | null; cached?: boolean; days?: number;
-  channels?: Array<{ source: string; medium: string; group: string; sessions: number; engaged: number; conversions: number; cvr: Interval }>;
-  landing?: Array<{ page: string; sessions: number; conversions: number; cvr: Interval }>;
-  terms?: Array<{ term: string; source: string; medium: string; sessions: number; engaged: number; conversions: number; cvr: Interval }>;
-  daily?: Array<{ date: string; paid: number; organic: number; conversions: number }>;
-  totals?: { sessions: number; engaged: number; conversions: number };
-  thresholded?: boolean; error?: string | null;
+  byChannel: Array<{ channel: string; spend: number; impressions: number; clicks: number; leads: number; ctr: Interval; cpl: number | null; modeled: boolean; rule: string }>;
+  rules: Record<string, { minBid?: number; maxBid?: number; dailyCap?: number; unit: string; note?: string }>;
 };
 
 // ── 키워드 탭 — 시장 구조 ────────────────────────────────────────
@@ -1416,7 +1406,7 @@ export function KeywordCharts() {
  *
  * 알고리즘 출처는 인수인계 꾸러미(`utmLink.ts` 머리 주석). 화면은 우리 규격으로 다시 그렸다.
  * 광고 등록에 쓰는 주소는 설정의 「랜딩 URL 과 utm」이 정본이고, 이 상자는 **광고 밖 매체**
- * (당근·밴드·파워컨텐츠·플레이스·QR)와 키워드별 확인용이다.
+ * (파워컨텐츠·플레이스·QR)와 키워드별 확인용이다.
  */
 export function UtmLinkDialog({ keywords, landingUrl, onClose }: { keywords: string[]; landingUrl: string; onClose: () => void }) {
   const frame = useRef<HTMLElement | null>(null);
@@ -1772,11 +1762,14 @@ export function PlaceWorkspace() {
   </div>;
 }
 
-// ── 당근·밴드 탭 ────────────────────────────────────────────────
+// ── 기타 탭 ─────────────────────────────────────────────────────
+// 배분 계산이 모르는 매체(옛 당근·밴드 기록 포함)의 집행 결과를 사무소가 직접 적어 두고 보는 곳이다.
+// 🔴 「플레이스광고」로 적은 줄만 플레이스 배분에 들어가고, 나머지는 이 탭 안에서만 합계를 낸다.
 
-const LOCAL_CHANNELS = ['당근', '밴드', '플레이스광고', '기타'];
+const OTHER_NAME_MAX = 20;
+const MODELED_RESULT_CHANNEL = '플레이스광고';
 
-export function LocalChannelsWorkspace() {
+export function OtherChannelsWorkspace() {
   const { data, error, loading, reload } = useSharedAnalysis<ChannelResults>('channelResults');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -1784,7 +1777,7 @@ export function LocalChannelsWorkspace() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const body = {
-      channel: String(form.get('channel') ?? '당근'), period_start: String(form.get('period_start') ?? ''), period_end: String(form.get('period_end') ?? ''),
+      channel: String(form.get('channel') ?? '').trim() || '기타', period_start: String(form.get('period_start') ?? ''), period_end: String(form.get('period_end') ?? ''),
       spend: Number(form.get('spend') ?? 0), impressions: Number(form.get('impressions') ?? 0), clicks: Number(form.get('clicks') ?? 0),
       leads: Number(form.get('leads') ?? 0), note: String(form.get('note') ?? '')
     };
@@ -1799,12 +1792,13 @@ export function LocalChannelsWorkspace() {
     catch (reason) { setMessage((reason as Error).message); }
     finally { setBusy(false); }
   };
-  const rules = data?.rules ?? {};
   const runs = data?.items ?? [];
+  const names = [...new Set(['기타', MODELED_RESULT_CHANNEL, ...(data?.byChannel ?? []).map((row) => row.channel)])];
   const entry = <section className="mkc-section">
-    <div className="section-head"><div><h2>집행 결과 넣기</h2><p>한 번의 집행을 한 줄로 적습니다.</p></div></div>
+    <div className="section-head"><div><h2>집행 결과 넣기</h2><p>한 번의 집행을 한 줄로 적습니다. 매체 이름은 직접 적습니다(기본 「기타」). 「{MODELED_RESULT_CHANNEL}」로 적은 줄은 플레이스 배분 계산에 들어가고, 나머지는 이 탭에서만 봅니다.</p></div></div>
     <form className="mkc-form" onSubmit={save}>
-      <label><span>매체</span><select name="channel" defaultValue="당근">{LOCAL_CHANNELS.map((channel) => <option key={channel} value={channel}>{channel}</option>)}</select></label>
+      <label><span>매체 이름</span><input type="text" name="channel" list="etc-channel-names" defaultValue="기타" maxLength={OTHER_NAME_MAX} required /></label>
+      <datalist id="etc-channel-names">{names.map((name) => <option key={name} value={name} />)}</datalist>
       <label><span>시작</span><input type="date" name="period_start" required /></label>
       <label><span>끝</span><input type="date" name="period_end" required /></label>
       <label><span>지출</span><input type="number" name="spend" min={0} defaultValue={0} /></label>
@@ -1819,16 +1813,17 @@ export function LocalChannelsWorkspace() {
     {message && <Note title="집행 기록">{message}</Note>}
     {error ? <Blank title="집행 기록을 읽지 못했습니다" why={error} todo="금고가 이 표를 아직 만들지 못했을 수 있습니다. 프로그램을 다시 켜 보십시오." />
       : loading && !data ? <Busy label="집행 기록을 읽는 중" />
-        : !runs.length ? <><Blank title="아직 기록한 집행이 없습니다" why="두 매체는 결과를 내려받는 통로가 없어 사람이 적어야 합니다." todo="아래 「집행 결과 넣기」에 기간과 지출·문의 수를 넣으면 문의당 비용을 함께 봅니다." />{entry}</>
+        : !runs.length ? <><Blank title="아직 기록한 집행이 없습니다" why="이 탭은 배분 계산이 모르는 매체의 결과를 사람이 적어 두는 곳입니다. 결과를 내려받는 통로가 없는 매체는 직접 옮겨 적어야 합니다." todo="아래 「집행 결과 넣기」에 매체 이름과 기간, 지출·문의 수를 넣으면 매체 이름별 합계를 봅니다." />{entry}</>
           : <>
           <section className="mkc-section">
-            <div className="section-head"><div><h2>매체별 성과</h2><p>비율에는 95% 구간을 붙입니다. 표본이 적으면 구간이 넓습니다.</p></div></div>
+            <div className="section-head"><div><h2>매체 이름별 합계</h2><p>적어 둔 값을 그대로 더했습니다. 비율에는 95% 구간을 붙입니다. 「참고용」 줄은 배분·반응 모델에 넣지 않습니다.</p></div></div>
             {(data?.byChannel ?? []).length ? <div className="table-scroll"><table className="dense mkc-table">
-              <thead><tr><th>매체</th><th className="num">지출</th><th className="num">보인 횟수</th><th className="num">눌린 횟수</th><th className="num">문의</th><th>보인 것 중 눌린 비율(95% 구간)</th><th className="num">문의당 비용</th><th>최소 단위</th></tr></thead>
+              <thead><tr><th>매체</th><th className="num">지출</th><th className="num">보인 횟수</th><th className="num">눌린 횟수</th><th className="num">문의</th><th>보인 것 중 눌린 비율(95% 구간)</th><th className="num">문의당 비용</th><th>쓰임</th></tr></thead>
               <tbody>{(data?.byChannel ?? []).map((row) => <tr key={row.channel}>
                 <td><strong>{row.channel}</strong></td><td className="num">{won(row.spend)}</td><td className="num">{fmtNum(row.impressions)}</td>
                 <td className="num">{fmtNum(row.clicks)}</td><td className="num">{fmtNum(row.leads)}</td>
-                <td>{fmtInterval(row.ctr)}</td><td className="num">{won(row.cpl)}</td><td>{row.rule}</td>
+                <td>{fmtInterval(row.ctr)}</td><td className="num">{won(row.cpl)}</td>
+                <td>{row.modeled ? `플레이스 배분에 반영 · ${row.rule}` : '참고용'}</td>
               </tr>)}</tbody></table></div>
               : null}
           </section>
@@ -1843,120 +1838,6 @@ export function LocalChannelsWorkspace() {
               </tr>)}</tbody></table></div>
           </section>
           {entry}
-          <section className="mkc-section">
-            <div className="section-head"><div><h2>매체 규칙</h2><p>매체가 정한 최소 단위입니다. 이 값보다 작게는 집행되지 않습니다.</p></div></div>
-            <dl className="analysis-metrics">{Object.entries(rules).map(([channel, rule]) => <div key={channel}>
-              <dt>{channel}</dt>
-              <dd>{rule.minDaily ? `하루 ${won(rule.minDaily)}부터` : rule.minCpm ? `천 번 보임 ${won(rule.minCpm)}부터` : rule.minBid ? `클릭 한 번 ${won(rule.minBid)}~${won(rule.maxBid ?? null)}` : rule.unit}</dd>
-              <small>{rule.note ?? rule.unit}</small>
-            </div>)}</dl>
-          </section>
-        </>}
-  </div>;
-}
-
-// ── 웹 유입(GA4) 탭 ─────────────────────────────────────────────
-
-type Ga4Config = { configured: boolean; propertyId: string; serviceAccountEmail: string | null; lastFetchedAt: string | null; error: string | null };
-
-export function WebTrafficWorkspace() {
-  const config = useAnalysis<Ga4Config>('ga4Config');
-  const [days, setDays] = useState(28);
-  const report = useAnalysis<Ga4Report>('ga4Report', { days });
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const save = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const propertyId = String(data.get('propertyId') ?? '').trim();
-    const serviceAccountJson = String(data.get('serviceAccountJson') ?? '').trim();
-    if (!propertyId || !serviceAccountJson) { setMessage('속성 ID 와 서비스 계정 키를 모두 넣어 주십시오.'); return; }
-    setBusy(true); setMessage('연결을 확인하고 있습니다.');
-    try {
-      await requestApi('saveGa4Config', { propertyId, serviceAccountJson });
-      // 키 원문은 화면 상태에 남기지 않는다. 보낸 즉시 입력칸을 비운다.
-      form.reset();
-      setMessage('저장하고 연결을 확인했습니다.'); config.reload(); report.reload();
-    } catch (reason) { setMessage((reason as Error).message); }
-    finally { setBusy(false); }
-  };
-  const clear = async () => {
-    setBusy(true);
-    try { await requestApi('clearGa4Config', {}); setMessage('저장된 GA4 연결 정보를 지웠습니다.'); config.reload(); report.reload(); }
-    catch (reason) { setMessage((reason as Error).message); }
-    finally { setBusy(false); }
-  };
-  const found = report.data;
-  const linked = config.data?.configured === true;
-  const setup = <div className="mkc-setup">
-    <div className="section-head"><div><h2>연결 설정</h2><p>서비스 계정 키는 이 컴퓨터에 암호화해 두고 화면에 다시 보여 주지 않습니다.</p></div>
-      {linked && <Btn kind="danger" disabled={busy} onClick={() => void clear()}>연결 정보 지우기</Btn>}</div>
-    <dl className="analysis-metrics">
-      <div><dt>속성</dt><dd>{linked ? config.data?.propertyId : '미설정'}</dd><small>{config.data?.serviceAccountEmail ?? '서비스 계정 없음'}</small></div>
-      <div><dt>최근 조회</dt><dd>{config.data?.lastFetchedAt ? String(config.data.lastFetchedAt).replace('T', ' ') : '없음'}</dd><small>{config.data?.error ?? '한 시간 동안은 받아 둔 값을 다시 씁니다'}</small></div>
-    </dl>
-    <form className="mkc-form" onSubmit={save}>
-      <label><span>속성 ID</span><input name="propertyId" inputMode="numeric" maxLength={20} placeholder="예: 123456789" autoComplete="off" /></label>
-      <label className="wide"><span>서비스 계정 키(JSON 붙여넣기)</span><textarea name="serviceAccountJson" rows={5} autoComplete="off" spellCheck={false} /></label>
-      <Btn type="submit" disabled={busy}>{busy ? '확인 중' : '저장하고 연결 확인'}</Btn>
-    </form>
-    <p className="mkc-foot">네이버에서 온 방문은 utm 을 붙여야 구분됩니다. 광고 링크 끝에 <code>?utm_source=naver&amp;utm_medium=cpc&amp;utm_campaign=(캠페인)</code> 를 붙여 주십시오.</p>
-  </div>;
-  return <div className="analysis marketing-analysis">
-    <div className="analysis-headline">
-      <div className="segmented" role="tablist" aria-label="조회 기간">{[28, 90].map((value) => <button key={value} type="button" role="tab" aria-selected={days === value} className={days === value ? 'active' : ''} onClick={() => setDays(value)}>{value}일</button>)}</div>
-    </div>
-    {message && <Note title="GA4 연결">{message}</Note>}
-    {!found ? (report.loading ? <Busy label="GA4 값을 읽는 중" /> : <><Blank title="웹 유입을 읽지 못했습니다" why={report.error || '아직 조회하지 않았습니다.'} todo="아래 「연결 설정」에 속성 ID 와 서비스 계정 키를 넣어 주십시오." /><section className="mkc-section">{setup}</section></>)
-      : !found.configured ? <><Blank title="GA4 가 연결되지 않았습니다" why={found.error ?? '저장된 속성이 없습니다.'} todo="GA4 속성에 서비스 계정을 뷰어로 추가한 뒤 아래 「연결 설정」에 넣어 주십시오." /><section className="mkc-section">{setup}</section></>
-        : <>
-          {found.thresholded && <Note tone="warning" title="구글이 일부 값을 가렸습니다">방문자가 적은 구간은 구글이 값을 내주지 않습니다. 합계가 실제보다 작을 수 있습니다.</Note>}
-          <div className="analysis-grid">
-            <ChartFrame title="방문에서 전환까지" definition="방문 · 참여한 방문 · 전환의 세 단계입니다. 전환은 GA4 에서 주요 이벤트로 표시한 것입니다." n={found.totals?.sessions ?? 0}>
-              <Bars items={[
-                { label: '방문', value: found.totals?.sessions ?? 0 },
-                { label: '참여한 방문', value: found.totals?.engaged ?? 0 },
-                { label: '전환', value: found.totals?.conversions ?? 0 }
-              ]} />
-            </ChartFrame>
-            <ChartFrame title="유료와 무료 유입" definition="날마다 온 방문을 유료(cpc·ppc·paid)와 그 밖으로 나눕니다." n={(found.daily ?? []).length}
-              table={{ head: ['날짜', '유료', '무료', '전환'], rows: (found.daily ?? []).map((row) => [row.date, row.paid, row.organic, row.conversions]) }}>
-              {(found.daily ?? []).length ? <StackedBars bars={(found.daily ?? []).map((row) => ({ label: row.date.slice(5), values: [row.paid, row.organic] }))} series={['유료', '무료']} />
-                : <ChartEmpty title="일별 값이 없습니다" reason="이 기간에 기록된 방문이 없습니다." />}
-            </ChartFrame>
-          </div>
-          <section className="mkc-section">
-            <div className="section-head"><div><h2>경로별 방문</h2><p>전환율에는 95% 구간을 붙입니다.</p></div></div>
-            {(found.channels ?? []).length ? <div className="table-scroll"><table className="dense mkc-table">
-              <thead><tr><th>출처</th><th>매체</th><th>묶음</th><th className="num">방문</th><th className="num">참여</th><th className="num">전환</th><th>전환율(95% 구간)</th></tr></thead>
-              <tbody>{(found.channels ?? []).map((row, index) => <tr key={`${row.source}-${row.medium}-${index}`}>
-                <td><strong>{row.source}</strong></td><td>{row.medium}</td><td>{row.group}</td>
-                <td className="num">{fmtNum(row.sessions)}</td><td className="num">{fmtNum(row.engaged)}</td><td className="num">{fmtNum(row.conversions)}</td><td>{fmtInterval(row.cvr)}</td>
-              </tr>)}</tbody></table></div>
-              : <Blank title="경로별 값이 없습니다" why="이 기간에 기록된 방문이 없습니다." todo="사이트에 GA4 태그가 붙어 있는지 확인해 주십시오." />}
-          </section>
-          <section className="mkc-section">
-            <div className="section-head"><div><h2>광고 검색어별 방문</h2><p>광고 주소에 붙인 검색어(utm_term)로 GA4 가 센 방문입니다 — 어느 검색어로 와서 머물고 문의까지 했는지. 홈페이지로 가는 광고만 잡힙니다(네이버 블로그는 GA4 를 못 넣습니다).</p></div></div>
-            {(found.terms ?? []).length ? <div className="table-scroll"><table className="dense mkc-table">
-              <thead><tr><th>검색어</th><th>출처 / 매체</th><th className="num">방문</th><th className="num">참여</th><th className="num">전환</th><th>전환율(95% 구간)</th></tr></thead>
-              <tbody>{(found.terms ?? []).map((row, index) => <tr key={`${row.term}-${row.source}-${row.medium}-${index}`}>
-                <td><strong>{row.term}</strong></td><td>{row.source} / {row.medium}</td>
-                <td className="num">{fmtNum(row.sessions)}</td><td className="num">{fmtNum(row.engaged)}</td><td className="num">{fmtNum(row.conversions)}</td><td>{fmtInterval(row.cvr)}</td>
-              </tr>)}</tbody></table></div>
-              : <Blank title={found.terms ? '검색어가 붙은 방문이 아직 없습니다' : '검색어별 값을 아직 받지 않았습니다'}
-                why={found.terms ? '이 기간에 utm_term 이 붙은 방문이 없습니다. 광고가 블로그로 가고 있거나, 홈페이지 광고를 켠 지 얼마 안 됐을 수 있습니다.' : '받아 둔 값이 이 기능 이전 것입니다.'}
-                todo={found.terms ? '검색광고 → 「홈페이지(웹사이트) 등록」 후 그 사이트로 가는 광고그룹에 검색어를 넣으면 여기 쌓입니다.' : '새로 받아 오면 나타납니다.'} />}
-          </section>
-          <section className="mkc-section">
-            <div className="section-head"><div><h2>많이 들어온 페이지</h2><p>방문이 많은 열 곳입니다.</p></div></div>
-            {(found.landing ?? []).length ? <div className="table-scroll"><table className="dense mkc-table">
-              <thead><tr><th>페이지</th><th className="num">방문</th><th className="num">전환</th><th>전환율(95% 구간)</th></tr></thead>
-              <tbody>{(found.landing ?? []).map((row) => <tr key={row.page}><td>{row.page}</td><td className="num">{fmtNum(row.sessions)}</td><td className="num">{fmtNum(row.conversions)}</td><td>{fmtInterval(row.cvr)}</td></tr>)}</tbody></table></div>
-              : null}
-          </section>
-          {found.fetchedAt && <p className="mkc-foot">{String(found.fetchedAt).replace('T', ' ')} 기준{found.cached ? ' · 받아 둔 값' : ''} · {fmtPct((found.totals?.engaged ?? 0) / Math.max(1, found.totals?.sessions ?? 1))} 가 참여한 방문입니다.</p>}
-          <details className="mkc-section mk-fold"><summary>연결 설정 — 속성 {config.data?.propertyId ?? '미확인'}</summary>{setup}</details>
         </>}
   </div>;
 }

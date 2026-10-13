@@ -65,7 +65,7 @@ try {
   await expect(page.locator('.marketing-hostbar')).toHaveCount(0);
 
   const primaryNav = page.getByRole('navigation', { name: '마케팅 주요 화면' });
-  const primaryLabels = ['요약', '분석', '키워드', '검색광고', '지식iN', '플레이스', '당근·밴드', '웹 유입', '치유 마케팅 에이전트'];
+  const primaryLabels = ['요약', '분석', '키워드', '검색광고', '지식iN', '플레이스', '기타', '치유 마케팅 에이전트'];
   for (const label of primaryLabels) {
     await expect(primaryNav.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
@@ -263,20 +263,16 @@ try {
   }
   await captureScreenshot(path.join(artifacts, '43-integrated-marketing-knowledge.png'));
 
-  // 플레이스·당근/밴드·웹 유입 — 입력 폼과 「왜 없는지」가 함께 서야 한다.
+  // 플레이스·기타 — 입력 폼과 「왜 없는지」가 함께 서야 한다.
   await primaryNav.getByRole('button', { name: '플레이스', exact: true }).click();
   await expect(page.getByRole('heading', { name: '주간 기록 넣기', exact: true })).toBeVisible();
   // 수집 대상이 아닌 탭은 그 사실을 적고 「지금 최신화」를 잠근다 — 빈 줄을 남기지 않는다.
   await expect(page.locator('.mkc-freshness')).toContainText('수집 대상 아님');
   await expect(page.locator('.mkc-freshness-now')).toBeDisabled();
   await expect(page.getByRole('button', { name: '이 주 기록 저장', exact: true })).toBeVisible();
-  await primaryNav.getByRole('button', { name: '당근·밴드', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '집행 결과 넣기', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '매체 규칙', exact: true })).toBeVisible({ timeout: marketingReadyTimeout });
-  await expect(page.getByRole('heading', { name: '매체별 성과', exact: true })).toBeVisible();
-  await primaryNav.getByRole('button', { name: '웹 유입', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '연결 설정', exact: true })).toBeVisible();
-  await expect(page.getByLabel('서비스 계정 키(JSON 붙여넣기)')).toBeVisible();
+  await primaryNav.getByRole('button', { name: '기타', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '집행 결과 넣기', exact: true })).toBeVisible({ timeout: marketingReadyTimeout });
+  await expect(page.getByLabel('매체 이름')).toBeVisible();
   await captureScreenshot(path.join(artifacts, '44-integrated-marketing-media.png'));
 
   await utilityNav.getByRole('button', { name: '공공 데이터', exact: true }).click();
@@ -354,7 +350,7 @@ try {
     appSource.includes('분석 리포트') ? '' : '화면에 분석 리포트 버튼 없음'
   ].filter(Boolean);
   if (reportWiring.length) throw new Error(`MARKETING_REPORT_UNWIRED:${reportWiring.join(' / ')}`);
-  process.stdout.write(`${JSON.stringify({ runtime: packagedExecutable ? 'installed' : 'development', title: '마케팅:본문 헤더', navigation: 'nine-primary-views:ok', workspace: 'header-below-topbar:ok', keywordPage: 'one-search-strip-table-folded-market:ok', knowledge: 'opportunity-queue-plus-folded-source-queues:ok', publicData: 'three-chart-areas-one-svg:ok', adRegistration: 'plan-before-push:ok', algorithms: 48, secureSettings: 'password-fields:ok', aiAgent: 'chiyu-brand-title-and-dock:ok', report: `모듈 ${requiredModules.length}종 유지·경로 배선:ok`, media: 'place-local-web-forms:ok', summary: 'kpi-strip-actions-channel-plan:ok', freshness: 'per-tab-bar-with-refresh-now:ok', analysis: 'response-curves-ledger-keyword-caps:ok', actions: 'performance-based-proposals:ok', utm: 'landing-url-and-utm:ok', nightly: `kin-queue-and-schedule:${nightlyState}`, screenshots: ['40-integrated-marketing-summary.png', '46-integrated-marketing-analysis.png', '41-integrated-marketing-keywords.png', '42-integrated-marketing-ads.png', '43-integrated-marketing-knowledge.png', '44-integrated-marketing-media.png', '45-integrated-marketing-ai.png'] })}\n`);
+  process.stdout.write(`${JSON.stringify({ runtime: packagedExecutable ? 'installed' : 'development', title: '마케팅:본문 헤더', navigation: 'eight-primary-views:ok', workspace: 'header-below-topbar:ok', keywordPage: 'one-search-strip-table-folded-market:ok', knowledge: 'opportunity-queue-plus-folded-source-queues:ok', publicData: 'three-chart-areas-one-svg:ok', adRegistration: 'plan-before-push:ok', algorithms: 48, secureSettings: 'password-fields:ok', aiAgent: 'chiyu-brand-title-and-dock:ok', report: `모듈 ${requiredModules.length}종 유지·경로 배선:ok`, media: 'place-etc-forms:ok', summary: 'kpi-strip-actions-channel-plan:ok', freshness: 'per-tab-bar-with-refresh-now:ok', analysis: 'response-curves-ledger-keyword-caps:ok', actions: 'performance-based-proposals:ok', utm: 'landing-url-and-utm:ok', nightly: `kin-queue-and-schedule:${nightlyState}`, screenshots: ['40-integrated-marketing-summary.png', '46-integrated-marketing-analysis.png', '41-integrated-marketing-keywords.png', '42-integrated-marketing-ads.png', '43-integrated-marketing-knowledge.png', '44-integrated-marketing-media.png', '45-integrated-marketing-ai.png'] })}\n`);
 } finally {
   await application.close();
   const resolved = path.resolve(temporaryRoot); const prefix = path.resolve(tmpdir()) + path.sep;

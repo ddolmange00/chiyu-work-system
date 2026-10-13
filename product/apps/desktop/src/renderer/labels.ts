@@ -4,9 +4,10 @@ export const statusLabels: Record<string, string> = { new: '새 문의', consult
 
 export const diseaseLabels: Record<string, string> = { msk: '근골격계', hl: '소음성 난청', cva: '뇌심혈관', pneu: '진폐', copd: 'COPD', ca: '직업성 암', acc: '업무상 사고', mh: '정신질환', etc: '기타' };
 
-// 돈을 쓰는 매체(당근·밴드·플레이스)도 유입 경로로 적을 수 있어야 그 돈이 문의로 이어졌는지 센다.
+// 돈을 쓰는 매체(온라인·플레이스)도 유입 경로로 적을 수 있어야 그 돈이 문의로 이어졌는지 센다.
 // 없으면 매체 반응 모델이 「문의 0건 = 매체 무효」로 오독한다(2026-09-13).
-export const inquirySources = ['지인소개', '영업', '워킹', '홍보', '온라인', '플레이스', '당근', '밴드', '지하철', '기타'];
+// 지하철·홍보는 광고 매체가 아니라 문의가 어디로 왔는지 적는 경로로만 남긴다(2026-10). 당근·밴드는 「기타」로 합쳤다.
+export const inquirySources = ['지인소개', '영업', '워킹', '홍보', '온라인', '플레이스', '지하철', '기타'];
 
 /** 놓친 이유. 금고(localVault.ts LOST_REASONS)와 같은 목록이다 — docs/05 lost_reason 을 사무소 말로 옮긴 것. */
 export const LOST_REASON_OPTIONS = ['가격', '대상 아님', '보류', '타사 선택', '연락 두절', '기타'] as const;

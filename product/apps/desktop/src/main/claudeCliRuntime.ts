@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -256,6 +256,12 @@ export const KIT_DIR_NAME = 'agent-kit';
 export const OFFICE_MEMO_FILE = '사무소_메모.md';
 
 /**
+ * 꾸러미에서 뺀 파일. 폴더째 복사는 지우지 않으므로, 옛 작업 폴더에 남은 것을 깔 때마다 치운다.
+ * 2026-10 당근·밴드를 걷어내면서 `플레이스_당근_밴드.md` 를 `플레이스.md` 로 줄였다 — 옛 파일이 남으면 AI 가 당근·밴드를 다시 권한다.
+ */
+export const RETIRED_KIT_FILES: readonly string[] = [path.join('지식', '플레이스_당근_밴드.md')];
+
+/**
  * 설정 출처를 작업 폴더로 묶는다(계약 §16.2). 대화·터미널 두 경로에 같이 붙인다.
  *
  * 🔬 2026-09-13 실측(claude 2.1.269, 스크래치 폴더에 표식 CLAUDE.md·표식 스킬을 두고 `-p` 4회):
@@ -331,6 +337,7 @@ export async function installKit(cwd: string, kitDir?: string): Promise<KitInsta
     await copyFile(path.join(kitDir, step.file), target);
     written += 1;
   }
+  for (const retired of RETIRED_KIT_FILES) await rm(path.join(cwd, retired), { force: true });
   return { installed: true, kitDir, written, kept };
 }
 
@@ -353,7 +360,9 @@ export const MARKETING_MCP_TOOLS = [
   // 화면의 실행 제안·목적별 추천·알림을 컨설턴트도 같은 값으로 본다(2026-09-14, 누락 보완)
   'actions', 'recommendations', 'alerts',
   // 네이버 공개 자료 읽기와 사무소 메모(2026-09-13, 계약 §16.3) — 전부 읽기 전용이다
-  'naver_search', 'kin_question', 'blog_doc_count', 'search_trend', 'office_memo'
+  'naver_search', 'kin_question', 'blog_doc_count', 'search_trend', 'office_memo',
+  // 서버에는 있었지만 허용 목록에서 빠져 dontAsk 모드에서 조용히 거부되던 둘(2026-10-13) — 둘 다 계산만 하고 네이버를 부르지 않는다
+  'keyword_filters', 'budget_plan'
 ].map(tool => `mcp__${MARKETING_MCP_NAME}__${tool}`);
 
 export type McpSpec = { command: string; args: string[]; env?: Record<string, string> };

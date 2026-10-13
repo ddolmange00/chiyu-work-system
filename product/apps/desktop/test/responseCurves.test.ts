@@ -14,7 +14,7 @@ const series = [
     best: { x: 300_000, y: 12 }
   },
   {
-    label: '당근',
+    label: '플레이스',
     points: [{ x: 0, y: 0 }, { x: 200_000, y: 4 }, { x: 400_000, y: 6 }],
     at: { x: 100_000, y: 3, low: null, high: null },
     best: null
@@ -28,7 +28,7 @@ it('매체마다 선 하나를 긋고 범례에 이름을 적는다', () => {
   const svg = draw(series);
   expect((svg.match(/<path /g) ?? []).length).toBe(2);
   expect(svg).toContain('검색광고');
-  expect(svg).toContain('당근');
+  expect(svg).toContain('플레이스');
   expect(svg).toContain('월 지출(원)');
   expect(svg).toContain('기대 문의(건)');
 });
@@ -52,7 +52,7 @@ it('그림 안에는 값·이름·축·범례만 둔다 — 해석 문장을 넣
 });
 
 it('점이 둘 미만인 매체는 그리지 않고, 하나도 없으면 왜 못 그리는지 적는다', () => {
-  const thin = draw([{ label: '밴드', points: [{ x: 0, y: 0 }], at: null, best: null }]);
+  const thin = draw([{ label: '플레이스', points: [{ x: 0, y: 0 }], at: null, best: null }]);
   expect(thin).toContain('곡선을 그리지 못했습니다');
   expect(thin).not.toContain('<path ');
 });

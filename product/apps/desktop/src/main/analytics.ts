@@ -331,7 +331,7 @@ export type AllocationInput = {
   cost?: number | null;
   /** 매체 종류 사전값(금고의 CHANNEL_PRIOR). 없으면 1(중립). */
   prior?: number;
-  /** 이 매체를 켤 수 있는 최소 금액(당근 일 500원 × 30일, 밴드 30만원 등). */
+  /** 이 매체를 켤 수 있는 최소 금액(매체가 정한 최소 집행 단위). */
   minUnit: number;
   /** 사무소가 끈 매체는 배분하지 않는다. */
   enabled: boolean;

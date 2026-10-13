@@ -8,7 +8,7 @@ import { folderFor, prepareDataFolders, type DataFolderKind } from './dataFolder
 import { LocalVaultError, openLocalVault, type LocalVault } from './localVault.js';
 import { createMarketingCredentialStore, marketingCredentialStatus, mergeMarketingCredentialPatch, MarketingCredentialValidationError } from './marketingCredentials.js';
 import { clearArchivePathSetting, MarketingRuntime, pythonExecutable, readArchivePathSetting, runtimeRoot, writeArchivePathSetting, type ArchivePathSetting, type MarketingLimitEnv } from './marketingRuntime.js';
-import { createGa4Store } from './ga4.js';
+import { removeRetiredGa4Credentials } from './retiredData.js';
 import { ask as askClaude, clearBusy as clearClaudeCliBusy, ensureWorkspace as ensureClaudeWorkspace, KIT_DIR_NAME, openWorkspaceTerminal as openClaudeTerminal, readStatus as readClaudeCliStatus, resolveDraftModel as resolveClaudeDraftModel, startInstall as startClaudeCliInstall, startLogin as startClaudeCliLogin, startLogout as startClaudeCliLogout } from './claudeCliRuntime.js';
 import { MARKETING_PLAYBOOK } from './marketingPlaybook.js';
 import { createNightlyDrafts, draftPrompt, type NightlyDrafts } from './nightlyDrafts.js';
@@ -149,10 +149,10 @@ async function prepareLocalVault(): Promise<void> {
     splashStep('개인금고를 여는 중…');
     localVault = await openLocalVault({
       userData: app.getPath('userData'), documents: documentsPath(), publicArchive: publicArchivePath(),
-      keyProvider: { loadOrCreateKey: loadOrCreateLocalKey },
-      // GA4 서비스 계정도 검색광고 키와 같은 방식으로 둔다 — 다만 파일은 따로다.
-      ga4Store: createGa4Store(safeStorage, path.join(app.getPath('userData'), '마케팅', 'ga4.json.enc'))
+      keyProvider: { loadOrCreateKey: loadOrCreateLocalKey }
     });
+    // GA4 연결을 걷어냈다(2026-10). 예전에 저장한 서비스 계정(개인키 포함)이 디스크에 남지 않게 지운다.
+    void removeRetiredGa4Credentials(app.getPath('userData'));
     await refreshMarketingLimits();
     localVaultError = null;
     const count = localVault.status().publicArchiveCount ?? 0;

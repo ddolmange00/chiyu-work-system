@@ -164,7 +164,7 @@ def create_site_channel(client, *, site: Any, name: Any, site_name: Any = None, 
                         diag: dict | None = None) -> dict[str, Any]:
     """웹사이트(홈페이지) 비즈채널을 등록한다 — 광고를 누르면 블로그가 아니라 홈페이지로 가게.
 
-    대표님 2026-09-28: "왜 블로그밖에 없냐 웹페이지로 가야지 … 웹페이지에서 GA4 를 통해서 어떤 키워드로
+    대표님 2026-09-28: "왜 블로그밖에 없냐 웹페이지로 가야지 … 어떤 키워드로
     검색 유입이 되었는지 알 수 있게". 네이버 공식 예제(searchad-apidoc `Channels.create`)와 같은 모양:
     `POST /ncc/channels {customerId, name, channelTp: "SITE", businessInfo: {site}}`.
     돈은 나가지 않는다. 네이버 검수를 통과해야 광고그룹에서 고를 수 있다.

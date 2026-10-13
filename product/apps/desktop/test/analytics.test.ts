@@ -133,8 +133,8 @@ describe('예산 페이스', () => {
 describe('톰슨 표집 배분', () => {
   const arms = [
     { label: '온라인', successes: 8, trials: 20 },
-    { label: '당근', successes: 1, trials: 10 },
-    { label: '밴드', successes: 0, trials: 0 }
+    { label: '플레이스', successes: 1, trials: 10 },
+    { label: '써 본 적 없는 매체', successes: 0, trials: 0 }
   ];
   it('같은 씨앗이면 같은 답이 나온다', () => {
     const first = thompsonShare(arms, 500, 0.1, 7);
@@ -144,7 +144,7 @@ describe('톰슨 표집 배분', () => {
   });
   it('몫의 합은 1이고 바닥 아래로는 내려가지 않는다', () => {
     const rows = thompsonShare(arms, 2000, 0.1, 20260913);
-    expect(rows.map((row) => row.label)).toEqual(['온라인', '당근', '밴드']);
+    expect(rows.map((row) => row.label)).toEqual(['온라인', '플레이스', '써 본 적 없는 매체']);
     expect(rows.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1, 10);
     for (const row of rows) expect(row.share).toBeGreaterThanOrEqual(0.1 - 1e-12);
     // 20건 중 8건이 가장 잘한 매체다 — 몫이 가장 커야 한다.

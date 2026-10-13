@@ -19,8 +19,6 @@ import {
 import { decryptLocalValue, encryptLocalValue, type LocalKeyProvider } from './localCrypto.js';
 // 분석 계산은 금고를 모르는 순수 함수로 둔다. 같은 자료면 같은 답이 나오고 시험으로 잠근다.
 import * as stats from './analytics.js';
-// GA4 는 서명·파싱·저장이 모두 금고 밖 일이라 따로 둔다. 금고는 캐시 표와 요청 순서만 맡는다.
-import * as ga4 from './ga4.js';
 import { aggregateArchiveRows, ARCHIVE_STATS_QUERY, finalizeArchiveStats, type ArchiveRawStats, type ArchiveRow as ArchiveStatsRow } from './archiveStatsWorker.js';
 
 export type LocalVaultPaths = {
@@ -92,33 +90,38 @@ const PAYMENT_KINDS = ['착수금', '분할금', '잔금', '성공보수', '기�
 const OPEN_STATUSES = new Set(['new', 'consulted', 'engagement_review']);
 const LOST_STATUSES = new Set(['not_engaged', 'closed']);
 const CONSULTED_STATUSES = new Set(['consulted', 'engagement_review', 'converted']);
-// 돈으로 사는 매체만 배분 대상이다. 「지인소개·영업·워킹」은 예산을 넣는 곳이 아니라
+// 돈으로 사는 매체만 배분 대상이다. 「지인소개·영업·워킹·지하철·홍보」는 예산을 넣는 곳이 아니라
 // 성과를 비교하는 유입 경로다. 후보에 넣으면 「지인소개에 6만원」 같은 말이 안 되는 제안이 나온다.
+// (2026-10 당근·밴드·지하철·홍보는 광고 매체에서 뺐다 — 지하철·홍보는 문의 유입 경로 선택지로만 남는다.)
 //
 // 최소 집행 단위는 매체가 정한 값이라 기준값 화면의 입력칸으로 만들지 않는다.
-// 당근 검색광고 일 500원 · 밴드 소셜광고 최소 30만원 · 플레이스는 노출당 0.5원이라 사실상 하한이 없다(2026-09-12 확인).
+// 플레이스는 노출당 0.5원이라 사실상 하한이 없다(2026-09-12 확인).
 // 이 크기 이하의 판례 파일은 메인에서 바로 센다(수십 ms). 4.4GB 설치본은 워커로(한 번 16초).
 const SYNC_ARCHIVE_LIMIT_BYTES = 64 * 1024 * 1024;
-const CHANNEL_MIN_UNIT: Record<string, number> = { 온라인: 10_000, 당근: 15_000, 밴드: 300_000, 플레이스: 10_000, 지하철: 30_000, 홍보: 30_000 };
+const CHANNEL_MIN_UNIT: Record<string, number> = { 온라인: 10_000, 플레이스: 10_000 };
 const PAID_CHANNELS = new Set(Object.keys(CHANNEL_MIN_UNIT));
 const DEFAULT_MIN_UNIT = 10_000;
 // 매체 종류 사전값 — 「문의 의도가 의뢰에 얼마나 가까운가」다. 성과 표본이 없을 때 탐색 몫을
 // 나누는 가중의 한 축이고(다른 축은 실제 들어온 문의 수), 성과가 쌓이면 자리를 내준다.
 // 근거 = 마케팅 플레이북 §10「검색 의도별 채널」 — 검색광고(파워링크)는 거래형 의도가 직접 닿아
-// 최고 구간까지 쓰는 채널, 플레이스는 지역형 의도, 당근은 읍면동 타깃·리드폼(§11), 밴드는 인지도용
-// CPM, 지하철·홍보는 유입 경로를 매체별로 잴 수단이 없는 오프라인이다. 코드가 지어낸 순위가 아니라
+// 최고 구간까지 쓰는 채널, 플레이스는 지역형 의도다. 코드가 지어낸 순위가 아니라
 // 플레이북의 의도-채널 대응을 0~1 로 옮긴 값이며, 실측이 쌓이면 효율이 이 값을 덮는다.
-const CHANNEL_PRIOR: Record<string, number> = { 온라인: 1.0, 플레이스: 0.8, 당근: 0.6, 밴드: 0.4, 지하철: 0.3, 홍보: 0.3 };
+const CHANNEL_PRIOR: Record<string, number> = { 온라인: 1.0, 플레이스: 0.8 };
 const DEFAULT_CHANNEL_PRIOR = 0.3;
-// 지역·소셜 매체가 정한 최소 집행 단위와 운영 규칙(2026-09-13 조사 · docs/31 §9).
-// 코드가 정하는 값이 아니라 매체가 정한 값이라 기준값 화면의 입력칸으로 만들지 않는다.
-const CHANNEL_RESULT_CHANNELS = ['당근', '밴드', '플레이스광고', '기타'] as const;
+// 집행 결과 표(channel_results)는 두 갈래다(2026-10).
+//  · 「플레이스광고」 — 플레이스 반응 모델의 지출로 합쳐진다(CHANNEL_RESULT_TO_MODEL). 매체 규칙은 네이버가 정한 값이라
+//    기준값 화면의 입력칸으로 만들지 않는다.
+//  · 그 밖의 이름(「기타」·옛 「당근」·「밴드」 …) — 사무소가 손으로 적어 두는 참고 기록이다. 배분·반응 모델·곡선에
+//    넣지 않고 「기타」 탭에서 매체 이름별 합계만 본다.
+const CHANNEL_RESULT_MODELED = '플레이스광고';
+const CHANNEL_RESULT_NAME_MAX = 20;
+// 참고 기록 이름으로 쓸 수 없는 말 — 모델이 아는 매체 이름을 그대로 쓰면 반응 모델·페이스에 섞인 것처럼 보인다.
+const CHANNEL_RESULT_RESERVED = new Set(['온라인', '플레이스', '검색광고', '파워링크']);
 const CHANNEL_RESULT_RULES = {
-  당근: { minDaily: 500, unit: 'CPC', note: '검색광고 일 500원·디스플레이 5,000원부터, 읍면동 타깃, 리드폼 목표 가능' },
-  밴드: { minCpm: 1_000, unit: 'CPM', note: '지역 타깃 시 최소 CPM 1,000원, 수정 후 1일 재최적화' },
   플레이스광고: { minBid: 50, maxBid: 5_000, dailyCap: 100_000, unit: 'CPC' }
 } as const;
-const CHANNEL_RESULT_MIN_UNIT: Record<string, number> = { 당근: 500, 밴드: 1_000, 플레이스광고: 50, 기타: 0 };
+// 옛 유입 경로 이름 — 2026-10 에 「기타」로 합쳤다. 원래 이름은 세부(sourceDetail)로 남긴다.
+const RETIRED_INQUIRY_SOURCES = ['당근', '밴드'] as const;
 // 네이버 D-플레이스 리포트(2022). 우리 자료가 얇을 때 기울기를 견줄 바깥 기준이다.
 const PLACE_REFERENCE = { callsPer100Reviews: 2, directionsPer100Reviews: 5, source: '네이버 D-플레이스 리포트(2022)' } as const;
 
@@ -318,17 +321,13 @@ const schema = `
     photo_reviews INTEGER NOT NULL DEFAULT 0, posts INTEGER NOT NULL DEFAULT 0,
     top_keywords TEXT, note TEXT, updated_at TEXT NOT NULL
   );
-  -- 당근·밴드도 광고 API 가 없다. 집행 결과를 기간 단위로 받아 CPL·CTR 을 낸다.
+  -- 광고 API 가 없는 매체(플레이스광고·기타)는 집행 결과를 기간 단위로 받아 CPL·CTR 을 낸다.
   CREATE TABLE IF NOT EXISTS channel_results(
     id TEXT PRIMARY KEY, channel TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL,
     spend INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0,
     leads INTEGER NOT NULL DEFAULT 0, note TEXT, updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS channel_results_idx ON channel_results(channel, period_start DESC);
-  -- GA4 응답 보관. 같은 자료를 한 시간 안에 다시 부르지 않는다(구글 호출 한도와 대기 시간).
-  CREATE TABLE IF NOT EXISTS ga4_cache(
-    days INTEGER PRIMARY KEY, fetched_at TEXT NOT NULL, payload TEXT NOT NULL
-  );
   CREATE TABLE IF NOT EXISTS audit_log(
     audit_id TEXT PRIMARY KEY, action TEXT NOT NULL, object_type TEXT NOT NULL, object_id TEXT NOT NULL,
     reason TEXT, at TEXT NOT NULL, previous_hash TEXT, entry_hash TEXT NOT NULL
@@ -390,7 +389,7 @@ function optionalString(value: unknown, max = 4000): string | undefined {
 // 같은 매체를 두 표가 다른 이름으로 적는다: 집행 결과 표는 「플레이스광고」, 비용 표·배분은 「플레이스」다.
 // 반응 모델은 한 매체를 한 줄로 봐야 하므로 **읽을 때만** 한 이름으로 모은다(표의 값은 그대로 둔다).
 const CHANNEL_RESULT_TO_MODEL: Record<string, string> = { 플레이스광고: '플레이스' };
-// 랜딩 URL 과 UTM(계약 §14.2). 네이버 유입은 utm 이 없으면 GA4 에서 (direct) 로 섞인다.
+// 랜딩 URL 과 UTM(계약 §14.2). 네이버 유입은 utm 이 없으면 출처가 «직접 유입» 으로 섞인다.
 type MarketingTracking = { landingUrl: string; source: string; medium: string; campaign: string; termFromKeyword: boolean; content: string };
 const defaultTracking: MarketingTracking = { landingUrl: '', source: 'naver', medium: 'cpc', campaign: 'powerlink', termFromKeyword: true, content: '' };
 /** 미리보기에 쓰는 보기 검색어. 한글이 어떻게 인코딩되는지 화면에서 바로 보이게 한다. */
@@ -757,7 +756,7 @@ class SqliteLocalVault implements LocalVault {
   private lastBackupAt: string | null;
   private closed = false;
 
-  constructor(private readonly paths: LocalVaultPaths, private readonly key: Buffer, private readonly ga4Store: ga4.Ga4Store | null = null) {
+  constructor(private readonly paths: LocalVaultPaths, private readonly key: Buffer) {
     this.db = new DatabaseSync(paths.database);
     this.db.exec(schema);
     // Additive migration: the standalone data format remains readable.
@@ -870,8 +869,8 @@ class SqliteLocalVault implements LocalVault {
       ); CREATE INDEX IF NOT EXISTS limit_advice_idx ON limit_advice(decision, created_at DESC);`);
       this.db.prepare("UPDATE local_meta SET value='10' WHERE key='schema_version'").run();
     });
-    // 매체 원장(2026-09-13 계약 §2). 플레이스·당근·밴드는 공개 통계 API 가 없어 사무소가
-    // 손으로 옮겨 적는다. GA4 는 응답을 보관해 같은 자료를 되묻지 않는다.
+    // 매체 원장(2026-09-13 계약 §2). 플레이스 등은 공개 통계 API 가 없어 사무소가
+    // 손으로 옮겨 적는다. (이때 만들던 GA4 보관 표는 판 12 에서 지운다.)
     if (version < 11) this.transaction(() => {
       this.db.exec(`CREATE TABLE IF NOT EXISTS place_weekly(
         week_start TEXT PRIMARY KEY, views INTEGER NOT NULL DEFAULT 0, saves INTEGER NOT NULL DEFAULT 0,
@@ -884,11 +883,35 @@ class SqliteLocalVault implements LocalVault {
         spend INTEGER NOT NULL DEFAULT 0, impressions INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0,
         leads INTEGER NOT NULL DEFAULT 0, note TEXT, updated_at TEXT NOT NULL
       );
-      CREATE INDEX IF NOT EXISTS channel_results_idx ON channel_results(channel, period_start DESC);
-      CREATE TABLE IF NOT EXISTS ga4_cache(
-        days INTEGER PRIMARY KEY, fetched_at TEXT NOT NULL, payload TEXT NOT NULL
-      );`);
+      CREATE INDEX IF NOT EXISTS channel_results_idx ON channel_results(channel, period_start DESC);`);
       this.db.prepare("UPDATE local_meta SET value='11' WHERE key='schema_version'").run();
+    });
+    // 당근·밴드·GA4 를 걷어냈다(2026-10 사무소 결정).
+    //  · GA4 응답 보관 표(ga4_cache)를 지운다. 서비스 계정 파일은 메인이 시작할 때 따로 지운다.
+    //  · 유입 경로 「당근」「밴드」는 「기타」로 옮기되 원래 이름을 세부 칸에 남긴다 — 잃는 정보가 없어야 한다.
+    //  · 채널 비용(channel_cost)도 같은 달의 「기타」에 합친다(문의와 비용이 같은 경로를 가리켜야 문의당 비용이 맞는다).
+    //  · 집행 결과(channel_results)의 「당근」「밴드」 줄은 그대로 둔다. 「기타」 탭에서 원래 이름으로 보인다.
+    if (version < 12) this.transaction(() => {
+      this.db.exec('DROP TABLE IF EXISTS ga4_cache');
+      const rows = this.db.prepare('SELECT inquiry_id,source,private_enc FROM inquiry').all() as Record<string, unknown>[];
+      const update = this.db.prepare('UPDATE inquiry SET source=?,private_enc=? WHERE inquiry_id=?');
+      for (const row of rows) {
+        const old = String(row.source);
+        if (!(RETIRED_INQUIRY_SOURCES as readonly string[]).includes(old)) continue;
+        const id = String(row.inquiry_id);
+        const value = this.decrypt<PrivateInquiry>(row.private_enc, `inquiry|${id}|private`);
+        const detail = (value.sourceDetail ?? value.referrerName) ? `${old} · ${value.sourceDetail ?? value.referrerName}` : old;
+        update.run('기타', this.encrypt({ ...value, sourceDetail: detail.slice(0, 200) }, `inquiry|${id}|private`), id);
+      }
+      for (const retired of RETIRED_INQUIRY_SOURCES) {
+        const costs = this.db.prepare('SELECT month,amount FROM channel_cost WHERE source=?').all(retired) as Record<string, unknown>[];
+        for (const cost of costs) {
+          this.db.prepare('INSERT INTO channel_cost(month,source,amount,updated_at) VALUES(?,?,?,?) ON CONFLICT(month,source) DO UPDATE SET amount=amount+excluded.amount,updated_at=excluded.updated_at')
+            .run(String(cost.month), '기타', Number(cost.amount ?? 0) || 0, nowIso());
+        }
+        this.db.prepare('DELETE FROM channel_cost WHERE source=?').run(retired);
+      }
+      this.db.prepare("UPDATE local_meta SET value='12' WHERE key='schema_version'").run();
     });
   }
 
@@ -1864,7 +1887,7 @@ class SqliteLocalVault implements LocalVault {
     const byUser = new Map(users.map((row) => [String(row.user_id), String(row.display_name)]));
     return {
       users: users.map((row) => ({
-        userId: row.user_id, displayName: row.display_name, role: row.role, memo: row.memo,
+        userId: row.user_id, displayName: row.display_name, role: row.role === 'reviewer' ? 'staff' : row.role, memo: row.memo,
         status: row.status, createdAt: row.created_at, lastSeenAt: row.last_seen_at,
         deviceCount: devices.filter((device) => device.user_id === row.user_id).length
       })),
@@ -1884,7 +1907,8 @@ class SqliteLocalVault implements LocalVault {
 
   private saveUser(payload: Record<string, unknown>): Record<string, unknown> {
     const displayName = requiredString(payload.displayName, '이름', 80);
-    const role = ['staff', 'reviewer'].includes(String(payload.role)) ? String(payload.role) : 'staff';
+    // 역할은 운영자와 직원 둘뿐이다(2026-10-13). 예전 「검수자」는 직원으로 읽는다.
+    const role = 'staff';
     const memo = optionalString(payload.memo, 300);
     const at = nowIso();
     const userId = optionalString(payload.userId, 80);
@@ -2768,9 +2792,11 @@ class SqliteLocalVault implements LocalVault {
     return { deleted: true };
   }
 
-  // ── 지역·소셜 매체 결과 ──────────────────────────────────────
-  // 당근·밴드도 광고 API 가 없다. 집행 결과를 기간 단위로 받아 CTR(윌슨 구간)·CPC·CPL 을 낸다.
+  // ── 매체 집행 결과(플레이스광고 · 기타) ───────────────────────
+  // 광고 API 가 없는 매체는 집행 결과를 기간 단위로 받아 CTR(윌슨 구간)·CPC·CPL 을 낸다.
   // 🔴 분모가 0 이면 비율을 만들지 않는다(null). 0원·0클릭을 「0원짜리 리드」로 적지 않는다.
+  // 🔴 「플레이스광고」만 반응 모델에 들어간다. 나머지 이름(기타·옛 당근/밴드 …)은 이 표와 「기타」 탭에서만 본다 —
+  //    `modeled` 로 구분해 돌려주고, 배분·곡선 계산은 이 표를 직접 읽지 않는다.
 
   private channelResults(payload: Record<string, unknown>): Record<string, unknown> {
     const channel = optionalString(payload.channel, 40);
@@ -2802,18 +2828,21 @@ class SqliteLocalVault implements LocalVault {
       channel: name, ...cell,
       ctr: stats.wilson(cell.clicks, cell.impressions),
       cpl: cell.leads > 0 ? Math.round(cell.spend / cell.leads) : null,
-      minUnit: CHANNEL_RESULT_MIN_UNIT[name] ?? 0,
-      rule: (CHANNEL_RESULT_RULES as Record<string, { note?: string; unit: string }>)[name]?.note
-        ?? (name === '플레이스광고' ? 'CPC 50~5,000원, 하루 상한 100,000원' : '매체가 정한 최소 단위가 확인되지 않은 항목입니다.')
+      modeled: name === CHANNEL_RESULT_MODELED,
+      rule: name === CHANNEL_RESULT_MODELED ? 'CPC 50~5,000원, 하루 상한 100,000원' : ''
     })).sort((left, right) => right.spend - left.spend || left.channel.localeCompare(right.channel));
     return { items, byChannel, rules: CHANNEL_RESULT_RULES };
   }
 
   private saveChannelResult(payload: Record<string, unknown>): Record<string, unknown> {
     const body = objectValue(payload.body);
-    const channel = requiredString(body.channel, '매체', 40);
-    if (!(CHANNEL_RESULT_CHANNELS as readonly string[]).includes(channel)) {
-      throw new LocalVaultError('VALIDATION_FAILED', `매체는 ${CHANNEL_RESULT_CHANNELS.join('·')} 중에서 고르세요.`);
+    // 매체 이름은 자유롭게 적는다(기본 「기타」). 길이를 자르고 앞뒤 공백을 걷는다.
+    const channel = (optionalString(body.channel, 200) ?? '기타').replace(/\s+/g, ' ');
+    if (channel.length > CHANNEL_RESULT_NAME_MAX) {
+      throw new LocalVaultError('VALIDATION_FAILED', `매체 이름은 ${CHANNEL_RESULT_NAME_MAX}자 안으로 적어 주세요.`);
+    }
+    if (CHANNEL_RESULT_RESERVED.has(channel)) {
+      throw new LocalVaultError('VALIDATION_FAILED', `「${channel}」은(는) 배분 계산이 아는 매체 이름이라 여기에 쓸 수 없습니다. 「${CHANNEL_RESULT_MODELED}」나 다른 이름으로 적어 주세요.`);
     }
     const periodStart = dayString(body.period_start ?? body.periodStart, '시작일');
     const periodEnd = dayString(body.period_end ?? body.periodEnd, '종료일');
@@ -2896,97 +2925,6 @@ class SqliteLocalVault implements LocalVault {
     };
   }
 
-  // ── GA4 ────────────────────────────────────────────────────
-  // 🔴 서비스 계정 JSON 은 화면으로 돌려주지 않는다. 여기서 돌려주는 것은 설정 여부와 계정 메일뿐이다.
-  // 🔴 미설정·실패를 빈 객체로 감추지 않는다. 왜 비었는지를 `error` 에 적어 화면이 그대로 말하게 한다.
-
-  private ga4LastFetchedAt(): string | null {
-    const row = this.db.prepare('SELECT fetched_at FROM ga4_cache ORDER BY fetched_at DESC LIMIT 1').get() as Record<string, unknown> | undefined;
-    return row ? String(row.fetched_at) : null;
-  }
-
-  private async ga4Config(): Promise<Record<string, unknown>> {
-    const blank = { configured: false, propertyId: '', serviceAccountEmail: null, lastFetchedAt: this.ga4LastFetchedAt() };
-    if (!this.ga4Store) return { ...blank, error: 'GA4 설정 저장소를 열지 못했습니다. 프로그램을 다시 실행해 주세요.' };
-    try {
-      const credentials = await this.ga4Store.load();
-      if (!credentials) return { ...blank, error: 'GA4 속성 ID 와 서비스 계정 JSON 을 아직 넣지 않았습니다.' };
-      return {
-        configured: true, propertyId: credentials.propertyId,
-        serviceAccountEmail: credentials.serviceAccount.client_email,
-        lastFetchedAt: blank.lastFetchedAt, error: null
-      };
-    } catch (error) {
-      return { ...blank, error: error instanceof Error ? error.message : String(error) };
-    }
-  }
-
-  /** 저장하고 바로 하루치를 불러 연결을 확인한다. 확인에 실패해도 값은 지우지 않고 사유를 돌려준다. */
-  private async saveGa4Config(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (!this.ga4Store) throw new LocalVaultError('GA4_STORE_UNAVAILABLE', 'GA4 설정 저장소를 열지 못했습니다. 프로그램을 다시 실행해 주세요.');
-    const body = objectValue(payload.body ?? payload);
-    let saved: ga4.Ga4Credentials;
-    try {
-      saved = await this.ga4Store.save({
-        propertyId: ga4.normalizePropertyId(body.propertyId),
-        serviceAccount: ga4.parseServiceAccount(body.serviceAccountJson ?? body.serviceAccount)
-      });
-    } catch (error) {
-      throw new LocalVaultError('VALIDATION_FAILED', error instanceof Error ? error.message : String(error));
-    }
-    this.audit('ga4.config_saved', 'ga4', saved.propertyId);
-    const base = { configured: true, propertyId: saved.propertyId, serviceAccountEmail: saved.serviceAccount.client_email };
-    try {
-      await ga4.fetchReport(saved, 1);
-      // 자격이 바뀌었으면 예전 응답은 남의 속성 자료일 수 있다. 캐시를 비운다.
-      this.db.prepare('DELETE FROM ga4_cache').run();
-      return { ...base, lastFetchedAt: null, error: null };
-    } catch (error) {
-      return { ...base, lastFetchedAt: this.ga4LastFetchedAt(), error: error instanceof Error ? error.message : String(error) };
-    }
-  }
-
-  private async clearGa4Config(): Promise<Record<string, unknown>> {
-    if (this.ga4Store) await this.ga4Store.clear();
-    this.db.prepare('DELETE FROM ga4_cache').run();
-    this.audit('ga4.config_cleared', 'ga4', 'ga4');
-    return { cleared: true };
-  }
-
-  private async ga4Report(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const days = Number(payload.days) === 90 ? 90 : 28;
-    const refresh = payload.refresh === true;
-    const empty = {
-      configured: false, fetchedAt: null, cached: false, days,
-      channels: [], landing: [], daily: [], totals: { sessions: 0, engaged: 0, conversions: 0 }, thresholded: false
-    };
-    if (!this.ga4Store) return { ...empty, error: 'GA4 설정 저장소를 열지 못했습니다. 프로그램을 다시 실행해 주세요.' };
-    let credentials: ga4.Ga4Credentials | null = null;
-    try { credentials = await this.ga4Store.load(); }
-    catch (error) { return { ...empty, error: error instanceof Error ? error.message : String(error) }; }
-    if (!credentials) return { ...empty, error: 'GA4 속성 ID 와 서비스 계정 JSON 을 아직 넣지 않았습니다. 웹 유입 화면에서 연결해 주세요.' };
-
-    const cached = this.db.prepare('SELECT fetched_at, payload FROM ga4_cache WHERE days=?').get(days) as Record<string, unknown> | undefined;
-    const fresh = cached && Date.now() - new Date(String(cached.fetched_at)).getTime() < 3_600_000;
-    if (cached && fresh && !refresh) {
-      return { configured: true, fetchedAt: String(cached.fetched_at), cached: true, days, ...parseJson<Record<string, unknown>>(cached.payload, {}), error: null };
-    }
-    try {
-      const data = await ga4.fetchReport(credentials, days);
-      const fetchedAt = nowIso();
-      this.db.prepare('INSERT INTO ga4_cache(days,fetched_at,payload) VALUES(?,?,?) ON CONFLICT(days) DO UPDATE SET fetched_at=excluded.fetched_at,payload=excluded.payload')
-        .run(days, fetchedAt, JSON.stringify(data));
-      return { configured: true, fetchedAt, cached: false, days, ...data, error: null };
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      // 부른 것이 실패했다고 있던 자료를 지우지 않는다. 대신 「언제 것인지」와 실패 사유를 함께 준다.
-      if (cached) {
-        return { configured: true, fetchedAt: String(cached.fetched_at), cached: true, days, ...parseJson<Record<string, unknown>>(cached.payload, {}), error: reason };
-      }
-      return { ...empty, configured: true, error: reason };
-    }
-  }
-
   private marketingAnalytics(payload: Record<string, unknown>): Record<string, unknown> {
     const days = Math.max(0, Math.round(Number(payload.days ?? 90)) || 0);
     // 네이버 광고비는 엔진이 안다. 화면이 실측일 때만 넘긴다(미리보기 값이면 0). 온라인 경로에 붙인다.
@@ -3066,9 +3004,11 @@ class SqliteLocalVault implements LocalVault {
       addSpend(String(row.source), String(row.month), Number(row.amount ?? 0) || 0);
     }
     // 집행 기간이 달을 걸치면 시작일이 든 달에 센다(budgetPacing 과 같은 규칙 — 한 건을 두 달에 나눠 세지 않는다).
+    // 🔴 「플레이스광고」만 모델의 지출이다. 「기타」 탭에 적은 참고 기록(옛 당근·밴드 포함)은 곡선·배분에 넣지 않는다.
     for (const row of this.db.prepare('SELECT channel, period_start, spend FROM channel_results').all() as Record<string, unknown>[]) {
-      const name = String(row.channel);
-      addSpend(CHANNEL_RESULT_TO_MODEL[name] ?? name, String(row.period_start).slice(0, 7), Number(row.spend ?? 0) || 0);
+      const modelName = CHANNEL_RESULT_TO_MODEL[String(row.channel)];
+      if (!modelName) continue;
+      addSpend(modelName, String(row.period_start).slice(0, 7), Number(row.spend ?? 0) || 0);
     }
     // 검색광고비는 엔진이 안다. 화면이 실측일 때만 넘기고(미리보기 값이면 null), 이번 달 온라인 지출에 붙인다.
     const demoExcluded = payload.adSpend === null;
@@ -3194,7 +3134,7 @@ class SqliteLocalVault implements LocalVault {
   }
 
   // ── 랜딩 URL 과 UTM (계약 §14.2) ────────────────────────────────
-  // 네이버 유입은 utm 을 붙이지 않으면 GA4 에서 (direct) 로 섞인다. 규약을 한 줄에 저장하고,
+  // 네이버 유입은 utm 을 붙이지 않으면 출처가 «직접 유입» 으로 섞인다. 규약을 한 줄에 저장하고,
   // 최종 URL 은 순수 함수 하나(`buildTrackedUrl`)가 만든다 — 화면·엔진 중계·시험이 같은 문자열을 본다.
 
   private marketingTracking(): Record<string, unknown> {
@@ -3214,7 +3154,7 @@ class SqliteLocalVault implements LocalVault {
       (this.db.prepare("SELECT value FROM local_meta WHERE key='marketing_tracking'").get() as Record<string, unknown> | undefined)?.value, {}) };
     const tag = (value: unknown, field: string, fallback: string): string => {
       const text = String(value ?? '').trim().slice(0, 80);
-      // 공백·따옴표가 섞이면 GA4 에서 다른 캠페인으로 쪼개진다. 빈 값은 허용(그 칸을 안 붙인다).
+      // 공백·따옴표가 섞이면 같은 캠페인이 다른 이름으로 쪼개진다. 빈 값은 허용(그 칸을 안 붙인다).
       if (text && !/^[\w.\-]+$/.test(text)) throw new LocalVaultError('VALIDATION_FAILED', `${field}는 영문·숫자·-_. 로만 적어 주세요.`);
       return field === 'utm_content' ? text : (text || fallback);
     };
@@ -3411,16 +3351,6 @@ class SqliteLocalVault implements LocalVault {
     const archive = this.archiveStats() as Record<string, any>;
     const place = this.placeWeekly() as Record<string, any>;
     const channels = this.channelResults({}) as Record<string, any>;
-    // GA4 는 여기서 바깥으로 나가지 않는다. 이 파일은 자주 다시 쓰이고, 그때마다 구글을 부르면
-    // 호출 한도를 쓴다. 보관된 응답이 있으면 그것을, 없으면 「아직 없다」를 적는다.
-    const ga4Cache = this.db.prepare('SELECT fetched_at, payload FROM ga4_cache WHERE days=28').get() as Record<string, unknown> | undefined;
-    const ga4Payload = ga4Cache ? parseJson<Record<string, any>>(ga4Cache.payload, {}) : null;
-    let ga4Configured = false;
-    let ga4Reason: string | null = 'GA4 를 아직 연결하지 않았습니다.';
-    try {
-      const credentials = await this.ga4Store?.load();
-      if (credentials) { ga4Configured = true; ga4Reason = ga4Payload ? null : '연결은 했지만 아직 보고서를 한 번도 받지 않았습니다.'; }
-    } catch (error) { ga4Reason = error instanceof Error ? error.message : String(error); }
     return {
       generatedAt: new Date().toISOString(),
       note: '이름·연락처·사건명·메모를 넣지 않은 사무소 집계입니다. 표본 수(n)와 구간(low~high)을 함께 읽어야 합니다.',
@@ -3443,13 +3373,6 @@ class SqliteLocalVault implements LocalVault {
         missingWeeks: place.missingWeeks, reviewCallFit: place.reviewCallFit, reference: place.reference
       },
       channelResults: { byChannel: channels.byChannel },
-      ga4: {
-        configured: ga4Configured,
-        fetchedAt: ga4Cache ? String(ga4Cache.fetched_at) : null,
-        totals: ga4Payload?.totals ?? null,
-        channels: (ga4Payload?.channels ?? []).slice(0, 5),
-        ...(ga4Reason ? { reason: ga4Reason } : {})
-      },
       pacing: this.budgetPacing({ adSpend: payload.adSpend ?? null }),
       assumptions: this.analysisAssumptions(),
       limits: this.marketingLimits(),
@@ -3533,10 +3456,6 @@ class SqliteLocalVault implements LocalVault {
       case 'channelResults': return this.channelResults(payload);
       case 'saveChannelResult': return this.saveChannelResult(payload);
       case 'deleteChannelResult': return this.deleteChannelResult(payload);
-      case 'ga4Config': return this.ga4Config();
-      case 'saveGa4Config': return this.saveGa4Config(payload);
-      case 'clearGa4Config': return this.clearGa4Config();
-      case 'ga4Report': return this.ga4Report(payload);
       case 'limitAdvice': return this.limitAdvice(payload);
       case 'saveLimitAdvice': return this.saveLimitAdvice(payload);
       case 'decideLimitAdvice': return this.decideLimitAdvice(payload);
@@ -3555,8 +3474,6 @@ class SqliteLocalVault implements LocalVault {
 
 export async function openLocalVault(input: {
   userData: string; documents: string; publicArchive: string; keyProvider: LocalKeyProvider;
-  /** GA4 자격 저장소. 운영체제 암호화 저장소를 쓰므로 메인 프로세스가 만들어 넘긴다(시험에서는 없어도 된다). */
-  ga4Store?: ga4.Ga4Store;
 }): Promise<LocalVault> {
   const root = path.join(path.resolve(input.userData), '개인금고');
   const backups = path.join(path.resolve(input.documents), '치유 업무자료', '백업');
@@ -3564,5 +3481,5 @@ export async function openLocalVault(input: {
   if (!existsSync(paths.publicArchive)) throw new LocalVaultError('PUBLIC_ARCHIVE_MISSING', `공공 아카이브 파일을 찾지 못했습니다: ${paths.publicArchive}`);
   await mkdir(root, { recursive: true }); await mkdir(backups, { recursive: true });
   const key = await input.keyProvider.loadOrCreateKey();
-  try { return new SqliteLocalVault(paths, key, input.ga4Store ?? null); } catch (error) { key.fill(0); throw error; }
+  try { return new SqliteLocalVault(paths, key); } catch (error) { key.fill(0); throw error; }
 }

@@ -3,7 +3,7 @@ import { AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,Database,Download,E
 import { archiveIssueRules } from '@chiyu/domain';
 import { requestApi } from './api.js';
 
-type Role='owner'|'staff'|'reviewer';
+type Role='owner'|'staff';
 export type ArchiveDataset='all'|'public'|'office';
 type CountRow={count:number};
 type ArchiveEvidence={section:string;heading:string;quote:string};
@@ -159,8 +159,8 @@ export function IntegratedArchive({role='owner',onOpenCase,initialQuery=''}:{rol
   // 조건을 보여 주고 5초씩 기다리게 하는 것보다 없는 것이 정직하다.
   const reasonFilterReady=Boolean(facets?.reasonIndexReady??(facets?.reasonCodes?.length??0)>0);
   const sourceOptions=(facets?.sourceSites??[]).map(row=>({value:row.source_site,label:row.label||archiveSiteLabels[row.source_site]||row.source_site,count:row.count,host:row.host}));
-  const canStructure=Boolean(selected&&selected.source_layer==='public'&&selected.structure_version!=='source-parse-v12'&&selected.source_url&&['comwel_disease','comwel_review','comwel_court'].includes(itemSite(selected))&&role==='owner');
-  const canManageOffice=role==='owner'||role==='reviewer';
+  const canStructure=Boolean(selected&&selected.source_layer==='public'&&selected.structure_version!=='source-parse-v12'&&selected.source_url&&['comwel_disease','comwel_review','comwel_court'].includes(itemSite(selected)));
+  const canManageOffice=true;
   const majorSections=(selected?.document_sections??[]).filter(section=>section.text&&!['order','reasoning','references','other'].includes(section.key));
   const otherTenureCandidates=(selected?.work_profile?.tenureCandidates??[]).filter(candidate=>!candidate.isPrimary&&candidate.text!==selected?.tenure_text).slice(0,6);
 

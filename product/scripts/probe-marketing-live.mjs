@@ -150,9 +150,9 @@ ${(e.stack ?? '').slice(0, 800)}`); });
   await shot('55-knowledge-live.png');
   report.steps.push(`kin:text=${(await page.locator('.marketing-view-knowledge').innerText()).slice(0, 500).replace(/\s+/g, ' ')}`);
 
-  // 플레이스·당근밴드
+  // 플레이스·기타
   await tab('플레이스'); await shot('56-place.png');
-  await tab('당근·밴드'); await shot('57-local.png');
+  await tab('기타'); await shot('57-etc.png');
 
   // API 설정 — 랜딩 URL 과 UTM(계약 §14.2)
   await page.locator('.marketing-utility-nav').getByRole('button', { name: 'API 설정', exact: true }).click({ noWaitAfter: true, timeout: wait });

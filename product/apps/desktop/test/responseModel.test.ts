@@ -30,10 +30,12 @@ function marginalOf(fit: ResponseFit, spend: number): number {
   return weight * fit.b * Math.pow(spend, fit.b - 1);
 }
 
+// 실제 금고의 배분 매체는 온라인·플레이스 둘뿐이다(2026-10). 계산은 매체 수와 무관해야 하므로
+// 셋 이상이 필요한 시험에는 이름 없는 「시험매체」를 더한다.
 const threeChannels = (): ResponseFit[] => fitChannelResponses([
   channel('온라인', powerPoints(0.004)),
   channel('플레이스', powerPoints(0.002)),
-  channel('당근', powerPoints(0.0015), { minUnit: 15_000 })
+  channel('시험매체', powerPoints(0.0015), { minUnit: 15_000 })
 ], { priorStrength: 10 });
 
 describe('매체 반응 곡선', () => {
@@ -86,12 +88,32 @@ describe('매체 반응 곡선', () => {
 
   it('지출은 있는데 문의가 0건이면 아래는 0, 위는 윌슨 상한으로만 세운다', () => {
     const [empty] = fitChannelResponses([
-      channel('당근', [{ month: '2026-01', spend: 100_000, inquiries: 0 }]),
+      channel('플레이스', [{ month: '2026-01', spend: 100_000, inquiries: 0 }]),
       channel('온라인', powerPoints(0.004))
     ], { priorStrength: 10 });
     expect(empty!.aLow).toBe(0);
     expect(empty!.aHigh).toBeGreaterThan(0);
     expect(empty!.note).toContain('문의가 0건');
+  });
+});
+
+describe('모르는 매체 이름', () => {
+  // 「기타」 탭에 적은 집행 결과는 금고가 이 계산에 넘기지 않는다. 그래도 계산 쪽은 처음 보는 이름·빈 이름이
+  // 와도 던지지 않아야 한다 — 이름은 라벨일 뿐 규칙 표를 찾는 열쇠가 아니다.
+  it('처음 보는 이름과 빈 이름도 던지지 않고 곡선·배분에 섞이지 않는다', () => {
+    const fits = fitChannelResponses([
+      channel('온라인', powerPoints(0.004)),
+      channel('처음 보는 매체', powerPoints(0.001)),
+      channel('', [], { prior: 0.3 }),
+      channel('당근', powerPoints(0.001))
+    ], { priorStrength: 10 });
+    expect(fits.map((fit) => fit.channel)).toEqual(['온라인', '처음 보는 매체', '', '당근']);
+    const result = simulateResponseAllocation(fits, { budget: 1_000_000, moveRate: 0.3, exploreShare: 0.35 });
+    expect(result.optimal.reduce((sum, row) => sum + row.spend, 0)).toBe(1_000_000);
+    // 모델에 넣지 않은 이름은 결과에 나오지 않는다.
+    const model = fitChannelResponses([channel('온라인', powerPoints(0.004)), channel('플레이스', powerPoints(0.002))], { priorStrength: 10 });
+    const only = simulateResponseAllocation(model, { budget: 1_000_000, moveRate: 0.3, exploreShare: 0.35 });
+    expect(only.optimal.map((row) => row.channel).sort()).toEqual(['온라인', '플레이스']);
   });
 });
 
@@ -112,8 +134,8 @@ describe('예산 배분', () => {
     const fits = fitChannelResponses([
       channel('온라인', powerPoints(0.004), { lastSpend: 200_000 }),
       channel('플레이스', powerPoints(0.002)),
-      // 밴드는 최소 집행 30만원이라 조금씩 넣을 수 없다.
-      channel('밴드', powerPoints(0.0002), { minUnit: 300_000 })
+      // 최소 집행 단위가 30만원인 매체는 조금씩 넣을 수 없다.
+      channel('시험매체', powerPoints(0.0002), { minUnit: 300_000 })
     ], { priorStrength: 10 });
     const budget = 800_000;
     const result = simulateResponseAllocation(fits, { budget, moveRate: 0.3, exploreShare: 0.35 });
@@ -127,24 +149,24 @@ describe('예산 배분', () => {
     expect(online.spend).toBeGreaterThanOrEqual(Math.round(200_000 * 0.7));
     expect(online.spend).toBeLessThanOrEqual(Math.round(200_000 * 1.3));
     expect(online.delta.vsLast).toBe(online.spend - 200_000);
-    // 효율이 나쁜 밴드는 최소 단위(30만원)를 넘길 값이 아니면 켜지 않는다.
-    expect(result.optimal.find((row) => row.channel === '밴드')!.spend).toBe(0);
+    // 효율이 나쁜 매체는 최소 단위(30만원)를 넘길 값이 아니면 켜지 않는다.
+    expect(result.optimal.find((row) => row.channel === '시험매체')!.spend).toBe(0);
   });
 
   it('지출 기록이 없는 매체는 사전값으로 서고 탐색 바닥을 받는다', () => {
     const fits = fitChannelResponses([
       channel('온라인', powerPoints(0.004)),
-      channel('당근', [], { prior: 0.6, minUnit: 15_000 })
+      channel('플레이스', [], { prior: 0.8, minUnit: 10_000 })
     ], { priorStrength: 10 });
-    const daangn = fits.find((fit) => fit.channel === '당근')!;
-    expect(daangn.n).toBe(0);
-    expect(daangn.a).toBeCloseTo(0.004 * 0.6, 9);
-    expect(daangn.aLow).toBeNull();
-    expect(daangn.aHigh).toBeNull();
-    expect(daangn.note).toContain('사전값');
+    const place = fits.find((fit) => fit.channel === '플레이스')!;
+    expect(place.n).toBe(0);
+    expect(place.a).toBeCloseTo(0.004 * 0.8, 9);
+    expect(place.aLow).toBeNull();
+    expect(place.aHigh).toBeNull();
+    expect(place.note).toContain('사전값');
     // 탐색 바닥 = 예산 × 탐색몫 × 10% = 1,000,000 × 0.35 × 0.1 = 35,000원.
     const result = simulateResponseAllocation(fits, { budget: 1_000_000, moveRate: 0.3, exploreShare: 0.35 });
-    const row = result.optimal.find((item) => item.channel === '당근')!;
+    const row = result.optimal.find((item) => item.channel === '플레이스')!;
     expect(row.spend).toBeGreaterThanOrEqual(35_000);
     expect(row.inquiries.low).toBeNull();
     expect(row.inquiries.mid).toBeGreaterThan(0);
@@ -153,10 +175,10 @@ describe('예산 배분', () => {
   it('탐색 바닥이 최소 집행 단위에 못 미치면 켤 수 없다고 말한다', () => {
     const fits = fitChannelResponses([
       channel('온라인', powerPoints(0.004)),
-      channel('밴드', [], { prior: 0.4, minUnit: 300_000 })
+      channel('시험매체', [], { prior: 0.4, minUnit: 300_000 })
     ], { priorStrength: 10 });
     const result = simulateResponseAllocation(fits, { budget: 400_000, moveRate: 0.3, exploreShare: 0.35 });
-    expect(result.notes.some((note) => note.includes('밴드') && note.includes('탐색 바닥'))).toBe(true);
+    expect(result.notes.some((note) => note.includes('시험매체') && note.includes('탐색 바닥'))).toBe(true);
   });
 
   it('착수금이 없으면 매출을 계산하지 않지만 배분은 그대로다', () => {
@@ -164,7 +186,7 @@ describe('예산 배분', () => {
     const withoutFee = fitChannelResponses([
       channel('온라인', powerPoints(0.004), { fee: null }),
       channel('플레이스', powerPoints(0.002), { fee: null }),
-      channel('당근', powerPoints(0.0015), { fee: null, minUnit: 15_000 })
+      channel('시험매체', powerPoints(0.0015), { fee: null, minUnit: 15_000 })
     ], { priorStrength: 10 });
     const rules = { budget: 3_000_000, moveRate: 0.3, exploreShare: 0.35 };
     const paid = simulateResponseAllocation(withFee, rules);
@@ -197,7 +219,7 @@ describe('예산 배분', () => {
   });
 
   it('지출 기록이 하나도 없으면 곡선 대신 그 사실을 말한다', () => {
-    const fits = fitChannelResponses([channel('온라인', []), channel('당근', [], { minUnit: 15_000 })], { priorStrength: 10 });
+    const fits = fitChannelResponses([channel('온라인', []), channel('플레이스', [], { minUnit: 10_000 })], { priorStrength: 10 });
     const result = simulateResponseAllocation(fits, { budget: 400_000, moveRate: 0.3, exploreShare: 0.35 });
     expect(result.coldStart).toBe(true);
     expect(result.optimal).toEqual([]);
@@ -208,10 +230,10 @@ describe('예산 배분', () => {
     const fits = fitChannelResponses([
       channel('온라인', powerPoints(0.004), { lastSpend: 200_000 }),
       channel('플레이스', powerPoints(0.002)),
-      channel('당근', powerPoints(0.0015), { minUnit: 15_000 }),
-      channel('밴드', powerPoints(0.0008), { minUnit: 300_000 }),
-      channel('지하철', powerPoints(0.0005), { minUnit: 30_000 }),
-      channel('홍보', [], { prior: 0.3, minUnit: 30_000 })
+      channel('시험매체A', powerPoints(0.0015), { minUnit: 15_000 }),
+      channel('시험매체B', powerPoints(0.0008), { minUnit: 300_000 }),
+      channel('시험매체C', powerPoints(0.0005), { minUnit: 30_000 }),
+      channel('시험매체D', [], { prior: 0.3, minUnit: 30_000 })
     ], { priorStrength: 10 });
     const rounds = 1_000;
     const started = performance.now();

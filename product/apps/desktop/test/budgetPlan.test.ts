@@ -154,11 +154,11 @@ describe('배분 통로 — 상담 가치가 없을 때', () => {
     await seed(vault, '온라인', 4);
     const plan = await vault.request('budgetPlan', {}) as Plan;
     const online = plan.rows.find((row) => row.name === '온라인')!;
-    const band = plan.rows.find((row) => row.name === '지하철')!;
+    const place = plan.rows.find((row) => row.name === '플레이스')!;
     expect(plan.consultValue).toBeNull();
-    expect(online.amount).toBeGreaterThan(band.amount);
-    // 후보 여섯을 균등으로 나누면 66,667원이다.
-    expect(online.amount).toBeGreaterThan(66_667);
+    expect(online.amount).toBeGreaterThan(place.amount);
+    // 후보 둘을 균등으로 나누면 절반이다. 문의가 들어온 쪽은 그보다 더 받는다.
+    expect(online.amount).toBeGreaterThan(plan.total / 2);
     expect(online.why).toContain('비용 미입력');
   });
 
@@ -174,13 +174,16 @@ describe('배분 통로 — 상담 가치가 없을 때', () => {
     expect(plan.notes.join(' ')).toContain('가정: 평균 성공보수 없음 → 문의당 비용 기준');
   });
 
-  it('최소 단위에 걸린 밴드 몫을 남기지 않고 다시 나눈다', async () => {
+  // 배분 후보는 돈을 넣는 두 매체(온라인·플레이스)뿐이다. 지하철·홍보는 문의 유입 경로로만 남고,
+  // 당근·밴드는 걷어냈다 — 이 이름으로 문의가 들어와 있어도 배분 표에 올라오지 않는다.
+  it('후보는 온라인·플레이스뿐이고 지하철·홍보·기타 경로에 문의가 있어도 배분하지 않는다', async () => {
     const vault = await openVault();
     await seed(vault, '온라인', 4);
+    await seed(vault, '지하철', 3);
+    await seed(vault, '홍보', 3);
+    await seed(vault, '기타', 2);
     const plan = await vault.request('budgetPlan', {}) as Plan;
-    const band = plan.rows.find((row) => row.name === '밴드')!;
-    expect(band.kind).toBe('제외');
-    // 예전에는 밴드 몫 66,667원이 그대로 남아 「남은 돈 66,665원」이 떴다.
+    expect(plan.rows.map((row) => row.name).sort()).toEqual(['온라인', '플레이스']);
     expect(plan.leftover).toBe(0);
     expect(plan.rows.reduce((sum, row) => sum + row.amount, 0)).toBe(plan.total);
   });

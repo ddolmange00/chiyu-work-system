@@ -40,7 +40,7 @@ export const CONSOLE_WRITES: Record<string, { path: string; method: 'GET' | 'POS
     // 사무소가 만든 캠페인·그룹도 켜기·끄기(2026-09-28 «대표가 해둔 거도 앱에서 관리»).
     'ads/campaign/toggle': { path: '/api/ads/campaign/toggle', method: 'POST', confirm: true },
     'ads/group/toggle': { path: '/api/ads/group/toggle', method: 'POST', confirm: true },
-    // 홈페이지(웹사이트) 비즈채널 등록 — 블로그가 아니라 GA4 가 있는 홈페이지로 보내려고(2026-09-28).
+    // 홈페이지(웹사이트) 비즈채널 등록 — 블로그가 아니라 검색어별 주소(UTM)를 붙일 수 있는 홈페이지로 보내려고(2026-09-28).
     'ads/channel/create': { path: '/api/ads/channel/create', method: 'POST', confirm: true },
     'ads/group/ads': { path: '/api/ads/group/ads', method: 'POST', confirm: true },
     refresh: { path: '/api/refresh', method: 'POST' },

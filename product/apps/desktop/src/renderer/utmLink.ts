@@ -2,11 +2,11 @@
  * 측정 링크(UTM) — 매체별 규칙과 값 검사.
  *
  * 출처: 마케팅 대시보드 인수인계 꾸러미 「이식 가이드 — UTM 링크 생성기」(2026-09-17 수령).
- * 화면·CSS 는 가져오지 않고 **알고리즘만** 옮겼다 — `clean()`·`normBase()`·`build()` 와 매체 프리셋 6종.
+ * 화면·CSS 는 가져오지 않고 **알고리즘만** 옮겼다 — `clean()`·`normBase()`·`build()` 와 매체 프리셋(지금은 4종).
  *
  * 🔴 그쪽이 밟은 함정 넷을 그대로 막는다.
  *  ① 도착 주소에는 값 정리를 **하지 않는다**(`:`·`/` 가 지워져 `httpschiyusanjae.com` 이 된 사고).
- *  ② 매체 매크로(`{{keyword}}`)는 인코딩하지 않는다 — 당근이 못 읽는다.
+ *  ② 매체 매크로(`{{keyword}}`)는 인코딩하지 않는다 — 매크로를 지원하는 매체가 못 읽는다.
  *  ③ utm_content 에 기기 이름을 쓰려면 광고그룹이 실제로 기기별로 나뉘어 있어야 한다(프리셋 주석 참조).
  *  ④ 검색어 칸을 매체 사정으로 없애지 않는다 — 왜 없는지를 화면에 적는다(`termWhy`).
  *
@@ -18,7 +18,7 @@
 export type TermMode =
   /** 파워링크 — 우리 검색어(한글)를 그대로 넣고 인코딩만 한다. */
   | 'keyword'
-  /** 당근 — 매체가 실제 검색어로 바꿔 주는 매크로를 넣는다. */
+  /** 매크로를 지원하는 매체 — 매체가 실제 검색어로 바꿔 주는 매크로를 넣는다(지금 프리셋에는 없다). */
   | 'macro'
   /** 검색어로 노출되지 않는 매체 — 칸을 열지 않고 이유를 적는다. */
   | 'none';
@@ -40,16 +40,6 @@ export const UTM_CHANNELS: UtmChannel[] = [
     contentOptions: ['mobile_group', 'pc_group'], place: '소재 A 연결 URL', termMode: 'keyword',
     where: '넣는 곳 — 광고관리자 › 광고그룹 › 소재 › 연결 URL',
     note: '표시 URL 은 도메인만 두고 UTM 은 연결 URL 에만 넣습니다. 검수 통과 뒤 주소를 바꾸면 재검수 대상이라 처음 등록할 때 한 번에 넣습니다. 검색어는 직접 넣습니다 — 네이버 자동추적은 프리미엄 로그분석 가입자만 쓸 수 있고 우리 계정은 공통키가 비어 있습니다. 모바일/PC 값은 광고그룹을 기기별로 나눈 뒤에야 맞습니다(이름이 _MO 라는 것은 근거가 아닙니다).' },
-  { id: 'daangn', name: '당근마켓', source: 'daangn', medium: 'cpc', campaign: 'daangn_search', content: 'guro_area',
-    place: '키워드 대량관리 · 키워드URL', termMode: 'macro', termDefault: '{{keyword}}',
-    termNote: '당근은 {{keyword}} 매크로를 지원합니다 — 그대로 두면 당근이 실제 검색어를 채웁니다. 특정 검색어만 따로 보려면 값을 직접 적습니다.',
-    where: '넣는 곳 — 당근 광고관리자 › 랜딩 URL, 또는 키워드 대량관리의 「키워드URL」 열',
-    note: '앱 안의 브라우저로 열려 유입 정보가 남지 않습니다. UTM 을 빼면 전부 「직접 유입」이 되어 측정이 불가능합니다.' },
-  { id: 'band', name: '밴드', source: 'band', medium: 'feed', campaign: 'band', content: 'construction_a',
-    place: '소재 1 랜딩 URL', termMode: 'none',
-    termWhy: '밴드 광고는 검색어로 노출되지 않습니다 — 소재별로 utm_content 만 구분합니다.',
-    where: '넣는 곳 — 밴드 광고관리자 › 소재 › 랜딩 URL(이미지별로 각각 지정 가능)',
-    note: '이미지 슬라이드는 이미지마다 주소를 따로 넣을 수 있습니다. utm_content 를 _a, _b 로 반드시 다르게 적습니다.' },
   { id: 'powercontents', name: '파워컨텐츠', source: 'naver', medium: 'content', campaign: 'powercontents', content: 'hearing_post_01',
     place: '블로그 글 본문 링크', termMode: 'none', danger: true,
     termWhy: '블로그 글을 거쳐 들어오므로 검색어를 이 주소로 구분할 수 없습니다 — 글 단위(utm_content)로 봅니다.',
@@ -66,6 +56,7 @@ export const UTM_CHANNELS: UtmChannel[] = [
     note: 'source 를 banner / subway / leaflet 중 하나로 바꿔 씁니다. 종이 매체는 UTM 이 없으면 성과를 전혀 알 수 없습니다.' }
 ];
 
+/** 없는 id 는 첫 매체(파워링크)로 받는다 — 걷어낸 매체(daangn·band)의 id 가 어디 남아 있어도 화면이 죽지 않는다. */
 export const channelById = (id: string): UtmChannel => UTM_CHANNELS.find((channel) => channel.id === id) ?? UTM_CHANNELS[0]!;
 
 /** 매체가 값을 채우는 매크로. 손대지 않고 그대로 통과시킨다. */
