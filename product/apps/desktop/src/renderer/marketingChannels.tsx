@@ -955,6 +955,18 @@ type KinPayload = {
   exa?: { configured?: boolean; calls?: number; cached?: number; collecting?: boolean; mode?: string };
   summary?: { total?: number; few?: number; fresh48h?: number; top?: number; drafted?: number; done_today?: number };
   rows?: KinRow[]; error?: string;
+  search_api?: KinSearchApi; total_auto?: KinTotalAuto | null;
+};
+/** 공식 검색 API(API HUB)로 센 검색어별 지식iN 결과 수와 상위 글(대표님 2026-10-13). */
+type KinSearchApiPost = { rank?: number; title?: string; link?: string; description?: string; docId?: string; 답변수?: number };
+type KinSearchApi = {
+  available?: boolean; 키없음?: boolean; 사유?: string | null; 수집일?: string | null; 출처?: string;
+  검색어별?: Array<{ 검색어: string; total?: number | null; 상위글?: KinSearchApiPost[]; 수집일?: string | null }>;
+};
+/** 통합검색 첫 페이지 자동 수집의 마지막 상태(`지식iN_통합검색_자동상태.json`). */
+type KinTotalAuto = {
+  날짜?: string; 끝?: string | null; 켜짐?: boolean | null; 상한?: number | null; fetched?: number | null; saved?: number | null;
+  empty?: number | null; kept?: number | null; blocked?: boolean | null; reason?: string | null; stopped_at?: string | null; 오늘?: boolean;
 };
 
 const ageText = (hours: number | null | undefined) => hours === null || hours === undefined ? '경과 모름' : hours < 48 ? `${Math.round(hours)}시간 전` : `${Math.round(hours / 24)}일 전`;
@@ -1234,6 +1246,45 @@ function KinDraftDialog({ row, onClose }: { row: KinRow; onClose: () => void }) 
 }
 
 /**
+ * 지식iN 화면의 덧붙임 둘(대표님 2026-10-13).
+ * ① 통합검색 첫 페이지 자동 수집의 상태 — 몇 개 받았나 · 막혔나 · 언제. 막히면 그날은 멈추고 북마클릿이 예비다.
+ * ② 공식 검색 API 로 센 검색어별 «지식iN 검색 결과 N건»과 상위 글. 키가 없으면 숫자 없이 사유만 쓴다.
+ * 🔴 ②의 건수는 통합검색 지식iN 칸의 순서가 아니다(kin3 머리말 — 20%대 일치). 검색어끼리 견주는 값이다.
+ */
+function KinSearchFacts({ api, auto }: { api?: KinSearchApi | undefined; auto?: KinTotalAuto | null | undefined }) {
+  const rows = api?.검색어별 ?? [];
+  const when = auto ? String(auto.끝 ?? auto.날짜 ?? '').replace('T', ' ').slice(0, 16) : '';
+  const autoLine = !auto ? '통합검색 자동 수집 기록이 아직 없습니다 — 새벽 수집이 돌면 채워집니다.'
+    : auto.켜짐 === false ? `통합검색 자동 수집이 꺼져 있습니다(${when}) — 북마클릿으로 모으십시오.`
+      : `${auto.오늘 ? '오늘' : (auto.날짜 ?? '마지막')} 통합검색 자동 수집 ${auto.saved ?? 0}개 · 지식iN 칸 없음 ${auto.empty ?? 0}개`
+        + `${auto.kept ? ` · 북마클릿 값 유지 ${auto.kept}개` : ''}`
+        + ` · ${auto.blocked ? `막힘(${auto.reason ?? '사유 모름'}${auto.stopped_at ? ` · «${auto.stopped_at}»에서 멈춤` : ''})` : '막힘 없음'}`
+        + `${when ? ` · ${when}` : ''}`;
+  const openPost = (link?: string) => { if (link) void window.chiyu?.openExternalHttps(link); };
+  return <div className="mkc-kin-facts">
+    {auto?.blocked
+      ? <Note tone="warning" title="네이버가 통합검색 자동 수집을 막았습니다">{autoLine}. 그날 수집은 멈췄고 다음 날 다시 시도합니다. 급한 검색어는 「통합검색 결과 등록」의 북마클릿으로 모으십시오.</Note>
+      : <p className="mkc-foot">{autoLine}</p>}
+    {api?.키없음
+      ? <Note tone="warning" title="지식iN 검색 결과 수">API 키가 없어 수집하지 않았습니다 — 「API 설정」의 네이버 API HUB 두 칸을 넣으면 다음 수집부터 채워집니다.</Note>
+      : rows.length ? <details className="mkc-kin-facts-detail">
+        <summary>검색어별 지식iN 검색 결과 수 · {rows.length}개 검색어 · 네이버 검색 API{api?.수집일 ? ` · ${api.수집일} 수집` : ''}</summary>
+        <ul className="mkc-kin-facts-list">{rows.map((row) => <li key={row.검색어}>
+          <p><b>{row.검색어}</b> — 지식iN 검색 결과 {row.total === null || row.total === undefined ? '모름' : `${fmtNum(row.total)}건`} (네이버 검색 API, {row.수집일 ?? '수집일 모름'})</p>
+          {(row.상위글 ?? []).length > 0 && <ol>{(row.상위글 ?? []).map((post, index) => <li key={post.docId ?? post.link ?? index}>
+            {post.link
+              ? <a href={post.link} onClick={(event) => { event.preventDefault(); openPost(post.link); }}>{post.title || '(제목 없음)'}</a>
+              : <span>{post.title || '(제목 없음)'}</span>}
+            {post.답변수 !== undefined && <small> · 답변 {post.답변수}개 이상</small>}
+          </li>)}</ol>}
+        </li>)}</ul>
+        <p className="mkc-foot">건수는 검색 API 의 토큰 매칭 결과 수라 «이 검색어를 노린 질문 수»가 아니고, 통합검색 화면의 지식iN 칸 순서와도 다릅니다 — 검색어끼리 견주는 값입니다. 상위 글은 정확도순 앞쪽 글이고, 답변 수는 조회 창 안에서 센 하한입니다.</p>
+      </details>
+        : <p className="mkc-foot">지식iN 검색 결과 수 — {api?.사유 ?? '아직 모은 적이 없습니다.'}</p>}
+  </div>;
+}
+
+/**
  * 오늘 답할 지식iN 질문(계약 §15.3·§15.5).
  *
  * 엔진이 새벽에 세워 둔 `kin-queue` 를 그대로 편다 — 화면이 다시 고르거나 점수를 매기지 않는다.
@@ -1312,6 +1363,7 @@ export function KinOpportunities({ limit = 20, actor }: { limit?: number; actor:
     {!mayDraft && <Note title="이 컴퓨터는 초안을 만들지 않습니다">수집 주체가 서버로 지정돼 있어 초안은 서버가 새벽에 만듭니다. 여기서는 만들어진 초안을 복사·열기만 합니다.</Note>}
     {drafts?.error && <Note tone="warning" title="새벽 초안">{drafts.error}</Note>}
     {message && <Note title="지식iN 대기열">{message}</Note>}
+    {data && <KinSearchFacts api={data.search_api} auto={data.total_auto} />}
     {data?.exa?.configured === false && <Note tone="warning" title="Exa 검색이 연결되지 않았습니다">저장된 지식iN 수집물만으로 대기열을 세웠습니다. 「API 설정」에 Exa 검색 API 키를 넣으면 통합 상위 노출 글까지 함께 찾습니다.</Note>}
     {collecting && !rows.length ? <Busy label="수집 중 — 끝나면 자동으로 채워집니다" />
       : loading && !data ? <Busy label="오늘 답할 질문을 세는 중" />

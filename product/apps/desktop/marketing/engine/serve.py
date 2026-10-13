@@ -77,6 +77,17 @@ TASKS = {
              "file": "지식iN_3부류.json",
              "why": "지식iN 탭 전체. kin.naver.com 을 1.2초 간격으로 부른다",
              "minutes": 3},
+    # 🔴 지식iN ① 통합검색 첫 페이지 자동 수집 (2026-10-13 대표님 결정). search.naver.com 의
+    #    robots.txt 는 수집을 허락하지 않는다 — 위험을 알고 정한 일이라 안전장치를 지킨다
+    #    (`chiyu/kin3.auto_total`): 40개 상한·3~6초 간격·처음 막히면 그날 중단·
+    #    `CHIYU_KIN_TOTAL_AUTO=0` 으로 끔. `kin3` **바로 뒤**에 같은 줄에서 돈다(`TASK_LANE`).
+    #    상태 파일은 막힌 날에도 쓰므로 그날 다시 돌지 않는다.
+    "kin_total": {"name": "지식iN 통합검색 자동 수집",
+                  "cmd": [sys.executable, "collect_kin_total.py"],
+                  "file": "지식iN_통합검색_자동상태.json",
+                  "why": "통합검색 첫 페이지의 지식iN 글. 검색어 40개까지 3~6초 간격, "
+                         "네이버가 막으면 그날은 멈추고 북마클릿이 예비다",
+                  "minutes": 5},
     # 🔴 지식iN «답변 대기열» (계약 §15.3). `kin3` 가 «어떤 글이 있나»를 모으면
     #    이쪽은 **오늘 답할 질문 30개**를 본문까지 읽어 줄 세운다. 둘을 한 작업으로
     #    합치지 않는 이유는 주기와 실패 성질이 다르기 때문이다 — 대기열은
@@ -165,10 +176,11 @@ TASKS = {
 #    **자동 목록을 새 기본값으로 한 번 맞춘다**(사람이 끈 `enabled` 는 안 건드린다).
 # 🔴 판 4 (2026-09-13, 계약 §15.2): 지식iN 답변 대기열(`kin_queue`)을 자동 목록에
 #    넣는다. 판이 오르면 `auto_conf()` 가 목록만 새 기본값으로 맞춘다.
-AUTO_VERSION = 4
+# 🔴 판 5 (2026-10-13): 지식iN 통합검색 자동 수집(`kin_total`)을 `kin3` 바로 뒤에 넣는다.
+AUTO_VERSION = 5
 
 DEFAULT_AUTO = {"enabled": True,
-                "daily": ["kin3", "kin_queue", "support", "device", "perf", "keywords_daily"],
+                "daily": ["kin3", "kin_total", "kin_queue", "support", "device", "perf", "keywords_daily"],
                 "keywords_days": 30,
                 "v": AUTO_VERSION}
 # 판 2 까지의 발굴 주기 기본값. 저장된 값이 이것이면 사람이 정한 값이 아니라 옛 기본값이다.
@@ -180,7 +192,7 @@ DRAFTS_MAX = 30
 COLLECTOR_MODES = ("local", "server")
 
 DEFAULT_CONF = {"enabled": True, "time": "07:00",
-                "tasks": ["kin3", "kin_queue", "support", "device", "perf",
+                "tasks": ["kin3", "kin_total", "kin_queue", "support", "device", "perf",
                           "keywords_daily", "html"],
                 # 🔴 누가 수집하나 (계약 §15.2). `local` = 이 컴퓨터가 직접 모은다
                 #    (1인 사무소). `server` = 24시간 서버 한 대가 새벽에 모으고
@@ -198,11 +210,11 @@ DEFAULT_CONF = {"enabled": True, "time": "07:00",
 #    최신화할 수 있어야 하고, 목록이 두 군데 적히면 화면과 서버가 갈라진다.
 #    「지식iN 기회」는 `kin-opportunities` 가 자체 수집·캐시하므로 여기 없다.
 TAB_TASKS = {
-    "summary": ["kin3", "kin_queue", "support", "device", "perf", "keywords_daily"],
+    "summary": ["kin3", "kin_total", "kin_queue", "support", "device", "perf", "keywords_daily"],
     "keywords": ["keywords_daily"],
     "ads": ["device", "perf"],
     # 지식iN 탭은 **대기열을 읽는다**(계약 §15.3). 맨 앞이 오늘 답할 질문이다.
-    "knowledge": ["kin_queue", "kin3", "support"],
+    "knowledge": ["kin_queue", "kin3", "kin_total", "support"],
     "place": [],
     "local": [],
     "web": [],
@@ -620,7 +632,7 @@ def run_task(key: str, rebuild: bool = True) -> str:
                 job["state"] = "failed"
                 return
             # 데이터가 바뀌었으면 HTML 도 다시 그려야 화면에 반영된다.
-            if rebuild and key in ("keywords", "keywords_daily", "support", "kin3", "perf"):
+            if rebuild and key in ("keywords", "keywords_daily", "support", "kin3", "kin_total", "perf"):
                 job["log"].append("대시보드 다시 그리는 중…")
                 _stream([sys.executable, "build_html.py"], job, timeout=900)
             job["state"] = "done"
@@ -753,7 +765,9 @@ ENGINE_STARTED_AT = datetime.now().isoformat(timespec="seconds")
 #    자기만의 세 번째 줄이 생겨 **같은 API 를 두 줄이 동시에 두드린다**
 #    (2026-09-13 검증에서 실제로 잡혔다 — keywords_daily 가 device 와 겹쳐 돌았다).
 # 인증값은 필요 없지만 **같은 서비스 줄**에서 차례로 돌아야 하는 작업.
-TASK_LANE = {"kin_queue": "apiHub"}
+# `kin_total` 은 API HUB 를 쓰지 않지만(search.naver.com) **`kin3` 바로 뒤에** 돌아야 하고
+# 네이버를 두 줄이 동시에 두드리지 않게 같은 줄에 세운다. 인증값은 필요 없다.
+TASK_LANE = {"kin_queue": "apiHub", "kin_total": "apiHub"}
 TASK_CREDENTIAL = {
     "keywords": "searchAds", "keywords_daily": "searchAds",
     "device": "searchAds", "perf": "searchAds",
@@ -1232,7 +1246,7 @@ def _auto_order(auto: dict, only: "list[str] | str | None" = None) -> list[str]:
 #    2분을 막았다. 같은 서비스 안에서는 **종전대로 하나씩** 돈다 — 같은 한도를
 #    나눠 쓰는 호출을 겹쳐 던지면 429 를 부른다.
 # 발굴표가 있어야 도는 작업. 표가 없으면 `keywords` 가 먼저 끝난 뒤에 돈다.
-WORKBOOK_DEPENDENT = {"kin3", "kin_queue", "support", "device", "keywords_daily", "html"}
+WORKBOOK_DEPENDENT = {"kin3", "kin_total", "kin_queue", "support", "device", "keywords_daily", "html"}
 
 
 def _run_lanes(keys: list[str], rebuild_html: bool = True) -> dict[str, str]:

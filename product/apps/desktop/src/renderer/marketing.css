@@ -1739,6 +1739,14 @@
   flex: 16rem;
   padding: 8px 10px;
 }
+/* 지식iN 검색 결과 수(공식 검색 API)·통합검색 자동 수집 상태 — 작게, 목록 위에 접어 둔다(2026-10-13). */
+.mkc-kin-facts { margin: 0 0 12px; }
+.mkc-kin-facts-detail summary { cursor: pointer; font-size: 13px; color: var(--muted,#5f6b68); padding: 4px 0; }
+.mkc-kin-facts-list { margin: 6px 0 0; padding: 0; list-style: none; }
+.mkc-kin-facts-list>li { border-top: 1px solid var(--rule,#eef2f1); padding: 8px 0; font-size: 13px; }
+.mkc-kin-facts-list p { margin: 0; }
+.mkc-kin-facts-list ol { margin: 4px 0 0; padding-left: 20px; }
+.mkc-kin-facts-list a { overflow-wrap: anywhere; }
 .mkc-kin-list { margin: 0; padding: 0; list-style: none; }
 .mkc-kin-list>li {
   border-top: 1px solid var(--rule,#eef2f1);

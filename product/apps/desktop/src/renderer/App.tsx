@@ -1101,11 +1101,15 @@ type MarketingKnowledgeDraft={유형?:string;문단?:string[];근거?:string;준
 type MarketingKnowledgeRow={
   제목?:string;title?:string;검색어?:string;답변수?:number;답변적음?:boolean;표시?:string[];
   링크?:string;수동수집?:boolean;답변초안?:MarketingKnowledgeDraft;
+  // 통합검색 행의 출처(2026-10-13). `없음` 은 자동으로 받아 봤더니 첫 페이지에 지식iN 칸이 없었다는 뜻.
+  수집방식?:string;없음?:boolean;수집일?:string;
 };
 type MarketingKnowledgePayload={
   summary?:Record<string,unknown>;
   overlap?:MarketingKnowledgeRow[];internal?:MarketingKnowledgeRow[];few?:MarketingKnowledgeRow[];total?:MarketingKnowledgeRow[];
   source?:{label?:string;warning?:string;updated_at?:string|null};collected_at?:string;
+  // 통합검색 첫 페이지 자동 수집의 마지막 상태(2026-10-13). 한 번도 안 돌았으면 null.
+  total_auto?:{날짜?:string;오늘?:boolean;켜짐?:boolean|null;saved?:number|null;blocked?:boolean|null;reason?:string|null}|null;
 };
 
 // 🔴 큐 넷은 **서로 다른 것을 잰다**(`chiyu/kin3.py` 머리말). 셋의 일치율이 전부
@@ -1121,8 +1125,8 @@ const marketingKnowledgeQueues:Array<{id:MarketingKnowledgeCategory;label:string
   {id:'total',label:'통합검색 상위 노출',
    description:'네이버에 검색했을 때 검색 결과 화면의 지식iN 칸 맨 위에 뜨는 질문입니다. 우리가 정말 알고 싶은 그것입니다.',
    measures:'search.naver.com 화면의 지식iN 칸 1위',
-   limit:'자동으로 못 받습니다 — search.naver.com 은 robots.txt 가 수집을 막습니다. 사람이 검색하고 브라우저가 읽는 방식(「통합검색 결과 등록」 · 북마클릿)으로만 채워집니다. 순위는 매일 바뀌므로 수집일을 함께 보십시오.',
-   source:'사람이 직접 확인 · 북마클릿',criterion:'통합검색 지식iN 칸 1위',next:'채워지면 교차 노출로 올라갑니다'},
+   limit:'사무소 서버가 매일 밤 검색어 몇십 개만 자동으로 받고, 네이버가 막으면 그날은 멈춥니다(search.naver.com 의 robots.txt 는 수집을 허락하지 않습니다 — 2026-10-13 사무소 결정). 막힌 날·빠진 검색어는 「통합검색 결과 등록」의 북마클릿으로 채웁니다. 순위는 매일 바뀌므로 수집일과 수집방식(자동·북마클릿)을 함께 보십시오.',
+   source:'서버 자동 수집 · 북마클릿(예비)',criterion:'통합검색 첫 페이지 지식iN 칸',next:'채워지면 교차 노출로 올라갑니다'},
   {id:'internal',label:'지식iN 내부검색',
    description:'kin.naver.com 안에서 검색했을 때 위에 뜨는 질문입니다. 지식iN 앱·사이트에서 찾아보는 사람에게 보이는 순서입니다.',
    measures:'지식iN 내부 검색 순위',
@@ -1216,6 +1220,7 @@ function MarketingKnowledge(){
       <span><b>{Number(summary.겹침??count('overlap')).toLocaleString()}</b> 교차 노출</span>
       <span><b>{Number(summary.답변적은글??count('few')).toLocaleString()}</b> 무답변 기회</span>
       <span><b>{Number(summary.통합검색_비었음??count('total')).toLocaleString()}</b> 통합검색 확인 대기</span>
+      {data?.total_auto&&<small>{data.total_auto.켜짐===false?'통합검색 자동 수집 꺼짐 — 북마클릿으로 모으십시오':`${data.total_auto.오늘?'오늘':data.total_auto.날짜??''} 자동 수집 ${data.total_auto.saved??0}개 · ${data.total_auto.blocked?`네이버가 막아 멈춤(${data.total_auto.reason??'사유 모름'}) — 북마클릿으로 보충`:'막힘 없음'}`}</small>}
       {data?.source?.updated_at&&<small>{data.source.updated_at.replace('T',' ')} 갱신</small>}
     </div>
     {error&&<Notice tone="danger" title="지식iN 자료를 불러오지 못했습니다">{error}</Notice>}
@@ -1238,12 +1243,12 @@ function MarketingKnowledge(){
           <div><dt>다음 행동</dt><dd>{activeQueue.next}</dd></div>
         </dl>}
         {loading?<div className="marketing-knowledge-empty"><RefreshCw className="spin"/><strong>지식iN 자료를 불러오는 중입니다.</strong></div>:rows.length?<div className="marketing-knowledge-list">{rows.map((row,index)=>{
-          const title=row.제목??row.title??'통합검색 결과 수동 확인 대기';const tags=row.표시??(row.답변적음?['답변 적음']:row.수동수집?['수동 확인 대기']:[]);const draft=row.답변초안;
+          const title=row.제목??row.title??'통합검색 결과 수동 확인 대기';const tags=[...(row.표시??(row.답변적음?['답변 적음']:row.없음?['지식iN 칸 없음']:row.수동수집?['수동 확인 대기']:[])),...(row.수집방식?[`${row.수집방식} 수집${row.수집일?` · ${row.수집일}`:''}`]:[])];const draft=row.답변초안;
           return <article className="marketing-knowledge-row" key={`${row.링크??title}-${index}`}><div className="marketing-knowledge-rank"><b>{index+1}</b>{row.답변수!==undefined&&<small>답변 {row.답변수}</small>}</div><div className="marketing-knowledge-main"><div className="marketing-knowledge-meta">{row.검색어&&<span>{row.검색어}</span>}{tags.map(tag=><em key={tag}>{tag}</em>)}</div><h4>{title}</h4>{draft&&<details><summary>답변 초안 · {draft.유형??'검토 필요'}</summary><div>{(draft.문단??[]).map(text=><p key={text}>{text}</p>)}{draft.근거&&<p>{draft.근거}</p>}{draft.검토&&<p>{draft.검토}</p>}</div></details>}<div className="marketing-knowledge-actions">{row.링크&&<Button variant="quiet" onClick={()=>openExternal(row.링크)}>{row.수동수집?'네이버 통합검색 확인':'지식iN 열기'}</Button>}{draft&&<Button variant="quiet" onClick={()=>void copyDraft(row)}>답변 초안 복사</Button>}</div></div></article>})}</div>:<div className="marketing-knowledge-empty"><strong>{searchLabel?`${searchLabel}가 없습니다.`:`${activeQueue.label} 질문이 없습니다.`}</strong><p>{searchLabel?'다른 검색어로 다시 조회해 보세요.':activeQueue.description}</p><small>수집 기준 · {activeQueue.criterion} · 다음 행동 · {activeQueue.next}</small></div>}
       </section>
     </div>
     {manualOpen&&<div className="marketing-knowledge-dialog-backdrop" role="presentation"><section className="marketing-knowledge-dialog" role="dialog" aria-modal="true" aria-labelledby="marketing-knowledge-dialog-title">
-      <header><div><h3 id="marketing-knowledge-dialog-title">확인한 지식iN 결과 등록</h3><p>브라우저에서 확인한 통합검색 결과를 고정 큐에 넣습니다. 줄마다 검색어·제목·링크를 탭으로 구분합니다.</p></div><button type="button" className="marketing-knowledge-dialog-close" aria-label="닫기" onClick={()=>setManualOpen(false)}>×</button></header>
+      <header><div><h3 id="marketing-knowledge-dialog-title">확인한 지식iN 결과 등록</h3><p>평소에는 사무소 서버가 매일 밤 통합검색 첫 페이지를 자동으로 받습니다(검색어 몇십 개, 네이버가 막으면 그날은 멈춤). 여기는 예비 수단입니다 — 막힌 날이나 빠진 검색어를 브라우저에서 확인해 같은 큐에 넣습니다. 줄마다 검색어·제목·링크를 탭으로 구분합니다.</p></div><button type="button" className="marketing-knowledge-dialog-close" aria-label="닫기" onClick={()=>setManualOpen(false)}>×</button></header>
       <div className="marketing-knowledge-dialog-actions"><Button variant="quiet" onClick={()=>void copyBookmarklet()}>수집 북마클릿 복사</Button><small>복사한 내용을 브라우저 북마크 주소에 붙여넣으면 됩니다.</small></div>
       <form onSubmit={mergeManual}><label htmlFor="marketing-knowledge-lines">검색어[탭]제목[탭]링크</label><textarea id="marketing-knowledge-lines" value={manualLines} onChange={event=>setManualLines(event.target.value)} rows={8} placeholder={'산재 불승인\t질문 제목\thttps://kin.naver.com/qna/detail.naver?docId=...'} /><footer><Button variant="quiet" onClick={()=>setManualOpen(false)}>취소</Button><Button type="submit" disabled={manualBusy}>{manualBusy?'등록 중':'결과 등록'}</Button></footer></form>
     </section></div>}

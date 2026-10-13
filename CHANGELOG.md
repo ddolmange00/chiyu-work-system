@@ -5,6 +5,7 @@
 
 ## 2026-10 — 제품 0.7.x
 
+- 2026-10-13 — **지식iN 자동화** — 네이버 검색 API로 검색어별 지식iN 결과 수·상위 글(`지식iN_검색API.json`), 새벽 작업 `kin_total`로 통합검색 첫 페이지 지식iN 글 자동 수집(대표님 결정, robots.txt 비허용 위험 감수: 최대 40개·3~6초 간격·막히면 그날 중단·`CHIYU_KIN_TOTAL_AUTO=0`로 끔). 실제 네이버 응답으로는 미검증
 - 2026-10-13 — **접속 보안** — 연결 파일의 «연결 비밀»이 있어야 등록 요청 가능(없으면 거절), IP당 승인 대기 5개·3일 만료, 인증 실패 10회/10분이면 그 IP 15분 차단·감사 기록, `rotate-pairing` 명령. 저장소·기록에 API 키가 없음을 확인하고 `check-secrets.mjs` 검사 추가
 - 2026-10-13 — **설치 안내 신설** — [설치_방법.md](설치_방법.md): 서버 PC·운영자 PC·직원 PC 설치, 첫 설정, 백업·복구·제거, 배포본 만드는 법. 직원 화면에 남아 있던 운영자 전용 자리(서버 마케팅 설정·문의 삭제)를 직원에게도 열었다
 - 2026-10-13 — **서버 스택 정본 = SQLite 사무소 서버(`product/office`)**, PostgreSQL API(`services/api`)는 동결([LEGACY.md](product/services/api/LEGACY.md)). `delivery/office-server-client` 병합

@@ -4,8 +4,8 @@ const {spawn}=require('node:child_process');
 const {randomBytes,randomUUID}=require('node:crypto');
 const {encrypt,decrypt,hash}=require('./crypto.cjs');
 const {fail}=require('./auth.cjs');
-const TASKS=new Set('kin3 kin_queue support device estimate blogcount perf keywords_daily keywords html'.split(' '));
-const DEFAULT={enabled:true,time:'06:00',tasks:['kin3','kin_queue','support','device','perf','keywords_daily','html'],collector:'server',server_host:os.hostname(),drafts:10,aiEnabled:true,auto:{enabled:true,daily:['kin3','kin_queue','support','device','perf','keywords_daily'],keywords_days:30,v:4}};
+const TASKS=new Set('kin3 kin_total kin_queue support device estimate blogcount perf keywords_daily keywords html'.split(' '));
+const DEFAULT={enabled:true,time:'06:00',tasks:['kin3','kin_total','kin_queue','support','device','perf','keywords_daily','html'],collector:'server',server_host:os.hostname(),drafts:10,aiEnabled:true,auto:{enabled:true,daily:['kin3','kin_total','kin_queue','support','device','perf','keywords_daily'],keywords_days:30,v:5}};
 function koreanClock(now=new Date()) { const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(x=>[x.type,x.value]));return {day:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}`}; }
 async function atomic(filename,value){await fsp.mkdir(path.dirname(filename),{recursive:true});const tmp=filename+'.'+randomUUID()+'.tmp';try{await fsp.writeFile(tmp,typeof value==='string'?value:JSON.stringify(value,null,2),{mode:0o600});await fsp.rename(tmp,filename);}finally{await fsp.rm(tmp,{force:true});}}
 function normalizeSchedule(patch,current=DEFAULT){

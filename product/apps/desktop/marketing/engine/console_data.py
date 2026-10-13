@@ -604,6 +604,33 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def _kin_search_facts() -> dict[str, Any]:
+    """지식iN 화면에 덧붙일 두 가지(2026-10-13 대표님 지시). **파일만 읽는다** — 네트워크 없음.
+
+    `search_api`  검색어별 «지식iN 검색 결과 N건»·상위 글(`지식iN_검색API.json`, 공식 검색 API).
+                  키가 없으면 `키없음`·`사유` 가 오고 숫자는 지어내지 않는다.
+    `total_auto`  통합검색 첫 페이지 자동 수집의 오늘 상태(`지식iN_통합검색_자동상태.json`) —
+                  몇 개 받았나·막혔나·언제. 한 번도 안 돌았으면 None.
+    """
+    from chiyu import kin3, kin_search_api
+
+    picked = _read_json(OUT / "지식iN_3부류.json") or {}
+    order = [str(p.get("검색어") or "") for p in (picked.get("검색어") or []) if isinstance(p, dict)]
+    try:
+        api = kin_search_api.facts(order or None)
+    except Exception as exc:  # noqa: BLE001 — 덤 자료라 화면 전체를 막지 않는다
+        api = {"available": False, "키없음": False, "사유": f"{type(exc).__name__}: {exc}",
+               "수집일": None, "검색어별": []}
+    status = kin3.load_auto_status()
+    auto = None
+    if status:
+        auto = {key: status.get(key) for key in (
+            "날짜", "끝", "켜짐", "상한", "대상", "fetched", "saved", "empty", "kept",
+            "skipped", "blocked", "reason", "stopped_at")}
+        auto["오늘"] = str(status.get("날짜") or "") == datetime.now().date().isoformat()
+    return {"search_api": api, "total_auto": auto}
+
+
 def knowledge_payload() -> dict[str, Any]:
     """지식iN 3부류와 검토 전제 답변 초안을 UI 계약으로 돌려준다."""
     path = OUT / "지식iN_3부류.json"
@@ -611,6 +638,7 @@ def knowledge_payload() -> dict[str, Any]:
     if not data or data.get("데모"):
         return {
             "summary": {}, "overlap": [], "internal": [], "few": [], "total": [],
+            **_kin_search_facts(),
             "source": _empty_source(
                 "지식iN 실측 없음",
                 "지식iN 새로고침을 실행하거나 검색창에서 실시간 조회하세요.",
@@ -622,6 +650,7 @@ def knowledge_payload() -> dict[str, Any]:
         item = dict(row)
         title = str(item.get("제목") or "")
         if item.get("비었음") and item.get("검색어"):
+            # 「지식iN 칸 없음」(자동으로 받아 확인함)도 사람이 눌러 볼 수 있게 통합검색 주소를 단다.
             item["링크"] = kin3.search_url(str(item["검색어"]))
             item["수동수집"] = True
         if title:
@@ -635,6 +664,7 @@ def knowledge_payload() -> dict[str, Any]:
         "few": [with_draft(x) for x in data.get("답변적은글") or []],
         "total": [with_draft(x) for x in data.get("통합검색") or []],
         "collected_at": data.get("수집일"),
+        **_kin_search_facts(),
         "source": _source_for(path, label="지식iN 실측 수집"),
     }
 
@@ -1839,14 +1869,27 @@ def _divergence_detail(row: dict[str, Any] | None) -> dict[str, Any] | None:
 def _kin_detail(keyword: str) -> dict[str, Any]:
     """팝업의 지식iN 칸. `_kin_row` 가 세는 세 갈래를 그대로 쓴다."""
     kin = _kin_row(keyword)
+    # 공식 검색 API 의 «지식iN 검색 결과 N건»(2026-10-13). 저장물만 읽는다 — 팝업이 API 를 부르지 않는다.
+    try:
+        from chiyu import kin_search_api
+
+        api = kin_search_api.facts([keyword], top=3)
+        hit = (api.get("검색어별") or [None])[0]
+        search_api = ({"total": hit.get("total"), "top": hit.get("상위글") or [],
+                       "collected_at": hit.get("수집일"), "source": api.get("출처")} if hit
+                      else {"total": None, "top": [], "collected_at": None,
+                            "reason": api.get("사유") or "이 검색어는 지식iN 검색 API 로 모은 적이 없습니다."})
+    except Exception as exc:  # noqa: BLE001
+        search_api = {"total": None, "top": [], "collected_at": None, "reason": f"{type(exc).__name__}: {exc}"}
     if not kin:
-        return {"count": 0, "few": 0, "examples": [], "collected_at": None}
+        return {"count": 0, "few": 0, "examples": [], "collected_at": None, "search_api": search_api}
     return {
         "count": sum(int(kin.get(key) or 0)
                      for key in ("답변적은글", "통합검색노출", "지식iN노출")),
         "few": int(kin.get("답변적은글") or 0),
         "examples": kin.get("예시") or [],
         "collected_at": kin.get("수집일"),
+        "search_api": search_api,
     }
 
 
@@ -2530,6 +2573,7 @@ def kin_opportunities(params: dict[str, str] | None = None) -> dict[str, Any]:
             "top": rows[0]["title"] if rows else None,
         },
         "rows": rows,
+        **_kin_search_facts(),
     }
 
 
@@ -2563,6 +2607,7 @@ def kin_queue(params: dict[str, str] | None = None) -> dict[str, Any]:
             "collected_at": None, "today": False,
             "summary": {"total": 0, "few": 0, "fresh48h": 0, "drafted": 0, "done_today": 0},
             "rows": [],
+            **_kin_search_facts(),
         }
 
     few_max = adpush.kin_few_answer_max()
@@ -2603,6 +2648,8 @@ def kin_queue(params: dict[str, str] | None = None) -> dict[str, Any]:
             "done_today": done_today,
         },
         "rows": rows,
+        # 검색어별 «지식iN 검색 결과 N건»과 통합검색 자동 수집 상태 — 같은 화면이 함께 그린다.
+        **_kin_search_facts(),
     }
 
 

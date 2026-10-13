@@ -1,10 +1,15 @@
-"""지식iN 3부류 수집 — 자동으로 되는 둘만 여기서 모은다.
+"""지식iN 3부류 수집 — ②·③을 여기서 모으고, ①은 바로 뒤 작업(`kin_total`)이 모은다.
 
-    ① 통합검색 1위    자동 수집 **불가**. search.naver.com 의 robots.txt 가
-                     `User-agent: * / Disallow: /` 다. 사람이 직접 검색해서
-                     `output/지식iN_수집.html` 로 붙여 넣는다. 월 1회 3분.
+    ① 통합검색 1위    search.naver.com 의 robots.txt 는 `User-agent: * / Disallow: /` 다.
+                     🔴 2026-10-13 대표님 결정으로 서버가 매일 밤 **자동으로** 받는다 —
+                     `collect_kin_total.py`(작업 `kin_total`, 이 작업 바로 뒤에 돈다).
+                     검색어 40개까지·3~6초 간격·처음 막히면 그날 중단·`CHIYU_KIN_TOTAL_AUTO=0`
+                     으로 끈다. 북마클릿(`output/지식iN_수집.html`)은 예비 수단으로 남는다.
+                     여기서는 저장소에 쌓인 것을 행으로 읽기만 한다.
     ② 지식iN 검색 1위  kin.naver.com — robots.txt 허용 경로. 여기서 모은다.
-    ③ 답변 적은 글     검색 API. 여기서 모은다.
+    ③ 답변 적은 글     검색 API. 여기서 모은다. 같은 응답으로 검색어마다 «지식iN 검색 결과
+                     몇 건»과 상위 글을 `지식iN_검색API.json` 에 적는다(`chiyu/kin_search_api.py`,
+                     2026-10-13 — 추가 호출은 날짜순 맨 위 글 한 번뿐이고 상한이 있다).
 
 셋을 하나로 합치지 않는 이유는 `chiyu/kin3.py` 맨 위에 있다. 요약하면
 **셋이 서로 20%만 겹쳐서** 하나가 다른 하나의 대용이 되지 못한다.
@@ -34,7 +39,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from chiyu import kin3  # noqa: E402
+from chiyu import kin3, kin_search_api  # noqa: E402
 from chiyu.naverhub import HubError, NaverHubClient  # noqa: E402
 from chiyu.paths import output_dir  # noqa: E402
 from chiyu.scoring import classify  # noqa: E402
@@ -151,8 +156,18 @@ def main() -> int:
     except HubError as exc:
         say(f"  [건너뜀] {exc}")
         few_rows = []
+        # 숫자를 지어내지 않는다 — 못 모았다는 사실만 적는다.
+        kin_search_api.record_missing_key(str(exc))
     else:
+        # 같은 응답으로 «지식iN 검색 결과 몇 건»·상위 글을 적는다 — 붙잡아 두면 추가 호출이 없다.
+        hub = kin_search_api.Recorder(hub)
         few_rows = kin3.few_rows(hub, keywords, progress=say)
+        say("")
+        say("지식iN 검색 API — 검색 결과 수·상위 글")
+        try:
+            kin_search_api.collect(hub, keywords, progress=say)
+        except Exception as exc:  # noqa: BLE001 — 덤으로 적는 자료라 3부류 저장을 막지 않는다
+            say(f"  [실패] {type(exc).__name__}: {exc}")
 
     total_rows = kin3.total_rows(keywords)
     over = kin3.overlap(total_rows, kin_rows, few_rows)
@@ -178,7 +193,7 @@ def main() -> int:
     if summ["통합검색_비었음"]:
         say("")
         say(f"⚠️ ① {kin3.TOTAL} 이 {summ['통합검색_비었음']}개 비어 있습니다.")
-        say("   자동 수집이 불가한 부류입니다. output/지식iN_수집.html 로 모으세요.")
+        say("   바로 뒤 작업(kin_total)이 자동으로 받습니다. 막힌 날은 output/지식iN_수집.html(북마클릿)로 모으세요.")
     return 0
 
 

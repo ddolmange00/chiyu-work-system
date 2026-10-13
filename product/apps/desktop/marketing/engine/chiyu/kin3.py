@@ -19,12 +19,21 @@
 
 ## 세 부류
 
-    ① 통합검색 1위    사람이 검색해서 수집. 우리가 원한 바로 그것.
-                     자동 수집 불가 — search.naver.com 은 robots.txt 가
-                     `User-agent: * / Disallow: /` 다. 월 1회 3분.
-                     (2026-10-13) 1위 한 건이 아니라 **첫 페이지의 지식iN 글 전부**(최대 10개,
-                     순위 포함)를 한 번 클릭으로 가져온다. 여전히 사람의 브라우저가 연 화면을
-                     북마클릿이 읽을 뿐이며, 우리 프로그램이 search.naver.com 을 부르지 않는다.
+    ① 통합검색 1위    우리가 원한 바로 그것. 1위 한 건이 아니라 **첫 페이지의 지식iN 글
+                     전부**(최대 10개, 순위 포함)를 저장한다.
+                     🔴 search.naver.com 의 robots.txt 는 `User-agent: * / Disallow: /` 다
+                     — 자동 수집을 허락하지 않는다. 그래서 전에는 사람의 브라우저가 연 화면을
+                     북마클릿이 읽는 방식만 썼다.
+                     🔴 (2026-10-13 대표님 결정) 서버가 **매일 밤 자동으로** 첫 페이지를
+                     받아 온다(`auto_total`). 이용약관 위반·차단 위험을 사무소가 알고
+                     감수한 결정이다. 그래서 아래 안전장치를 지킨다.
+                       · 검색어당 평범한 GET 한 번. 정직한 User-Agent(봇 이름을 밝힌다).
+                       · 쿠키·로그인·프록시 돌리기·브라우저 위장·CAPTCHA 풀기 **없음**.
+                       · 하루 상한(`CHIYU_KIN_TOTAL_LIMIT`, 기본 40개), 3~6초 무작위 간격.
+                       · **처음 막히는 순간 그날 수집 전체를 멈춘다**(403·429·5xx·캡차).
+                       · 끄는 스위치 `CHIYU_KIN_TOTAL_AUTO=0`.
+                     북마클릿은 **예비 수단**으로 그대로 남는다 — 막힌 날이나 끈 날 쓴다.
+                     같은 저장소에 `수집방식`('자동' | '북마클릿')을 붙여 구분한다.
 
     ② 지식iN 검색 1위  kin.naver.com 내부 검색 1위. robots.txt 허용 경로.
                      ①과 20%만 겹치므로 **①의 대용이 아니다.**
@@ -57,10 +66,14 @@ import collections
 import gzip
 import html as _html
 import json
+import os
+import random
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -90,7 +103,8 @@ KIN = "지식iN 검색 1위"
 FEW = "답변 적은 글"
 
 SOURCE = {
-    TOTAL: "사람이 직접 검색해 수집 (자동 수집 불가)",
+    TOTAL: "서버가 매일 밤 search.naver.com 첫 페이지를 자동 수집 (robots.txt 비허용 — "
+           "2026-10-13 사무소 결정, 막히면 그날 중단) · 북마클릿은 예비",
     KIN: "kin.naver.com 내부 검색 (robots.txt 허용 경로)",
     FEW: "검색 API — 같은 글의 반복 횟수로 답변 수를 셈",
 }
@@ -189,6 +203,16 @@ def save_total(data: dict) -> Path:
 
 TOTAL_PAGE_MAX = 10   # 검색어 하나에서 받는 첫 페이지 글 수(통합검색 지식iN 칸은 보통 이보다 적다)
 
+# 저장값의 `수집방식`. 예전 값(이 칸이 없는 것)은 전부 사람이 모은 것이라 북마클릿으로 읽는다.
+AUTO = "자동"
+BOOKMARKLET = "북마클릿"
+
+
+def _method(entry: dict | None) -> str:
+    if isinstance(entry, dict) and entry.get("수집방식") == AUTO:
+        return AUTO
+    return BOOKMARKLET
+
 
 def merge_total(lines: str) -> tuple[dict, int, int]:
     """북마클릿이 복사한 줄을 합친다.
@@ -229,7 +253,7 @@ def merge_total(lines: str) -> tuple[dict, int, int]:
         top = items[0]
         # 예전 읽기 코드가 그대로 읽도록 1위 한 건은 평평한 칸에도 남긴다.
         data[q] = {"items": items, "title": top["title"], "link": top["link"],
-                   "docId": top["docId"], "수집일": today}
+                   "docId": top["docId"], "수집일": today, "수집방식": BOOKMARKLET}
     if added:
         save_total(data)
     return data, added, skipped
@@ -239,6 +263,9 @@ def total_rows(keywords: list[str]) -> list[dict]:
     """①부류 행. 첫 페이지의 지식iN 글마다 한 행이고, 아직 안 모은 검색어는 `비었음` 한 행으로 남긴다.
 
     비어 있다는 사실 자체가 정보다. 화면에서 빼 버리면 "다 모았다"로 읽힌다.
+
+    🔴 `없음` 은 «받아 봤는데 첫 페이지에 지식iN 칸이 없었다»(자동 수집)이고, `비었음` 만 참이고
+       `없음` 이 거짓이면 «아직 아무도 확인하지 않았다»다. 둘을 섞으면 확인 대기 수가 틀린다.
     """
     data = load_total()
     out = []
@@ -246,13 +273,17 @@ def total_rows(keywords: list[str]) -> list[dict]:
         g = data.get(q)
         items = _items_of(g)
         if not items:
-            out.append({"검색어": q, "제목": "", "링크": "", "수집일": "", "순위": None,
-                        "docId": "", "비었음": True})
+            seen = isinstance(g, dict) and bool(g.get("없음"))
+            out.append({"검색어": q, "제목": "", "링크": "",
+                        "수집일": (g or {}).get("수집일", "") if seen else "", "순위": None,
+                        "docId": "", "비었음": True, "없음": seen,
+                        "수집방식": _method(g) if seen else ""})
             continue
         for item in items:
             out.append({"검색어": q, "제목": item.get("title", ""), "링크": item["link"],
                         "수집일": (g or {}).get("수집일", ""), "순위": item.get("rank"),
-                        "docId": item.get("docId") or _docid(item["link"]), "비었음": False})
+                        "docId": item.get("docId") or _docid(item["link"]), "비었음": False,
+                        "없음": False, "수집방식": _method(g)})
     return out
 
 
@@ -260,6 +291,329 @@ def search_url(keyword: str) -> str:
     """사람이 눌러서 확인할 통합검색 주소."""
     return ("https://search.naver.com/search.naver?query="
             + urllib.parse.quote(keyword))
+
+
+# ────────────────────────────────────────────── ① 통합검색 자동 수집 (2026-10-13)
+#
+# 🔴 search.naver.com 의 robots.txt 는 `User-agent: * / Disallow: /` 다. 이 수집은 그것을
+#    따르지 않는다 — **대표님이 2026-10-13 이용약관·차단 위험을 알고 정한 일**이다.
+#    그래서 «막히지 않게 피하는 기술»은 하나도 쓰지 않는다. 막히면 막힌 대로 멈춘다.
+#      · 쿠키·로그인 없음(기본 opener 는 쿠키를 들고 다니지 않는다)
+#      · 프록시 돌리기·브라우저 위장·CAPTCHA 풀기 없음
+#      · 정직한 User-Agent — 우리가 누구인지 밝힌다
+#      · 하루 상한·무작위 간격, **첫 막힘에서 그날 전체 중단**
+
+TOTAL_URL = "https://search.naver.com/search.naver?where=nexearch&query="
+
+# 🔴 HTTP 헤더는 latin-1 만 실린다 — 한글을 넣으면 urllib 가 `UnicodeEncodeError` 로 죽는다.
+#    그래서 «노무사사무소 내부 업무용» 을 영어로 적는다.
+BOT_UA = "ChiyuOfficeBot/1.0 (+internal tool of a Korean labor-law office; low volume)"
+
+# 하루(한 번 실행) 상한의 기본값과 천장. 앱 설정이 `CHIYU_KIN_TOTAL_LIMIT` 로 덮는다.
+TOTAL_LIMIT_DEFAULT = 40
+TOTAL_LIMIT_CEILING = 100
+
+# 검색어 사이 간격(초). 무작위로 뽑는다 — 기계적으로 같은 박자로 두드리지 않는다.
+TOTAL_DELAY = (3.0, 6.0)
+
+# 사람이 북마클릿으로 모은 글을 자동 수집의 «빈 결과»가 지우지 못하는 기간.
+KEEP_BOOKMARKLET_DAYS = 7
+
+AUTO_STATUS_NAME = "지식iN_통합검색_자동상태.json"
+
+# 막힌 화면을 알아보는 말. 주소(리다이렉트 뒤)와 본문 양쪽에서 본다.
+_BLOCK_URL_MARKS = ("captcha", "nid.naver.com", "/sorry", "blocked", "abuse")
+_BLOCK_HTML_MARKS = ("captcha", "자동입력 방지", "자동 입력 방지", "비정상적인 검색",
+                     "비정상적인 접근", "일시적으로 제한", "보안 절차")
+# 정상 검색 결과 화면이라는 표지. 지식iN 칸이 없는 결과 화면과 막힌 화면을 가르는 데 쓴다.
+_RESULT_HTML_MARKS = ("main_pack", "api_subject_bx", "네이버 통합검색", "sc_new", "lnb_group")
+
+
+class Blocked(RuntimeError):
+    """네이버가 막았다(403·429·5xx·캡차·이상한 화면). **그날 수집 전체를 멈추는 신호**다."""
+
+
+def auto_enabled() -> bool:
+    """끄는 스위치. `CHIYU_KIN_TOTAL_AUTO=0`(또는 false·off·no)이면 꺼진다. 기본은 켜짐."""
+    raw = os.getenv("CHIYU_KIN_TOTAL_AUTO", "").strip().lower()
+    return raw not in {"0", "false", "off", "no"}
+
+
+def total_limit() -> int:
+    """한 번 실행에 받는 검색어 수. `CHIYU_KIN_TOTAL_LIMIT`. 못 읽으면 기본값 — 지어내지 않는다."""
+    raw = os.getenv("CHIYU_KIN_TOTAL_LIMIT", "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return TOTAL_LIMIT_DEFAULT
+    if value <= 0:
+        return TOTAL_LIMIT_DEFAULT
+    return min(value, TOTAL_LIMIT_CEILING)
+
+
+def status_path() -> Path:
+    """자동 수집 상태 파일. 저장소 **옆**에 둔다(시험이 STORE 를 바꾸면 같이 따라간다)."""
+    return STORE.with_name(AUTO_STATUS_NAME)
+
+
+def load_auto_status() -> dict:
+    try:
+        value = json.loads(status_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _save_auto_status(status: dict) -> None:
+    path = status_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass          # 상태는 보여 주기용이다. 못 써도 수집한 글은 저장소에 있다.
+
+
+def fetch_total_page(keyword: str, opener=None, timeout: int = 20) -> str:
+    """통합검색 첫 페이지 HTML 을 **평범한 GET 한 번**으로 받는다.
+
+    Raises:
+        Blocked: 403·429·5xx, 또는 캡차·차단 화면으로 돌려보내졌을 때.
+        urllib.error.URLError 등: 네트워크 자체가 안 될 때(막힘과는 다른 사유).
+    """
+    url = TOTAL_URL + urllib.parse.quote(keyword)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": BOT_UA, "Accept-Language": "ko", "Accept-Encoding": "gzip"})
+    # 기본 opener 에는 쿠키 처리기가 없다 — 쿠키를 받지도 보내지도 않는다.
+    op = opener or urllib.request.build_opener()
+    try:
+        r = op.open(req, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        code = int(getattr(exc, "code", 0) or 0)
+        if code in (403, 429) or code >= 500:
+            raise Blocked(f"HTTP {code}") from exc
+        raise Blocked(f"HTTP {code} — 예상하지 못한 응답이라 멈춥니다") from exc
+    with r:
+        final = str(r.geturl() or "") if hasattr(r, "geturl") else ""
+        code = int(getattr(r, "status", 0) or (r.getcode() if hasattr(r, "getcode") else 200) or 200)
+        if code in (403, 429) or code >= 500:
+            raise Blocked(f"HTTP {code}")
+        low = final.lower()
+        if final and ("search.naver.com" not in low or any(m in low for m in _BLOCK_URL_MARKS)):
+            raise Blocked(f"다른 화면으로 돌려보내졌습니다({final[:80]})")
+        raw = r.read()
+        if (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+            raw = gzip.decompress(raw)
+    return raw.decode("utf-8", "replace")
+
+
+_ANCHOR = re.compile(
+    r"<a\b[^>]*?href\s*=\s*([\"'])(?P<href>[^\"']*?kin\.naver\.com/qna/detail[^\"']*)\1[^>]*>(?P<text>.*?)</a\s*>",
+    re.S | re.I)
+_PLAIN = re.compile(r"https?://(?:m\.)?kin\.naver\.com/qna/detail[^\"'\s<>]*", re.I)
+_ESCAPED = re.compile(r"https?:\\/\\/(?:m\.)?kin\.naver\.com\\/qna\\/detail[^\"'\s<>]*", re.I)
+
+
+def _norm_kin_link(raw: str) -> str:
+    """HTML·JSON 에서 꺼낸 글 주소를 한 모양으로. `&amp;`·`\\/`·`\\u0026` 을 풀고 답변 번호를 뗀다."""
+    link = raw.replace("\\/", "/").replace("\\u0026", "&").replace("\\u003d", "=").replace("\\u003D", "=")
+    link = _html.unescape(link)
+    # 따옴표·꺾쇠가 풀려 나왔으면 거기서 주소가 끝난 것이다(`&quot;` 등). 끝에 남은 `\` 도 뗀다.
+    link = re.split(r"[\"'<>\s]", link)[0].rstrip("\\")
+    if link.startswith("//"):
+        link = "https:" + link
+    if link.startswith("http://"):
+        link = "https://" + link[len("http://"):]
+    return _clean(link)
+
+
+def _anchor_title(text: str) -> str:
+    t = re.sub(r"\s+", " ", _strip(text or "")).strip()
+    return t[:120]
+
+
+def parse_total_html(html: str) -> list[dict]:
+    """통합검색 HTML 에서 지식iN 글을 **문서 순서대로** 뽑는다. 셀렉터를 쓰지 않는다.
+
+    북마클릿과 같은 원칙이다(`build_kin_collect.BOOKMARKLET`) — 클래스 이름은 자주 바뀌므로
+    `kin.naver.com/qna/detail` 링크만 문서 순서로 모은다. 같은 글(docId)은 한 번, 최대
+    `TOTAL_PAGE_MAX` 개. 스크립트 안의 JSON(`https:\\/\\/kin.naver.com\\/qna\\/detail...`)에서도
+    찾되, 그때는 제목을 모르므로 `''` 로 둔다(뒤에 같은 글의 앵커가 나오면 그 글자를 쓴다).
+    """
+    hits: list[tuple[int, str, str]] = []          # (위치, 링크, 제목)
+    spans: list[tuple[int, int]] = []
+    for m in _ANCHOR.finditer(html or ""):
+        hits.append((m.start(), _norm_kin_link(m.group("href")), _anchor_title(m.group("text"))))
+        spans.append((m.start(), m.end()))
+
+    def inside(pos: int) -> bool:
+        return any(a <= pos < b for a, b in spans)
+
+    for pat in (_PLAIN, _ESCAPED):
+        for m in pat.finditer(html or ""):
+            if not inside(m.start()):
+                hits.append((m.start(), _norm_kin_link(m.group(0)), ""))
+    hits.sort(key=lambda h: h[0])
+
+    out: list[dict] = []
+    by_id: dict[str, dict] = {}
+    for _, link, title in hits:
+        doc = _docid(link)
+        if not doc:
+            continue
+        if doc in by_id:
+            if title and not by_id[doc]["title"]:
+                by_id[doc]["title"] = title
+            continue
+        if len(out) >= TOTAL_PAGE_MAX:
+            continue          # 상한 밖이라도 위 줄에서 앞 글의 빈 제목은 채운다
+        item = {"rank": len(out) + 1, "title": title, "link": link, "docId": doc}
+        by_id[doc] = item
+        out.append(item)
+    return out
+
+
+def judge_total_page(html: str) -> dict:
+    """받은 화면을 셋으로 가른다 — `ok`(글이 있음) · `empty`(결과 화면인데 지식iN 칸 없음) · `blocked`.
+
+    🔴 «지식iN 칸이 없다»와 «막혔다»를 섞으면 안 된다. 막힌 화면을 «없음»으로 적으면
+       저장소가 조용히 비고, «없음»을 막힘으로 적으면 하루 수집이 괜히 멈춘다.
+       판정이 애매하면 **막힘** 쪽으로 둔다 — 멈추는 것이 두드리는 것보다 안전하다.
+    """
+    items = parse_total_html(html)
+    if items:
+        return {"state": "ok", "items": items, "reason": ""}
+    low = (html or "").lower()
+    if any(m.lower() in low for m in _BLOCK_HTML_MARKS):
+        return {"state": "blocked", "items": [], "reason": "캡차·차단 안내 화면입니다"}
+    if any(m.lower() in low for m in _RESULT_HTML_MARKS):
+        return {"state": "empty", "items": [], "reason": ""}
+    return {"state": "blocked", "items": [],
+            "reason": "검색 결과 화면으로 보이지 않습니다(표지도 지식iN 링크도 없음)"}
+
+
+def _recent(day: str, today: str, days: int) -> bool:
+    try:
+        then = date.fromisoformat(str(day)[:10])
+        now = date.fromisoformat(today)
+    except ValueError:
+        return False
+    return now - then <= timedelta(days=days)
+
+
+def put_auto(data: dict, keyword: str, items: list[dict], today: str) -> str:
+    """자동 수집 한 건을 저장값에 넣는다. 무엇을 했는지 돌려준다: saved · empty · kept.
+
+    🔴 덮어쓰기 규칙
+       · 글이 있는 자동 결과는 그 검색어의 값을 **바꾼다**(그 시점의 화면이다).
+       · 빈 자동 결과는 **최근 7일 안에 사람이 북마클릿으로 모은 글을 지우지 않는다** —
+         봇에게 다른 화면을 보여 줬을 수도 있다. 대신 오늘 확인했다는 표시만 남긴다.
+       · 그 밖의 빈 결과는 `items: []`·`없음: true`·수집일로 적는다 — 그래야 다음 날까지
+         같은 검색어를 계속 다시 두드리지 않는다.
+    """
+    if items:
+        top = items[0]
+        data[keyword] = {"items": items, "title": top["title"], "link": top["link"],
+                         "docId": top["docId"], "수집일": today, "수집방식": AUTO}
+        return "saved"
+    old = data.get(keyword)
+    if (_items_of(old) and _method(old) == BOOKMARKLET
+            and _recent((old or {}).get("수집일", ""), today, KEEP_BOOKMARKLET_DAYS)):
+        old["자동확인일"] = today
+        return "kept"
+    data[keyword] = {"items": [], "title": "", "link": "", "docId": "", "수집일": today,
+                     "수집방식": AUTO, "없음": True}
+    return "empty"
+
+
+def auto_total(keywords: list[str], *, limit: int | None = None,
+               delay: tuple[float, float] = TOTAL_DELAY, sleep: Callable[[float], None] = time.sleep,
+               opener=None, progress: Callable[[str], None] | None = None) -> dict:
+    """통합검색 첫 페이지의 지식iN 글을 **자동으로** 받아 `STORE` 에 합친다(2026-10-13 대표님 결정).
+
+    - 오늘 이미 모은 검색어(자동이든 북마클릿이든)와 기관·서식 검색어(`is_noise`)는 건너뛴다.
+    - 남은 것은 **가장 오래 전에 모은 것부터**(안 모은 것이 맨 앞) 상한까지 — 상한이 검색어
+      수보다 작아도 날마다 돌아가며 전부 채운다.
+    - 검색어 사이 `delay` 범위에서 무작위로 쉰다.
+    - **처음 막히는 순간 그날 수집 전체를 멈춘다.** 오늘 이미 막힌 기록이 있으면 아예 부르지 않는다.
+    - 상태는 `지식iN_통합검색_자동상태.json` 에 남긴다(화면이 읽는다).
+
+    Returns: {fetched, saved, empty, kept, skipped, blocked, reason, stopped_at, ...}
+    """
+    say = progress or (lambda m: None)
+    today = date.today().isoformat()
+    result = {"fetched": 0, "saved": 0, "empty": 0, "kept": 0, "skipped": 0,
+              "blocked": False, "reason": "", "stopped_at": None}
+    status = {"날짜": today, "시작": datetime.now().isoformat(timespec="seconds"),
+              "켜짐": auto_enabled(), "상한": None, "대상": 0,
+              "방식": "search.naver.com 첫 페이지 직접 조회 — robots.txt 비허용, 2026-10-13 사무소 결정"}
+
+    def finish() -> dict:
+        status.update(result)
+        status["끝"] = datetime.now().isoformat(timespec="seconds")
+        _save_auto_status(status)
+        return result
+
+    if not status["켜짐"]:
+        result["reason"] = "자동 수집이 꺼져 있습니다(CHIYU_KIN_TOTAL_AUTO=0). 북마클릿으로 모으십시오."
+        say(f"  [건너뜀] {result['reason']}")
+        return finish()
+
+    prev = load_auto_status()
+    if prev.get("날짜") == today and prev.get("blocked"):
+        result.update(blocked=True, stopped_at=prev.get("stopped_at"),
+                      reason=f"오늘 이미 막혔습니다({prev.get('reason') or '사유 모름'}) — 내일 다시 시도합니다.")
+        say(f"  [건너뜀] {result['reason']}")
+        return finish()
+
+    cap = total_limit() if limit is None else max(0, int(limit))
+    status["상한"] = cap
+    data = load_total()
+    todo: list[str] = []
+    seen: set[str] = set()
+    for raw in keywords:
+        q = str(raw or "").strip()
+        if not q or q in seen:
+            continue
+        seen.add(q)
+        entry = data.get(q) if isinstance(data.get(q), dict) else {}
+        if is_noise(q) or entry.get("수집일") == today or entry.get("자동확인일") == today:
+            result["skipped"] += 1
+            continue
+        todo.append(q)
+    # 가장 오래 전에 모은 것부터. 정렬은 안정적이라 같은 날짜끼리는 주어진 순서(우선순위)를 지킨다.
+    todo.sort(key=lambda q: str((data.get(q) or {}).get("수집일") or ""))
+    batch = todo[:cap]
+    result["skipped"] += len(todo) - len(batch)
+    status["대상"] = len(batch)
+
+    for i, q in enumerate(batch):
+        if i:
+            sleep(random.uniform(*delay))
+        say(f"  [{i + 1}/{len(batch)}] {q}")
+        try:
+            page = fetch_total_page(q, opener=opener)
+        except Blocked as exc:
+            result.update(blocked=True, reason=str(exc), stopped_at=q)
+            say(f"      🔴 막혔습니다({exc}) — 오늘 수집을 여기서 멈춥니다.")
+            break
+        except Exception as exc:  # noqa: BLE001 — 네트워크가 안 되면 다음 검색어도 안 된다
+            result.update(reason=f"네트워크 오류로 멈춥니다: {type(exc).__name__}", stopped_at=q)
+            say(f"      실패: {type(exc).__name__} — 오늘 수집을 여기서 멈춥니다.")
+            break
+        result["fetched"] += 1
+        verdict = judge_total_page(page)
+        if verdict["state"] == "blocked":
+            result.update(blocked=True, reason=verdict["reason"], stopped_at=q)
+            say(f"      🔴 막혔습니다({verdict['reason']}) — 오늘 수집을 여기서 멈춥니다.")
+            break
+        # 북마클릿이 그사이 붙여 넣은 것을 덮지 않도록 매번 다시 읽고 바로 쓴다.
+        data = load_total()
+        did = put_auto(data, q, verdict["items"], today)
+        save_total(data)
+        result[did] += 1
+        say(f"      {len(verdict['items'])}개" if did == "saved"
+            else "      첫 페이지에 지식iN 칸 없음" + (" (최근 북마클릿 값을 유지)" if did == "kept" else ""))
+    return finish()
 
 
 # ────────────────────────────────────────────── ② 지식iN 검색 1위
@@ -449,12 +803,17 @@ def summary(total: list[dict], kin: list[dict], few: list[dict],
             over: list[dict]) -> dict:
     모은_검색어 = {r["검색어"] for r in total if not r["비었음"]}
     전체_검색어 = {r["검색어"] for r in total}
+    # 받아 봤더니 지식iN 칸이 없던 검색어. «확인 대기»에서 뺀다 — 이미 확인했다.
+    없음_검색어 = {r["검색어"] for r in total if r.get("없음")}
     모음 = len(모은_검색어)
     return {
         "검색어": len(전체_검색어),
         "통합검색_모음": 모음,
         "통합검색_글수": sum(1 for r in total if not r["비었음"]),
-        "통합검색_비었음": len(전체_검색어) - 모음,
+        "통합검색_비었음": len(전체_검색어) - 모음 - len(없음_검색어 - 모은_검색어),
+        "통합검색_없음": len(없음_검색어 - 모은_검색어),
+        "통합검색_자동": len({r["검색어"] for r in total
+                            if not r["비었음"] and r.get("수집방식") == AUTO}),
         "지식iN_모음": sum(1 for r in kin if not r["비었음"]),
         "답변적은글": len(few),
         "겹침": len(over),
