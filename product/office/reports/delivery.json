@@ -1,0 +1,44 @@
+{
+  "version": "0.8.0-office-preview.2",
+  "createdAt": "2026-10-08T09:18:53.257Z",
+  "sourceParentCommit": "5796b77841b9b90f5a4794311bb858b4dc6f0e4e",
+  "branch": "delivery/office-server-client",
+  "assets": [
+    {
+      "name": "치유_서버_설치_0.8.0-office-preview.2.zip",
+      "bytes": 1160150235,
+      "sha256": "310AB77FA6E61D4535771CD49C9FA8E92A45FED4D7779057CB0434DBB731AE2B"
+    },
+    {
+      "name": "치유_대표직원용_설치_0.8.0-office-preview.2.exe",
+      "bytes": 107033166,
+      "sha256": "44AA73EDB404451A427F48286624F8B6C9DFE1DDC0F40479CB1262696F7E2AC4"
+    }
+  ],
+  "tests": {
+    "integration": 21,
+    "desktop": 13,
+    "process-lifecycle": 3,
+    "marketing": 21,
+    "totalPassed": 58
+  },
+  "marketing": {
+    "serverWorker": true,
+    "pythonSelfContained": true,
+    "defaultSchedule": "06:00 Asia/Seoul",
+    "credentials": "server encrypted only",
+    "automaticAi": "optional server OpenRouter with zero-price provider ceiling",
+    "manualClaude": "user-authenticated unmodified Claude CLI on representative workstation",
+    "externalLiveTests": false
+  },
+  "storage": "server-local SQLite via pinned HTTPS; no client database",
+  "clientCodeSigned": false,
+  "unverified": [
+    "physical two-PC LAN",
+    "LocalService startup after logout/reboot",
+    "live office API account credentials and permissions",
+    "long-running office workload",
+    "full personal-vault migration"
+  ],
+  "addressAutocomplete": false
+}

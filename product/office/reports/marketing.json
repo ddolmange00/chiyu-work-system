@@ -1,0 +1,30 @@
+{
+  "version": "0.8.0-office-preview.2",
+  "finishedAt": "2026-10-08T09:15:49.007Z",
+  "passed": 21,
+  "tests": [
+    "Schedule uses explicit Korea time, not server OS timezone",
+    "New office inherits no developer advertising credentials",
+    "Bundled standalone Python worker starts without Electron or an open desktop",
+    "Direct local worker access is denied without server-only authentication",
+    "Worker binds loopback only; office clients never receive its authentication token",
+    "Approved staff reads real central marketing freshness and collector state",
+    "Estimated bidding budget is never presented as actual advertising expenditure",
+    "Packaged keyword dataset is queryable through the real Python engine",
+    "Staff cannot change server credentials or execute advertising writes",
+    "Owner advertising request without confirmation is rejected before worker dispatch",
+    "Reviewer cannot modify marketing workflow records",
+    "Route traversal and invalid schedule are rejected",
+    "Opening staff marketing tabs does not start another automatic collector",
+    "Credentials are encrypted at server rest and masked in client responses",
+    "Slow marketing request does not block client business queries",
+    "A missed morning schedule catches up once and is not duplicated within the day",
+    "Owner schedule is persisted in the central marketing archive",
+    "Portable encrypted backup restores marketing outputs, schedule and server credentials",
+    "A failed Python worker can restart without restarting the office database",
+    "Persisted schedule prevents duplicate collection after server restart",
+    "Automated verification cannot spend advertising money or invoke an external AI provider"
+  ],
+  "externalLiveCalls": 0,
+  "scope": "real bundled Python worker and HTTPS clients; scheduler clock/dispatch injected for deterministic no-network tests"
+}

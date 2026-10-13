@@ -1173,6 +1173,22 @@ def _card_dict(card: dict) -> dict[str, Any]:
     }
 
 
+def _actual_month_spend():
+    """Budget proposals are not spend. Use only non-demo, account-tagged daily facts."""
+    perf = _read_json(OUT / "성과_추세.json") or {}
+    if perf.get("데모") or not perf.get("customer_id"):
+        return None
+    month = datetime.now().strftime("%Y-%m")
+    rows = [row for row in perf.get("일별", []) if isinstance(row, dict)
+            and str(row.get("날짜", "")).startswith(month)]
+    if not rows:
+        return None
+    try:
+        return sum(max(0, int(row["광고비"])) for row in rows)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 @lru_cache(maxsize=2)
 def _today_cached(stamp: str) -> dict[str, Any]:
     import build_ops
@@ -1181,6 +1197,7 @@ def _today_cached(stamp: str) -> dict[str, Any]:
     data = build_ops.compute()
     deck = data["deck"]
     hidden_table = data["t_hidden"]
+    actual_spend = _actual_month_spend()
     return {
         "demo": data["is_demo"],
         # 「이번 달 광고비」 문장은 성과 파일에서 나온다. 키워드 표가 실측이어도 성과 파일이
@@ -1189,7 +1206,9 @@ def _today_cached(stamp: str) -> dict[str, Any]:
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         # 상담 건수를 0 으로 넘기지 않는다. 광고로 들어온 상담을 세는 수단이
         # 아직 없어서 «모른다» 인데, 0 으로 적으면 «광고가 헛돌았다» 로 읽힌다.
-        "line": ladder.as_line(data["st"], data["month_spend"], None),
+        "line": ladder.as_line(data["st"], actual_spend, None) if actual_spend is not None else "이번 달 실제 광고비 미수집 — 계정 연결 후 성과를 수집하세요.",
+        "actual_month_spend": actual_spend,
+        "spend_missing": actual_spend is None,
         "step": data["st"].get("단계"),
         "cards": [_card_dict(c) for c in deck.오늘 if c.get("가능")],
         "deferred": len(deck.미룸),
@@ -1212,7 +1231,8 @@ def _today_cached(stamp: str) -> dict[str, Any]:
 def today_payload() -> dict[str, Any]:
     """계산이 무거워 산출물이 바뀔 때만 다시 돈다."""
     book = _latest_workbook()
-    stamp = f"{book}|{book.stat().st_mtime_ns}" if book else "demo"
+    perf = OUT / "성과_추세.json"
+    stamp = (f"{book}|{book.stat().st_mtime_ns}" if book else "demo") + f"|{perf.stat().st_mtime_ns if perf.exists() else 0}|{datetime.now().strftime('%Y-%m-%d')}"
     try:
         return _today_cached(stamp)
     except Exception as error:  # noqa: BLE001 - 첫 화면이 오류로 비면 안 된다
