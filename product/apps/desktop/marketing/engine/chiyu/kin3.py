@@ -22,6 +22,9 @@
     ① 통합검색 1위    사람이 검색해서 수집. 우리가 원한 바로 그것.
                      자동 수집 불가 — search.naver.com 은 robots.txt 가
                      `User-agent: * / Disallow: /` 다. 월 1회 3분.
+                     (2026-10-13) 1위 한 건이 아니라 **첫 페이지의 지식iN 글 전부**(최대 10개,
+                     순위 포함)를 한 번 클릭으로 가져온다. 여전히 사람의 브라우저가 연 화면을
+                     북마클릿이 읽을 뿐이며, 우리 프로그램이 search.naver.com 을 부르지 않는다.
 
     ② 지식iN 검색 1위  kin.naver.com 내부 검색 1위. robots.txt 허용 경로.
                      ①과 20%만 겹치므로 **①의 대용이 아니다.**
@@ -149,8 +152,26 @@ def is_noise(keyword: str, intent: str = "") -> bool:
 
 # ────────────────────────────────────────────── ① 통합검색 1위
 
+def _items_of(entry: dict | None) -> list[dict]:
+    """검색어 하나의 저장값에서 글 목록을 꺼낸다.
+
+    예전에는 검색어마다 «1위 한 건»만 `title/link/docId` 로 저장했다. 지금은 통합검색
+    **첫 페이지의 지식iN 글 전부**를 `items`(순위순)로 저장한다. 예전 값은 1위 한 건짜리
+    목록으로 읽는다 — 이미 모아 둔 자료를 버리지 않는다.
+    """
+    if not isinstance(entry, dict):
+        return []
+    items = entry.get("items")
+    if isinstance(items, list):
+        return [x for x in items if isinstance(x, dict) and x.get("link")]
+    if entry.get("link"):
+        return [{"rank": 1, "title": entry.get("title", ""), "link": entry["link"],
+                 "docId": entry.get("docId") or _docid(entry["link"])}]
+    return []
+
+
 def load_total() -> dict:
-    """사람이 모아둔 통합검색 1위."""
+    """사람이 모아둔 통합검색 첫 페이지 지식iN 글."""
     if not STORE.exists():
         return {}
     try:
@@ -166,12 +187,20 @@ def save_total(data: dict) -> Path:
     return STORE
 
 
-def merge_total(lines: str) -> tuple[dict, int, int]:
-    """북마클릿이 복사한 줄(`검색어\\t제목\\t링크`)을 합친다.
+TOTAL_PAGE_MAX = 10   # 검색어 하나에서 받는 첫 페이지 글 수(통합검색 지식iN 칸은 보통 이보다 적다)
 
-    Returns: (합쳐진 전체, 추가된 수, 건너뛴 수)
+
+def merge_total(lines: str) -> tuple[dict, int, int]:
+    """북마클릿이 복사한 줄을 합친다.
+
+    한 줄은 `검색어\t제목\t링크` 또는 `검색어\t제목\t링크\t순위` 다(앞의 것은 예전 형식 — 순위는
+    1 로 읽는다). **같은 검색어의 줄을 한꺼번에 묶어 그 검색어의 첫 페이지 목록으로 바꾼다** — 이번에
+    붙여 넣은 것이 그 시점의 화면이므로, 예전 목록에 섞지 않는다.
+
+    Returns: (합쳐진 전체, 추가된 글 수, 건너뛴 줄 수)
     """
     data = load_total()
+    batch: dict[str, list[dict]] = {}
     added = skipped = 0
     for line in (lines or "").splitlines():
         parts = [p.strip() for p in line.split("\t")]
@@ -179,17 +208,35 @@ def merge_total(lines: str) -> tuple[dict, int, int]:
             if line.strip():
                 skipped += 1
             continue
-        q, title, link = parts[0], parts[1], parts[2]
-        data[q] = {"title": title, "link": _clean(link),
-                   "docId": _docid(link), "수집일": date.today().isoformat()}
+        q, title, link = parts[0], parts[1], _clean(parts[2])
+        if "kin.naver.com" not in link:
+            skipped += 1
+            continue
+        rank = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else len(batch.get(q, [])) + 1
+        docid = _docid(link)
+        mine = batch.setdefault(q, [])
+        if docid and any(x["docId"] == docid for x in mine):
+            skipped += 1
+            continue
+        if len(mine) >= TOTAL_PAGE_MAX:
+            skipped += 1
+            continue
+        mine.append({"rank": rank, "title": title, "link": link, "docId": docid})
         added += 1
+    today = date.today().isoformat()
+    for q, items in batch.items():
+        items.sort(key=lambda x: x["rank"])
+        top = items[0]
+        # 예전 읽기 코드가 그대로 읽도록 1위 한 건은 평평한 칸에도 남긴다.
+        data[q] = {"items": items, "title": top["title"], "link": top["link"],
+                   "docId": top["docId"], "수집일": today}
     if added:
         save_total(data)
     return data, added, skipped
 
 
 def total_rows(keywords: list[str]) -> list[dict]:
-    """①부류 행. 아직 안 모은 검색어는 `비었음`으로 남긴다 — **숨기지 않는다.**
+    """①부류 행. 첫 페이지의 지식iN 글마다 한 행이고, 아직 안 모은 검색어는 `비었음` 한 행으로 남긴다.
 
     비어 있다는 사실 자체가 정보다. 화면에서 빼 버리면 "다 모았다"로 읽힌다.
     """
@@ -197,13 +244,15 @@ def total_rows(keywords: list[str]) -> list[dict]:
     out = []
     for q in keywords:
         g = data.get(q)
-        out.append({
-            "검색어": q,
-            "제목": (g or {}).get("title", ""),
-            "링크": (g or {}).get("link", ""),
-            "수집일": (g or {}).get("수집일", ""),
-            "비었음": not g,
-        })
+        items = _items_of(g)
+        if not items:
+            out.append({"검색어": q, "제목": "", "링크": "", "수집일": "", "순위": None,
+                        "docId": "", "비었음": True})
+            continue
+        for item in items:
+            out.append({"검색어": q, "제목": item.get("title", ""), "링크": item["link"],
+                        "수집일": (g or {}).get("수집일", ""), "순위": item.get("rank"),
+                        "docId": item.get("docId") or _docid(item["link"]), "비었음": False})
     return out
 
 
@@ -367,9 +416,7 @@ def overlap(total: list[dict], kin: list[dict], few: list[dict]) -> list[dict]:
     ①·②가 재는 '노출'과 ③이 재는 '내 답변이 보일 가능성'이 동시에 성립하는
     자리이기 때문이다. 겹치는 것이 없으면 없다고 말한다 — 억지로 채우지 않는다.
     """
-    t = {r["docId"]: r for r in
-         (load_total().get(x["검색어"], {}) | {"검색어": x["검색어"]}
-          for x in total if not x["비었음"]) if r.get("docId")}
+    t = {r["docId"]: r for r in total if not r["비었음"] and r.get("docId")}
     k = {_docid(r["링크"]): r for r in kin if r.get("링크")}
     f = {r["docId"]: r for r in few}
 
@@ -400,11 +447,14 @@ def overlap(total: list[dict], kin: list[dict], few: list[dict]) -> list[dict]:
 
 def summary(total: list[dict], kin: list[dict], few: list[dict],
             over: list[dict]) -> dict:
-    모음 = sum(1 for r in total if not r["비었음"])
+    모은_검색어 = {r["검색어"] for r in total if not r["비었음"]}
+    전체_검색어 = {r["검색어"] for r in total}
+    모음 = len(모은_검색어)
     return {
-        "검색어": len(total),
+        "검색어": len(전체_검색어),
         "통합검색_모음": 모음,
-        "통합검색_비었음": len(total) - 모음,
+        "통합검색_글수": sum(1 for r in total if not r["비었음"]),
+        "통합검색_비었음": len(전체_검색어) - 모음,
         "지식iN_모음": sum(1 for r in kin if not r["비었음"]),
         "답변적은글": len(few),
         "겹침": len(over),

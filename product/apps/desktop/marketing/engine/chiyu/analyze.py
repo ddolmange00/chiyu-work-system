@@ -12,9 +12,12 @@ from .config import Settings
 # 검색은 하지만 **상담으로 이어지지 않는** 검색어.
 #   기관 찾기 · 서식 다운로드 · 단순 조회. `adscore.AD_NOISE` 와 같은 목록을 쓴다.
 #   여기에 있으면 추천 등급 경쟁에서 빠지고 '무관' 으로 표시된다.
-NO_INTENT = ("근로복지공단", "산재보험공단", "판정위원회", "양식", "서식", "신청서",
-             "계산기", "등급표", "조사표", "홈페이지", "고객센터", "전화번호",
-             "지사", "요율", "보험료", "지정병원")
+#
+# 🔴 2026-10-13 — «같은 목록»이라 적어 놓고 두 벌이 따로 자라 어긋나 있었다(AD_NOISE 에만 장애등급·병원·가입,
+#    여기에만 지정병원). 광고 쪽에서는 빠지는 말이 추천등급에서는 S·A 로 뜨는 일이 생긴다. 한 목록을 가져다 쓴다.
+from .adscore import AD_NOISE  # noqa: E402
+
+NO_INTENT = AD_NOISE
 
 from .scoring import (
     assign_grades,
@@ -174,6 +177,9 @@ def _grade_table(df: pd.DataFrame) -> pd.DataFrame:
     #    ⚠️ 행을 지우지는 않는다. 전체키워드 시트에는 남겨서 분석은 가능하게 두고,
     #       **추천 등급 경쟁에서만** 뺀다 (`무관` 등급).
     noise = table["키워드"].astype(str).str.contains("|".join(NO_INTENT), na=False)
+    # 불승인·재심사(의도 1단계)는 기관명이 섞여도 상담 의도가 증명된 말이다 — 광고 선별·채널 배정과 같은 면제.
+    if "검색의도" in table.columns:
+        noise &= ~table["검색의도"].astype(str).str.startswith("1_")
 
     labels: list[str | None] = []
     for volume, comp, is_unknown, is_noise in zip(

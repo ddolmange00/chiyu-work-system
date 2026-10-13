@@ -28,6 +28,7 @@ import html
 import pandas as pd
 
 from . import frames
+from .adscore import MIN_BID_FLOOR
 
 
 def E(x) -> str:
@@ -57,7 +58,9 @@ class Picker:
         for i in range(len(df)):
             k = str(kw.iloc[i]).strip()
             b = bid.iloc[i] if bid is not None else None
-            if not k or k in self._m or pd.isna(b) or b <= 0:
+            # 🔴 70원 이하는 «싸다»가 아니라 네이버가 «모른다»고 준 최저가다(#038). 가격으로 배우면
+            #    체크박스가 생기고, 등록 단계(`adselect`)에서 «값을 모름»으로 빠져 이유를 알 수 없게 된다.
+            if not k or k in self._m or pd.isna(b) or b <= MIN_BID_FLOOR:
                 continue
             v = vol.iloc[i]
             self._m[k] = (int(b), int(0 if pd.isna(v) else v))

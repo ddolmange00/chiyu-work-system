@@ -63,22 +63,28 @@ STORE = kin3.STORE
 # 북마클릿 본체.
 #
 # 🔴 셀렉터를 쓰지 않는다. 네이버 통합검색의 마크업은 자주 바뀌고, 클래스 이름에
-#    기대면 어느 날 조용히 빈 값을 준다. 대신 **문서 순서상 첫 번째 지식iN 링크**를
-#    잡는다. 화면에서 위에 있는 것이 문서에서도 위에 있다는 것만 가정한다.
+#    기대면 어느 날 조용히 빈 값을 준다. 대신 **문서 순서대로 지식iN 글 링크를 모은다**
+#    (같은 글은 한 번, 최대 10개). 화면에서 위에 있는 것이 문서에서도 위에 있다는 것만
+#    가정한다. 2026-10-13 — 첫 번째 한 건이 아니라 첫 페이지의 지식iN 글 전부를 가져온다.
 #
 #    광고·더보기 링크가 섞일 수 있으므로 `qna/detail` 만 인정한다.
 BOOKMARKLET = r"""javascript:(function(){
 var q=new URLSearchParams(location.search).get('query')||'';
-var a=[].slice.call(document.querySelectorAll('a[href*="kin.naver.com/qna/detail"]'));
-if(!a.length){alert('이 화면에서 지식iN 글을 찾지 못했습니다.\n\n· 지식iN 칸이 안 보이면 "지식iN 칸이 없음"으로 기록해 주세요.\n· 검색 결과가 다 뜬 뒤에 눌러 주세요.');return;}
-var first=a[0];
-var t=(first.innerText||first.textContent||'').trim().replace(/\s+/g,' ').slice(0,120);
-if(!t){for(var i=0;i<a.length;i++){var s=(a[i].innerText||'').trim();if(s){t=s.replace(/\s+/g,' ').slice(0,120);first=a[i];break;}}}
-var u=first.href.split('&answerNo=')[0];
-var line=[q,t,u].join('\t');
-function done(){var n=document.createElement('div');n.textContent='복사됨: '+(t||u).slice(0,40)+'…';n.style.cssText='position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:2147483647;background:#2E7D5B;color:#fff;padding:12px 20px;border-radius:6px;font:14px/1.4 -apple-system,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)';document.body.appendChild(n);setTimeout(function(){n.remove()},2200);}
-if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(line).then(done,function(){window.prompt('아래를 복사해 주세요',line)})}
-else{window.prompt('아래를 복사해 주세요',line)}
+var all=[].slice.call(document.querySelectorAll('a[href*="kin.naver.com/qna/detail"]'));
+if(!all.length){alert('이 화면에서 지식iN 글을 찾지 못했습니다.\n\n· 지식iN 칸이 안 보이면 "지식iN 칸이 없음"으로 기록해 주세요.\n· 검색 결과가 다 뜬 뒤에 눌러 주세요.');return;}
+var seen={},rows=[];
+for(var i=0;i<all.length&&rows.length<10;i++){
+  var a=all[i],u=a.href.split('&answerNo=')[0],m=u.match(/docId=(\d+)/),id=m?m[1]:u;
+  if(seen[id])continue;
+  var t=(a.innerText||a.textContent||'').trim().replace(/\s+/g,' ').slice(0,120);
+  if(!t)continue;
+  seen[id]=1;rows.push([q,t,u,rows.length+1].join('\t'));
+}
+if(!rows.length){alert('글 제목을 읽지 못했습니다. 검색 결과가 다 뜬 뒤에 다시 눌러 주세요.');return;}
+var text=rows.join('\n');
+function done(){var n=document.createElement('div');n.textContent='지식iN '+rows.length+'개 복사됨 · 1위: '+rows[0].split('\t')[1].slice(0,30)+'…';n.style.cssText='position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:2147483647;background:#2E7D5B;color:#fff;padding:12px 20px;border-radius:6px;font:14px/1.4 -apple-system,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)';document.body.appendChild(n);setTimeout(function(){n.remove()},2400);}
+if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,function(){window.prompt('아래를 복사해 주세요',text)})}
+else{window.prompt('아래를 복사해 주세요',text)}
 })();"""
 
 
@@ -223,10 +229,10 @@ border-radius:7px;padding:13px 18px;margin-top:18px;font-size:14px}}
   <p style="font-size:13.5px;margin:0 0 10px">
   아래 초록 버튼을 <b>브라우저 북마크바로 끌어다 놓으세요.</b>
   (북마크바가 안 보이면 ⌘⇧B)</p>
-  <a class="bm" href='{html.escape(BOOKMARKLET)}'>📌 지식iN 1위 복사</a>
+  <a class="bm" href='{html.escape(BOOKMARKLET)}'>📌 지식iN 첫 페이지 복사</a>
   <ol class="steps">
     <li>아래 표에서 <b>검색 →</b> 을 누릅니다 (새 탭에서 네이버 검색)</li>
-    <li>결과가 다 뜨면 북마크바의 <b>지식iN 1위 복사</b>를 누릅니다</li>
+    <li>결과가 다 뜨면 북마크바의 <b>지식iN 첫 페이지 복사</b>를 누릅니다</li>
     <li>탭을 닫고 다음 검색어로 — 하나에 약 8초입니다</li>
     <li>다 하시면 맨 아래 칸에 <b>붙여넣기</b>(⌘V) 하시고 저장</li>
   </ol>
@@ -241,7 +247,7 @@ border-radius:7px;padding:13px 18px;margin-top:18px;font-size:14px}}
   <h2>모은 것 붙여넣기</h2>
   <p style="font-size:13px;color:var(--soft);margin:0 0 9px">
   북마클릿이 복사한 줄을 여기에 붙여넣으세요. 여러 줄을 한 번에 붙여넣어도 됩니다.</p>
-  <textarea id="paste" placeholder="검색어[탭]제목[탭]링크"></textarea>
+  <textarea id="paste" placeholder="검색어[탭]제목[탭]링크[탭]순위"></textarea>
   <p style="margin:11px 0 0">
     <button class="btn" id="save">저장</button>
     <button class="btn o" id="dl">파일로 내려받기</button>
@@ -260,7 +266,7 @@ function render() {{
   document.querySelectorAll('#tb tr').forEach(tr => {{
     const q = tr.dataset.q, g = got[q];
     tr.classList.toggle('done', !!g);
-    tr.querySelector('.got').textContent = g ? (g.title || g.link) : '';
+    tr.querySelector('.got').textContent = g ? ((g.items ? g.items.length + '개 · ' : '') + (g.title || g.link)) : '';
   }});
   const n = Object.keys(got).length;
   const s = document.getElementById('stat');
@@ -272,14 +278,16 @@ function render() {{
 document.getElementById('save').onclick = () => {{
   const txt = document.getElementById('paste').value;
   let added = 0, skipped = 0;
+  const batch = {{}};
   txt.split('\n').forEach(line => {{
     const p = line.split('\t');
     if (p.length < 3) {{ if (line.trim()) skipped++; return; }}
     const [q, title, link] = p.map(x => x.trim());
     if (!q || !link) {{ skipped++; return; }}
-    got[q] = {{ title, link }};
+    (batch[q] = batch[q] || []).push({{ title, link }});
     added++;
   }});
+  Object.keys(batch).forEach(q => {{ got[q] = {{ title: batch[q][0].title, link: batch[q][0].link, items: batch[q] }}; }});
   try {{ localStorage.setItem(KEY, JSON.stringify(got)); }} catch (e) {{}}
   document.getElementById('paste').value = '';
   render();
